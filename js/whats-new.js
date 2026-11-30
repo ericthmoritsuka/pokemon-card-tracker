@@ -23,6 +23,14 @@ export const RELEASES = [
 	{
 		date: '2026-11-30',
 		items: [
+			'Kits can hold sealed products: mix them with cards or make a kit of sealed products alone, with New kit in the Kits tab.',
+			'When a sealed product in a kit sells on its own, the kit takes another unit of it; with none left, the kit waits until you restock.',
+		],
+		version: 'v134',
+	},
+	{
+		date: '2026-11-30',
+		items: [
 			'Cards whose finishes the catalog does not list yet, such as Reinado Delta, offer Normal, Holo, and Reverse holo everywhere you pick a finish: the scanner, its tray, My Cards Select, and Copies with no finish.',
 			'Reinado Delta copies the scanner saved before this are given their finish again on their own, and the change syncs.',
 		],
