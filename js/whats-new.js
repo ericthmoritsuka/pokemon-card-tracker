@@ -23,6 +23,15 @@ export const RELEASES = [
 	{
 		date: '2026-11-30',
 		items: [
+			'Sheets close only on a real tap outside them: pressing inside and letting go outside, or selecting text, no longer closes them.',
+			'A sheet with changes you have not saved, such as a kit you are editing, stays open on a tap outside; close it with its button.',
+			'A kit\'s description holds up to 2,000 characters, as a sealed product\'s does.',
+		],
+		version: 'v135',
+	},
+	{
+		date: '2026-11-30',
+		items: [
 			'Kits can hold sealed products: mix them with cards or make a kit of sealed products alone, with New kit in the Kits tab.',
 			'When a sealed product in a kit sells on its own, the kit takes another unit of it; with none left, the kit waits until you restock.',
 		],
