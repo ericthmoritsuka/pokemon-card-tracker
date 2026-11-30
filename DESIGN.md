@@ -4613,6 +4613,17 @@ so a keeper change during an order can no longer list the last copy at home.
 ticked asks first, as Cancel does ("2 cards are not checked. Deliver anyway?"); an order with every
 card ticked, or with no cards, closes at once.
 
+**Listing pictures are retried on every publish** (2026-11-30, after 64 listings, mostly
+Portuguese, went out with no picture). A card's record saved before TCGdex had its picture in the
+copies' language kept none, and the Shop read the set again only once per app start
+(`setDetailAgain`), so one failed read, or an app left open for days, kept the listing bare. Now
+the Shop reads such cards again in the listing's language (`refreshPictures`: the set's list once
+per set, then each card the list still lacks, at most 24 a run) on opening and before every
+publish's picture step, the automatic one included, for each card going out or already live with
+no picture. A card TCGdex answered for is not asked again that visit; a failed read waits for the
+next publish and never stops this one. The English picture is used only when the language has
+none. The publish line names the first three cards still without a picture.
+
 ### Held and Free, and the Shop Audit
 
 **One source of truth** (Eric, 2026-11-26; plans/roadmap.md, "Backlog: preventing wrong
