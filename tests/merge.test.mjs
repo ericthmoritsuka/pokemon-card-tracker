@@ -532,6 +532,18 @@ test('stampEntry stamps only the fields that changed, and the version counts as 
 	assert.deepEqual(over.field_stamps, {at: at(4), grade: at(4), since: at(3)});
 });
 
+test('a pocket placed in the same millisecond as the binder it goes into survives the merge that saves it', () => {
+	// js/binders.js copyOf moves updated_at past the binder's, but a pocket
+	// keeps the raw clock as its placed_at: a binder made and a placeholder
+	// put in it within one millisecond (the v131 flake in
+	// tests/placeholder-fill.test.mjs) placed it at the binder's since.
+	const base = binderOf();
+	const next = stampEntry(base, {...base, slots: [pocket(1, 1, 0, {want: {card_id: 'tst1-001'}})], updated_at: nextStamp(base.updated_at, Date.parse(at(0)))});
+
+	assert.ok(next.slots[0].placed_at > base.updated_at, 'placed after since');
+	assert.equal(both(base, next).slots.length, 1);
+});
+
 test('a Liga price on one phone and a photo on the other both survive (the E-15 repro)', () => {
 	const base = made('a');
 	const price = {avg: 10, currency: 'BRL', date: '2026-10-01', low_nm: 8, source: 'liga'};

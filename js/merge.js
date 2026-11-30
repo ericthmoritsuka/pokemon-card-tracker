@@ -1031,16 +1031,20 @@ export function stampEntry(before, after, {at = after && after.updated_at, skip 
 	out.field_stamps = stamps;
 
 	if (Array.isArray(before.slots) && Array.isArray(after.slots) && sameGrid(before, after)) {
-		out.slots = markPockets(before.slots, after, at);
+		out.slots = markPockets(before.slots, after, at, stamps.since);
 	}
 
 	return out;
 }
 
 // The writer's pockets with a cleared marker wherever something was taken
-// out (cleared markers already there are kept), and changed pockets placed
-// after what they replace.
-function markPockets(beforeSlots, after, at) {
+// out (cleared markers already there are kept), changed pockets placed
+// after what they replace, and new pockets placed after since: mergeSlots
+// keeps a pocket only one side holds when it was placed after the other
+// side's since, so a pocket placed in the same millisecond as the version
+// it was added to (a binder made and its placeholders placed at once) was
+// dropped by the very merge that saved it.
+function markPockets(beforeSlots, after, at, since = null) {
 	const was = pocketMap(beforeSlots);
 	const now = pocketMap(after.slots);
 	const ms = time(at);
@@ -1053,6 +1057,12 @@ function markPockets(beforeSlots, after, at) {
 			changed = true;
 
 			return {...slot, placed_at: nextStamp(prev.placed_at, ms)};
+		}
+
+		if (!prev && since && isPocket(slot) && !isArt(slot) && !slot.cleared && compareTimes(slot.placed_at, since) <= 0) {
+			changed = true;
+
+			return {...slot, placed_at: nextStamp(since, ms)};
 		}
 
 		return slot;
