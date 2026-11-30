@@ -394,9 +394,11 @@ describe('Copies with no finish', () => {
 		await page.click('#unset-finish');
 		await page.locator('#unset-finish-select').waitFor(TIMEOUT);
 
-		// Test Ball has one printing, Normal, so it leads; Reverse holo fits
-		// Bulbasaur alone.
-		assert.deepEqual(await page.locator('#unset-finish-select option').allTextContents(), ['Normal · only printing of 1 card', 'Reverse holo · 1 of 2']);
+		// Test Ball has one printing, Normal, so it leads. Neither lists a
+		// Holo, so it is not in the catalog; Bulbasaur lists a Reverse holo
+		// and Test Ball does not, so one option says so (js/generic-finish.js
+		// byKind, kindText).
+		assert.deepEqual(await page.locator('#unset-finish-select option').allTextContents(), ['Normal · only printing of 1 card', 'Holo (not in the catalog)', 'Reverse holo · 1 in the catalog, 1 not']);
 		assert.equal(await page.locator('#unset-finish-select').inputValue(), 'Normal');
 		assert.match(await page.locator('#unset-note').textContent(), /A card with one printing has it offered first\./);
 		await page.screenshot({path: `${SHOTS}/copy-cleanup-unset-sheet.png`});
@@ -422,7 +424,7 @@ describe('Copies with no finish', () => {
 		await done();
 	});
 
-	test('a finish only some of the cards come in leaves the others as they were, and says so', async () => {
+	test('one option per kind sets the real printing where a card lists it and the raw finish where it does not', async () => {
 		const {done, page} = await phone({start: 'trade/check/finish'});
 
 		await page.locator('.unset-set').first().waitFor(TIMEOUT);
@@ -435,13 +437,12 @@ describe('Copies with no finish', () => {
 		const toast = page.locator('.toast', {hasText: 'Reverse holo set'});
 
 		await toast.waitFor(TIMEOUT);
-		assert.equal(await toast.locator('.toast-text').textContent(), 'Reverse holo set on 2 copies. 1 card was left as it was: it does not come in Reverse holo.');
+		assert.equal(await toast.locator('.toast-text').textContent(), 'Reverse holo set on 3 copies.');
 
 		const cards = new Map((await cardsOf(page)).map((entry) => [entry.id, entry]));
 
-		assert.deepEqual(['u-01', 'u-02', 'u-03'].map((id) => cards.get(id).variant_id), ['v1-reverse', 'v1-reverse', null]);
-		assert.equal(await group(page, 'Test Alpha').locator('.unset-name').allTextContents().then((names) => names.join()), 'Test Ball', 'the card left as it was stays listed');
-		assert.equal(await page.locator('.unset-pick:checked').count(), 1, 'and stays ticked');
+		assert.deepEqual(['u-01', 'u-02', 'u-03'].map((id) => [cards.get(id).variant_id, cards.get(id).finish_raw || null]), [['v1-reverse', null], ['v1-reverse', null], [null, 'REVERSE_HOLOFOIL']], 'Bulbasaur takes its listed print, Test Ball the raw finish');
+		assert.equal(await group(page, 'Test Alpha').count(), 0, 'no card is left as it was');
 		await done();
 	});
 
@@ -455,7 +456,8 @@ describe('Copies with no finish', () => {
 
 		// Pikachu's printings are saved; Sprigatito's are read.
 		assert.deepEqual(seen, ['tsb2-090']);
-		assert.deepEqual(await page.locator('#unset-finish-select option').allTextContents(), ['Normal', 'Holo · 1 of 2', 'Reverse holo · 1 of 2']);
+		assert.deepEqual(await page.locator('#unset-finish-select option').allTextContents(), ['Holo · 1 in the catalog, 1 not', 'Normal', 'Reverse holo · 1 in the catalog, 1 not']);
+		await page.selectOption('#unset-finish-select', 'Normal');
 		await page.click('#unset-save');
 		await page.locator('.toast', {hasText: 'Normal set on 2 copies.'}).waitFor(TIMEOUT);
 
@@ -514,7 +516,7 @@ describe('Copies with no finish', () => {
 		await page.locator('#unset-finish-select').waitFor(TIMEOUT);
 		assert.equal(new Set(seen).size, 130, 'every card was read, once');
 		assert.equal(seen.length, 130);
-		assert.deepEqual(await page.locator('#unset-finish-select option').allTextContents(), ['Holo', 'Normal'], 'every card comes in both, so no count');
+		assert.deepEqual(await page.locator('#unset-finish-select option').allTextContents(), ['Holo', 'Normal', 'Reverse holo (not in the catalog)'], 'every card lists both, so they read plainly; none lists a Reverse holo');
 		await page.selectOption('#unset-finish-select', 'Holo');
 		await page.click('#unset-save');
 		await page.locator('.toast', {hasText: 'Holo set on 130 copies.'}).waitFor(TIMEOUT);

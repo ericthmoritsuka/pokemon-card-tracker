@@ -4847,7 +4847,12 @@ Two screens under Check spares, each reached by one line under its heading with 
   (`js/generated-repair.js`, run by `js/sync.js` at start and after a sync brings such copies
   down): `variant_id` null and `finish_raw` the word for the generated variant's type in the
   card's record, through `updateCards`, so the edit is stamped per field and syncs. A copy whose
-  record cannot be read stays as it is until the next run.
+  record cannot be read stays as it is until the next run. Pickers for several cards (My Cards'
+  bulk Finish, Copies with no finish) merge one option per kind (`byKind`): Normal, Holo, Reverse
+  holo, plus special printings as before. Choosing a kind sets each card's real plain print of
+  it where the card lists one, else the raw finish. It reads plainly when every card lists it,
+  "(not in the catalog)" when none does, and "Holo · 1 in the catalog, 1 not" when some do
+  (`kindText`). The one-printing rule and its order are unchanged; single-card pickers too.
 - **Piles in Check spares** (design review F8, 2026-11-27). Copies of one card with the same
   finish, condition, and place, no note, and no For sale mark are one pile: "×6 · No finish set ·
   Near Mint", the place, "5 free, 1 kept", a stepper "I have [6]", and Log N missing, which logs

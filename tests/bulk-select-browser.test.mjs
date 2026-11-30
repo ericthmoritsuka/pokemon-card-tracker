@@ -252,7 +252,7 @@ describe('bulk select on My Cards', () => {
 		await done();
 	});
 
-	test('Finish is set only on the cards that come in it, and says how many were left as they were', async () => {
+	test('Finish offers one option per kind, setting each card\'s listed print or else the raw finish', async () => {
 		const {done, page} = await phone();
 		const card = (id) => CARDS.find((item) => item.id === id);
 		const now = Date.now();
@@ -267,19 +267,20 @@ describe('bulk select on My Cards', () => {
 		await tile(page, CHARIZARD).click();
 		await action(page, 'bulk-finish');
 		await page.locator('#bulk-finish-select').waitFor(TIMEOUT);
-		assert.deepEqual(await page.locator('#bulk-finish-select option').allTextContents(), ['Normal (1 of 2)', 'Reverse holo (1 of 2)', 'Holo (not in the catalog) (1 of 2)', 'Holo (1 of 2)', 'Normal (not in the catalog) (1 of 2)', 'Reverse holo (not in the catalog) (1 of 2)'], 'each card also offers the raw finishes it lacks a plain print of (js/generic-finish.js withGeneric)');
+		assert.deepEqual(await page.locator('#bulk-finish-select option').allTextContents(), ['Normal · 1 in the catalog, 1 not', 'Reverse holo · 1 in the catalog, 1 not', 'Holo · 1 in the catalog, 1 not'], 'one option per kind, saying how many cards list it (js/generic-finish.js byKind, kindText)');
 		await page.selectOption('#bulk-finish-select', 'Reverse holo');
 		await page.click('#bulk-save');
 
 		const toast = page.locator('.toast', {hasText: 'Reverse holo set'});
 
 		await toast.waitFor(TIMEOUT);
-		assert.equal(await toast.locator('.toast-text').textContent(), 'Reverse holo set on 1 copy. 1 card was left as it was: it does not come in Reverse holo.');
+		assert.equal(await toast.locator('.toast-text').textContent(), 'Reverse holo set on 2 copies.');
 
 		let after = await byId(page);
 
 		assert.equal(after.get('c-01').variant_id, 'v1-reverse');
-		assert.equal(after.get('c-04').variant_id, null, 'Charizard ex has no reverse holo');
+		assert.equal(after.get('c-04').variant_id, null, 'Charizard ex lists no reverse holo');
+		assert.equal(after.get('c-04').finish_raw, 'REVERSE_HOLOFOIL', 'so it takes the raw finish');
 
 		await toast.locator('button', {hasText: 'Undo'}).click();
 		await untilInPage(page, 'Undo to put the finish back', async () => {
@@ -586,7 +587,7 @@ describe('bulk select on My Cards', () => {
 		await page.waitForTimeout(1000);
 		await releaseRecords(page);
 		await page.locator('#bulk-finish-select').waitFor(TIMEOUT);
-		assert.deepEqual((await page.locator('#bulk-finish-select option').allTextContents()).filter((label) => !label.includes('(not in the catalog)')).sort(), ['Holo', 'Normal'], 'every card\'s finishes known');
+		assert.deepEqual(await page.locator('#bulk-finish-select option').allTextContents(), ['Normal', 'Holo', 'Reverse holo (not in the catalog)'], 'every card\'s finishes known: listed by all reads plainly, by none says so');
 		await done();
 	});
 

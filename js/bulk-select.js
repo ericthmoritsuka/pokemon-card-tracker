@@ -23,7 +23,7 @@ import {claimIndex, isGenerated} from './binder-rules.js';
 import {copyClaims, handBinders, liveBinders, placements, sortBinders, stagedOf} from './binders.js';
 import {cardDetail, cardIndex, catalogLanguage} from './catalog.js';
 import {finishChoices} from './catalog-views.js';
-import {withGeneric} from './generic-finish.js';
+import {byKind, kindText, withGeneric} from './generic-finish.js';
 import {isLive, loadDocument, updateCards} from './collection.js';
 import {
 	conditionOptions,
@@ -564,8 +564,9 @@ export function bulkSelect({fullRecord, grid, groups, recordsReady = () => Promi
 		const found = new Map();
 		const read = (variants, cardId) => {
 			// The generic raw finishes too (js/generic-finish.js withGeneric),
-			// once the record lists anything at all.
-			return Array.isArray(variants) && variants.length ? withGeneric(finishChoices(variants, cardId)) : null;
+			// once the record lists anything at all, one per kind
+			// (js/generic-finish.js byKind).
+			return Array.isArray(variants) && variants.length ? byKind(withGeneric(finishChoices(variants, cardId))) : null;
 		};
 		const missing = [];
 
@@ -640,7 +641,7 @@ export function bulkSelect({fullRecord, grid, groups, recordsReady = () => Promi
 
 				await save(plan.patches, sentences(`${label} set on ${plural(plan.patches.length, 'copy', 'copies')}.`, left));
 			},
-			options: labels.map(({fits, label}) => ({label: fits < n ? `${label} (${fits} of ${n})` : label, value: label})),
+			options: labels.map(({fits, label}) => ({label: fits < n ? `${kindText(label, chosen, choicesOf)} (${fits} of ${n})` : kindText(label, chosen, choicesOf), value: label})),
 			value: labels[0].label,
 		}));
 	}

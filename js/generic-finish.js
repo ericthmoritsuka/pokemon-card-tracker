@@ -81,3 +81,70 @@ export function withGeneric(choices, offline = false) {
 export const rawFields = (value) => (value && String(value).startsWith(RAW)
 	? {finish_raw: String(value).slice(RAW.length), variant_id: null}
 	: {finish_raw: null, variant_id: value || null});
+
+// ------------------------------------------------- pickers for many cards
+
+// A card's choices as a picker for several cards merges them (Copies with
+// no finish, My Cards' bulk Finish): its plain print of each kind, real or
+// raw, named only by its kind ("Holo"), with kind and listed (false for the
+// raw finish), so one option per kind stands for each card's real printing
+// where the card lists one and the raw finish where it does not. Choosing
+// it sets each card's own choice by that name, through rawFields (head
+// session, 2026-11-30: two Holo entries when one card lists a real Holo
+// and another does not). Anything else keeps its own name, as do a hand-made
+// card's monprice words.
+export function byKind(choices) {
+	const seen = new Set();
+	const out = [];
+
+	for (const choice of choices || []) {
+		const kind = choice.raw ? (GENERIC.find(([word]) => word === choice.raw) || [])[1] : plainKind(choice.variant);
+
+		if (!kind) {
+			out.push(choice);
+
+			continue;
+		}
+
+		if (seen.has(kind)) {
+			// A second plain print of one kind (say, Holo and Holo,
+			// Unlimited): the first one stands for the card.
+			continue;
+		}
+
+		seen.add(kind);
+		out.push({...choice, kind, label: finishLabel(GENERIC.find(([, k]) => k === kind)[0]), listed: !choice.raw});
+	}
+
+	return out;
+}
+
+// What a merged option named `label` reads as: its kind alone when every
+// card it fits lists a real printing of it, "Holo (not in the catalog)"
+// when none does, and "Holo · 1 in the catalog, 1 not" when some do.
+// choicesOf(tile): the card's byKind choices, or null.
+export function kindText(label, tiles, choicesOf) {
+	let listed = 0;
+	let unlisted = 0;
+	let raw = null;
+
+	for (const tile of tiles) {
+		const choice = (choicesOf(tile) || []).find((item) => item.label === label);
+
+		if (choice && choice.kind) {
+			if (choice.listed) {
+				listed++;
+			}
+			else {
+				unlisted++;
+				raw = choice.raw;
+			}
+		}
+	}
+
+	if (!unlisted) {
+		return label;
+	}
+
+	return listed ? `${label} · ${listed} in the catalog, ${unlisted} not` : notListed(raw);
+}
