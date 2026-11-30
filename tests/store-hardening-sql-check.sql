@@ -339,7 +339,7 @@ select t.ok((select status from public.store_listings where id = 'pair-1') = 'av
 select t.ok(t.sync(array['pair-1', 'flip-a'], true) -> 'flip-a' ->> 'status' = 'available', 'H2: relist true (Publish changes) revives it');
 reset role;
 select t.ok(to_regprocedure('public.store_sync(jsonb)') is null, 'H2: the one-argument store_sync is gone, so a v127 client fails closed');
-select t.ok(private.store_hardening_version() = 4, 'M6: the guard is at version 4');
+select t.ok(private.store_hardening_version() = 5, 'M6: the guard is at version 5');
 
 -- QA shop 5: a card an expired or cancelled order puts back passes the
 -- invariant first. flip-a is on sale; flip-b comes back from an order.
@@ -428,6 +428,65 @@ select t.ok((select j -> 'unavailable' ? t.m3(1) from t.v where k = 'm3d'), 'M3:
 insert into t.v select 'm3e', public.place_order(array[t.m3(3)], 'Rui', 'r2');
 insert into t.v select 'm3f', public.place_order(array[t.m3(4)], 'Rui', 'r3');
 select t.ok((select count(distinct j ->> 'code') = 2 from t.v where k in ('m3e', 'm3f')) and t.reserved() = 4, 'M3: without a request_id, every call is a new order');
+rollback;
+
+-- ================================================ kits with sealed units
+
+-- Eric, 2026-11-30: a kit mixes cards and sealed units in any proportion,
+-- or holds sealed units alone. Rolled back, from a shop with no pending
+-- orders.
+begin;
+update public.store_listings set status = 'available', order_id = null where kind = 'single' and status = 'reserved';
+update public.store_orders set status = 'cancelled' where status = 'pending';
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(75, 76));
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+delete from t.v where k like 'kit%';
+insert into t.v select 'kitbox', public.save_product('{"name": "Booster Box", "price_brl": 100, "quantity": 4}');
+reset role;
+create function t.box(n int) returns text language sql stable security definer as
+	$$ select l.id from public.store_listings l where l.card_id = (select j ->> 'id' from t.v where k = 'kitbox') order by l.id offset n - 1 limit 1 $$;
+grant execute on function t.box(int) to anon, authenticated;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+
+do $$
+begin
+	insert into t.v select 'kitmix', public.save_bundle(jsonb_build_object('name', 'Mix', 'price_mode', 'percent', 'discount_pct', 10, 'items', jsonb_build_array('c075', 'c076', t.box(1))));
+exception when sqlstate '22023' then
+	raise exception 'FAIL: SEALED: a mixed kit saves (%)', sqlerrm;
+end $$;
+select t.ok((select jsonb_array_length(j -> 'items') = 3 and (j ->> 'available')::boolean and (j ->> 'sum')::numeric = 110 from t.v where k = 'kitmix'), 'SEALED: a mixed kit saves');
+select t.ok((select j -> 'items' -> 2 ->> 'kind' = 'sealed' and j -> 'items' -> 0 ->> 'kind' = 'single' from t.v where k = 'kitmix'), 'SEALED: a kit''s items say their kind');
+
+insert into t.v select 'kitonly', public.save_bundle(jsonb_build_object('name', 'Boxes', 'price_mode', 'fixed', 'price_brl', 180, 'items', jsonb_build_array(t.box(2), t.box(3))));
+select t.ok((select jsonb_array_length(j -> 'items') = 2 and (j ->> 'price')::numeric = 180 from t.v where k = 'kitonly'), 'SEALED: a sealed-only kit saves');
+
+reset role;
+update public.store_listings set status = 'withdrawn' where id = t.box(4);
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t.err($$select public.save_bundle(jsonb_build_object('name', 'Gone', 'price_mode', 'percent', 'discount_pct', 5, 'items', jsonb_build_array('c075', t.box(4))))$$, '22023', 'SEALED: a kit with a withdrawn sealed unit is refused');
+select t.err($$select public.save_bundle(jsonb_build_object('name', 'Nope', 'price_mode', 'percent', 'discount_pct', 5, 'items', jsonb_build_array('c075', 'sealed-nope')))$$, '22023', 'SEALED: a unit that does not exist is refused');
+
+-- An order on the mixed kit reserves every unit, and its prices add up.
+set local role anon;
+insert into t.v select 'kitorder', public.place_order('{}', 'Lia', 'kit1', null, array[(select (j ->> 'id')::uuid from t.v where k = 'kitmix')]);
+reset role;
+select t.ok((select j ? 'code' and (j ->> 'total')::numeric = 99 from t.v where k = 'kitorder'), 'SEALED: place_order on a mixed kit makes the order at the kit''s price');
+select t.ok((select count(*) = 3 from public.store_listings where id = any (array['c075', 'c076', t.box(1)]) and status = 'reserved' and order_id = (select o.id from public.store_orders o where o.code = (select j ->> 'code' from t.v where k = 'kitorder'))), 'SEALED: place_order on a mixed kit reserves every unit');
+
+-- Its unit now reserved, the kit still saves as it is (turned off), and
+-- the Shop's refill can swap in another available unit.
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t.ok(not (public.save_bundle((select jsonb_build_object('id', j ->> 'id', 'name', 'Mix', 'price_mode', 'percent', 'discount_pct', 10, 'active', false, 'items', jsonb_build_array('c075', 'c076', t.box(1))) from t.v where k = 'kitmix')) ->> 'available')::boolean, 'SEALED: a kit keeps its own reserved unit when saved');
+reset role;
+update public.store_listings set status = 'available' where id = t.box(4);
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t.ok(public.save_bundle((select jsonb_build_object('id', j ->> 'id', 'name', 'Boxes', 'price_mode', 'fixed', 'price_brl', 180, 'items', jsonb_build_array(t.box(4), t.box(3))) from t.v where k = 'kitonly')) -> 'items' -> 0 ->> 'listing_id' = t.box(4), 'SEALED: a refill swaps in another available unit');
+reset role;
 rollback;
 
 -- =================================================================== M6

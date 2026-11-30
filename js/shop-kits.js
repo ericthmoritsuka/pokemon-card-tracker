@@ -6,16 +6,21 @@
 // Publish, a kit whose copy sold, is held by an order, or left the spares
 // takes another listed copy of the same card (refill), so it stays on
 // HOTARU while one exists. An order's cards are listed under their kit.
+// Since 2026-11-30 (Eric) a kit may also hold sealed products, one exact
+// unit each, beside the cards or alone: the sheet lists the products with
+// units for sale (store_sealed), New kit on the Kits tab starts one with no
+// cards, and the refill swaps a sealed unit that is gone for another
+// available unit of the same product.
 //
 // The calls are supabase/store-bundles.sql's, for the family's owner only.
 // The numbers are js/kits.js; the styles, css/shop.css. js/shop-view.js
 // holds the hooks: the button by the ticks, the section, the refill after
 // Publish, and the order lists.
 
-import {getClient} from './auth.js';
+import {getClient, SUPABASE_URL} from './auth.js';
 import {h} from './dom.js';
 import {formatCount, plural} from './format.js';
-import {copiesInKits, KIT_MAX, KIT_MIN, kitDefaultName, kitPrice, kitRecord, kitSum, orderGroups, parsePercent, percentOff, pickCopy, refillKit} from './kits.js';
+import {copiesInKits, isSealedItem, KIT_MAX, KIT_MIN, kitDefaultName, kitPrice, kitRecord, kitSum, orderGroups, parsePercent, percentOff, pickCopy, pickUnit, refillKit} from './kits.js';
 import {parseSalePrice, priceForInput} from './moves.js';
 import {formatBrl} from './prices.js';
 import {openDialogSheet} from './sheet.js';
@@ -39,6 +44,27 @@ export async function listKits() {
 
 export const saveKit = (record) => call('save_bundle', {kit: record});
 
+// The sealed products with units for sale, as HOTARU lists them
+// (store_sealed, supabase/store-sealed.sql): {id, name, photos, price_brl,
+// units: [available unit IDs]}. Empty when the call fails, so the cards
+// still make kits.
+export async function listSealed() {
+	try {
+		const data = await call('store_sealed');
+
+		return Array.isArray(data) ? data : [];
+	}
+	catch {
+		return [];
+	}
+}
+
+// A picture in HOTARU's public store bucket, as HOTARU builds it.
+export const storePicture = (path) => (path ? `${SUPABASE_URL}/storage/v1/object/public/store/${String(path).split('/').map(encodeURIComponent).join('/')}` : null);
+
+// A sealed item's photo beside its name, or nothing for a card.
+const sealedPhoto = (path) => (path ? h('img', {alt: '', class: 'shop-kit-photo', decoding: 'async', height: 32, loading: 'lazy', src: storePicture(path), width: 32}) : null);
+
 export const deleteKit = (id) => call('delete_bundle', {kit_id: id});
 
 // Why a kit call failed, for the Shop screen.
@@ -58,6 +84,12 @@ const STATUS_TEXT = {reserved: 'in an order', sold: 'sold', withdrawn: 'not for 
 
 // "Sprigatito #001 · Near Mint".
 const cardLine = (name, number, condition) => [[name, number ? `#${number}` : null].filter(Boolean).join(' '), condition].filter(Boolean).join(' · ');
+
+// "Booster Box · Sealed", or a card's line.
+const itemText = (item) => (isSealedItem(item) ? `${item.name} · Sealed` : cardLine(item.name, item.number, item.condition));
+
+// "3 cards", or "3 items" once a kit holds a sealed product.
+const countText = (items) => (items.some(isSealedItem) ? plural(items.length, 'item') : plural(items.length, 'card'));
 
 // "R$ 14,25 · 5% off · R$ 15,00 apart".
 function priceLine(kit) {
@@ -113,7 +145,8 @@ export function kitsSection({finishText, groups, onDraw = () => {}, toast}) {
 			h('h3', {id: 'shop-kits-title'}, kits.length ? `Kits (${formatCount(kits.length)})` : 'Kits'),
 			h('p', {class: 'muted', id: 'shop-kits-note'}, kits.length
 				? `${plural(live, 'kit', 'kits')} on HOTARU. Their cards are still sold one by one too.`
-				: `On the Prices tab, tick ${KIT_MIN} or more priced cards, then tap Kit selected, to sell them together for less.`),
+				: `On the Prices tab, tick ${KIT_MIN} or more priced cards, then tap Kit selected, to sell them together for less. Or tap New kit for sealed products.`),
+			h('button', {class: 'small', id: 'shop-kit-new', onclick: () => openKitSheet({chosen: [], kits, onSaved: load, toast}), type: 'button'}, 'New kit'),
 			...kits.map(kitCard)
 		);
 	}
@@ -147,8 +180,9 @@ export function kitsSection({finishText, groups, onDraw = () => {}, toast}) {
 		return h('article', {class: `card shop-kit${kit.available ? ' shop-kit-live' : ''}`, 'data-id': kit.id, id: `kit-${kit.id}`},
 			h('h4', {class: 'shop-kit-name'}, kit.name),
 			h('p', {class: 'shop-kit-price'}, priceLine(kit)),
-			h('ul', {class: 'shop-kit-cards'}, kit.items.map((item) => h('li', {class: item.status === 'available' ? null : 'shop-kit-off'},
-				`${cardLine(item.name, item.number, item.condition)} · ${formatBrl(item.price_brl)}${item.status === 'available' ? '' : ` · ${STATUS_TEXT[item.status] || item.status}`}`))),
+			h('ul', {class: 'shop-kit-cards'}, kit.items.map((item) => h('li', {class: [item.status === 'available' ? null : 'shop-kit-off', isSealedItem(item) ? 'shop-kit-sealed' : null].filter(Boolean).join(' ') || null},
+				isSealedItem(item) ? sealedPhoto(item.image_path) : null,
+				`${itemText(item)} · ${formatBrl(item.price_brl)}${item.status === 'available' ? '' : ` · ${STATUS_TEXT[item.status] || item.status}`}`))),
 			h('p', {class: kit.available ? 'shop-kit-state' : 'status shop-kit-state'}, state),
 			h('div', {class: 'shop-kit-actions'}, ...actions)
 		);
@@ -228,13 +262,14 @@ export function kitsSection({finishText, groups, onDraw = () => {}, toast}) {
 
 		const swapped = [];
 		const missing = [];
+		const products = kits.some((kit) => kit.active && kit.items.some((item) => isSealedItem(item) && item.status !== 'available')) ? await listSealed() : [];
 
 		for (const kit of kits) {
 			if (!alive || !kit.active || kit.items.every((item) => item.status === 'available')) {
 				continue;
 			}
 
-			const plan = refillKit(kit, groups(), {finishText, skip: copiesInKits(kits, {except: kit.id}), states});
+			const plan = refillKit(kit, groups(), {finishText, products, skip: copiesInKits(kits, {except: kit.id}), states});
 
 			if (plan.missing.length) {
 				missing.push(...plan.missing);
@@ -253,7 +288,7 @@ export function kitsSection({finishText, groups, onDraw = () => {}, toast}) {
 
 		if (swapped.length && alive) {
 			await load();
-			toast(`${swapped.join(', ')}: another copy took the place of one that is no longer for sale.`);
+			toast(`${swapped.join(', ')}: another copy or unit took the place of one that is no longer for sale.`);
 		}
 	}
 
@@ -290,7 +325,7 @@ export function openKitSheet({chosen = null, existing = null, kits = [], onSaved
 	let cards;
 
 	if (existing) {
-		cards = existing.items.map((item) => ({condition: item.condition, id: item.listing_id, name: item.name, number: item.number, price: Number(item.price_brl)}));
+		cards = existing.items.map((item) => ({card_id: item.card_id, condition: item.condition, id: item.listing_id, image_path: item.image_path || null, kind: item.kind || 'single', name: item.name, number: item.number, price: Number(item.price_brl)}));
 	}
 	else {
 		const unpriced = chosen.filter((group) => group.price === null);
@@ -301,7 +336,9 @@ export function openKitSheet({chosen = null, existing = null, kits = [], onSaved
 			return null;
 		}
 
-		if (chosen.length < KIT_MIN || chosen.length > KIT_MAX) {
+		// New kit on the Kits tab starts with no cards, for sealed products
+		// (Eric, 2026-11-30); ticked cards are at least two.
+		if ((chosen.length && chosen.length < KIT_MIN) || chosen.length > KIT_MAX) {
 			toast(`A kit holds ${KIT_MIN} to ${KIT_MAX} cards.`);
 
 			return null;
@@ -322,14 +359,28 @@ export function openKitSheet({chosen = null, existing = null, kits = [], onSaved
 			}
 
 			taken.add(copy.id);
-			cards.push({condition: copy.condition || null, id: copy.id, name: group.info.name || group.card_id, number: group.info.number || null, price: group.price});
+			cards.push({card_id: group.card_id, condition: copy.condition || null, id: copy.id, kind: 'single', name: group.info.name || group.card_id, number: group.info.number || null, price: group.price});
 		}
 	}
 
-	const sum = kitSum(cards.map((card) => card.price));
+	// The units other kits hold, so a sealed product gives this kit one no
+	// other kit counts on when it can.
+	const otherUnits = copiesInKits(kits, {except: existing ? existing.id : null});
+	let products = [];
+	let sum = 0;
+	const recount = () => {
+		sum = kitSum(cards.map((card) => card.price));
+	};
+
+	recount();
 	const sheet = h('dialog', {'aria-labelledby': 'shop-kit-title', class: 'sheet shop-kit-sheet', id: 'shop-kit-sheet'});
-	const defaultName = kitDefaultName(cards.map((card) => card.name));
-	const nameInput = h('input', {autocomplete: 'off', class: 'search', id: 'shop-kit-name', maxlength: 80, placeholder: defaultName, type: 'text', value: existing ? existing.name : ''});
+	const defaultName = () => kitDefaultName(cards.map((card) => card.name));
+	const nameInput = h('input', {autocomplete: 'off', class: 'search', id: 'shop-kit-name', maxlength: 80, placeholder: defaultName(), type: 'text', value: existing ? existing.name : ''});
+	const cardList = h('ul', {'aria-label': 'Items in the kit', class: 'shop-kit-cards', id: 'shop-kit-cards'});
+	const sealedList = h('ul', {'aria-label': 'Sealed products for sale', class: 'shop-kit-sealed-pick', id: 'shop-kit-sealed'});
+	const sealedBox = h('div', {class: 'shop-kit-sealed-box', hidden: true, id: 'shop-kit-sealed-box'},
+		h('p', {class: 'shop-kit-label'}, 'Add sealed products'),
+		sealedList);
 	const description = h('textarea', {class: 'search shop-kit-description', id: 'shop-kit-description', maxlength: 500, rows: 2});
 	let mode = existing ? existing.price_mode : 'percent';
 	const amount = h('input', {autocomplete: 'off', class: 'search shop-price-input', id: 'shop-kit-amount', inputmode: 'decimal', type: 'text'});
@@ -376,7 +427,7 @@ export function openKitSheet({chosen = null, existing = null, kits = [], onSaved
 
 	function drawPreview() {
 		const {error: wrong, price} = reading();
-		const apart = `${plural(cards.length, 'card')}, ${formatBrl(sum)} apart.`;
+		const apart = `${countText(cards)}, ${formatBrl(sum)} apart.`;
 
 		if (wrong || price === null) {
 			preview.textContent = apart;
@@ -387,8 +438,39 @@ export function openKitSheet({chosen = null, existing = null, kits = [], onSaved
 		const off = mode === 'percent' ? reading().value : percentOff(price, sum);
 
 		preview.textContent = price >= sum
-			? `${apart} Kit: ${formatBrl(price)}. No discount: the cards cost ${formatBrl(sum)} apart.`
+			? `${apart} Kit: ${formatBrl(price)}. No discount: the ${cards.some(isSealedItem) ? 'items' : 'cards'} cost ${formatBrl(sum)} apart.`
 			: `${apart} Kit: ${formatBrl(price)}${off ? `, ${String(off).replace('.', ',')}% off` : ''}.`;
+	}
+
+	// The kit's items, a sealed one with its photo and Remove, and the
+	// sealed products that still have a unit to give, each with Add.
+	function drawItems() {
+		recount();
+		nameInput.placeholder = defaultName();
+		cardList.replaceChildren(...cards.map((card, at) => h('li', {class: isSealedItem(card) ? 'shop-kit-sealed' : null},
+			isSealedItem(card) ? sealedPhoto(card.image_path) : null,
+			isSealedItem(card) ? h('span', {class: 'shop-kit-sealed-name'}, `${itemText(card)} · ${formatBrl(card.price)}`) : `${itemText(card)} · ${formatBrl(card.price)}`,
+			isSealedItem(card)
+				? h('button', {'aria-label': `Remove ${card.name}`, class: 'small shop-kit-remove', onclick: () => {
+					cards.splice(at, 1);
+					drawItems();
+				}, type: 'button'}, 'Remove')
+				: null)));
+
+		const held = new Set(cards.map((card) => card.id));
+		const offers = products.map((product) => ({product, unit: pickUnit(product, {prefer: otherUnits, skip: held}), units: (product.units || []).filter((id) => !held.has(id)).length}));
+
+		sealedBox.hidden = !offers.length;
+		sealedList.replaceChildren(...offers.map(({product, unit, units}) => h('li', {'data-id': product.id},
+			sealedPhoto((product.photos || [])[0]),
+			h('span', {class: 'shop-kit-sealed-name'}, `${product.name} · ${formatBrl(product.price_brl)} · ${plural(units, 'unit')} for sale`),
+			h('button', {'aria-label': `Add ${product.name}`, class: 'small', disabled: !unit || cards.length >= KIT_MAX, onclick: () => {
+				cards.push({card_id: product.id, condition: null, id: unit, image_path: (product.photos || [])[0] || null, kind: 'sealed', name: product.name, number: null, price: Number(product.price_brl)});
+				error.hidden = true;
+				drawItems();
+			}, type: 'button'}, 'Add'))));
+
+		drawAmount();
 	}
 
 	amount.addEventListener('input', () => {
@@ -400,6 +482,13 @@ export function openKitSheet({chosen = null, existing = null, kits = [], onSaved
 		event.preventDefault();
 
 		const {error: wrong, value} = reading();
+
+		if (cards.length < KIT_MIN || cards.length > KIT_MAX) {
+			error.textContent = `A kit holds ${KIT_MIN} to ${KIT_MAX} items.`;
+			error.hidden = false;
+
+			return;
+		}
 
 		if (wrong || value === null) {
 			error.textContent = wrong || (mode === 'percent' ? 'Type the discount, such as 5.' : 'Type the kit\'s price.');
@@ -419,7 +508,7 @@ export function openKitSheet({chosen = null, existing = null, kits = [], onSaved
 				id: existing ? existing.id : null,
 				items: cards.map((card) => card.id),
 				mode,
-				name: nameInput.value.trim() || defaultName,
+				name: nameInput.value.trim() || defaultName(),
 				price: mode === 'fixed' ? value : null,
 			});
 			const saved = await saveKit(record);
@@ -444,9 +533,9 @@ export function openKitSheet({chosen = null, existing = null, kits = [], onSaved
 		h('div', {class: 'sheet-head'},
 			h('h2', {id: 'shop-kit-title'}, existing ? 'Edit kit' : 'New kit'),
 			h('button', {class: 'small', id: 'shop-kit-close', onclick: () => sheet.close(), type: 'button'}, 'Close')),
-		h('ul', {'aria-label': 'Cards in the kit', class: 'shop-kit-cards', id: 'shop-kit-cards'},
-			cards.map((card) => h('li', null, `${cardLine(card.name, card.number, card.condition)} · ${formatBrl(card.price)}`))),
+		cardList,
 		h('p', {class: 'muted'}, 'These exact copies are sold together. Each is still sold alone too; whoever orders first gets it.'),
+		sealedBox,
 		h('label', {class: 'shop-kit-label', for: 'shop-kit-name'}, 'Name'),
 		nameInput,
 		h('label', {class: 'shop-kit-label', for: 'shop-kit-description'}, 'Description (optional)'),
@@ -459,7 +548,11 @@ export function openKitSheet({chosen = null, existing = null, kits = [], onSaved
 			h('button', {onclick: () => sheet.close(), type: 'button'}, 'Cancel'),
 			saveButton)));
 	document.body.append(sheet);
-	drawAmount();
+	drawItems();
+	listSealed().then((found) => {
+		products = found;
+		drawItems();
+	});
 	openDialogSheet(sheet, {onClose: () => sheet.remove()});
 	// The amount is what a kit needs; focused without scrolling the sheet
 	// past its title.

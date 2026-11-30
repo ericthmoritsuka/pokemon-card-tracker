@@ -84,3 +84,6 @@ mutation_check H1 's/and live ? l\.id;/and false;/'
 
 # Developer review M3: a repeat request_id no longer finds its order.
 mutation_check M3 's/where o\.request_id = place_order\.request_id;/where false;/'
+
+# Kits with sealed units (Eric, 2026-11-30): save_bundle refuses sealed units again.
+mutation_check SEALED "s/or (l.kind = 'sealed' and (l.status = 'available'/or (false and (l.status = 'available'/"

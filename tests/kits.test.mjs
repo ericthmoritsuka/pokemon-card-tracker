@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import {describe, test} from 'node:test';
 
-import {copiesInKits, groupOfItem, kitDefaultName, kitNamesHolding, kitNamesText, kitPrice, kitRecord, kitSum, orderGroups, parsePercent, percentOff, pickCopy, refillKit} from '../js/kits.js';
+import {copiesInKits, groupOfItem, isSealedItem, kitDefaultName, kitNamesHolding, kitNamesText, kitPrice, kitRecord, kitSum, orderGroups, parsePercent, percentOff, pickCopy, pickUnit, refillKit} from '../js/kits.js';
 
 const copy = (id, condition, created = '2026-11-01') => ({condition, created_at: `${created}T00:00:00Z`, id});
 const group = (cardId, listed, fields = {}) => ({card_id: cardId, catalog: 'international', key: `${cardId}|en|`, language: 'en', listed, price: 5, ...fields});
@@ -94,21 +94,23 @@ describe('refillKit', () => {
 		{card_id: 'mep-002', condition: 'Near Mint', language: 'en', listing_id: 'f1', name: 'Fuecoco', status: 'sold'},
 		{card_id: 'mep-003', condition: 'Near Mint', language: 'en', listing_id: 'q1', name: 'Quaxly', status: 'available'},
 	]};
+	// store_sync's answer: every listed copy is on HOTARU.
+	const AVAILABLE = Object.fromEntries(['s1', 's2', 'f2', 'q1'].map((id) => [id, {status: 'available'}]));
 
 	test('a sold copy takes another of the same card; an available one stays', () => {
-		const result = refillKit(kit, groups, {finishText});
+		const result = refillKit(kit, groups, {finishText, states: AVAILABLE});
 
 		assert.deepEqual(result, {changed: true, items: ['s2', 'f2', 'q1'], missing: []});
 	});
 
 	test('a card with no other copy keeps its old one and is named', () => {
-		const result = refillKit(kit, groups, {finishText, skip: new Set(['f2'])});
+		const result = refillKit(kit, groups, {finishText, skip: new Set(['f2']), states: AVAILABLE});
 
 		assert.deepEqual(result, {changed: true, items: ['s2', 'f1', 'q1'], missing: ['Fuecoco']});
 	});
 
 	test('an unpriced card is not listed, so it fills nothing', () => {
-		const result = refillKit(kit, groups.map((one) => (one.card_id === 'mep-002' ? {...one, price: null} : one)), {finishText});
+		const result = refillKit(kit, groups.map((one) => (one.card_id === 'mep-002' ? {...one, price: null} : one)), {finishText, states: AVAILABLE});
 
 		assert.deepEqual(result.missing, ['Fuecoco']);
 	});
@@ -116,7 +118,7 @@ describe('refillKit', () => {
 	test('nothing to do when every copy is available', () => {
 		const whole = {...kit, items: kit.items.map((item) => ({...item, status: 'available'}))};
 
-		assert.deepEqual(refillKit(whole, groups, {finishText}), {changed: false, items: ['s1', 'f1', 'q1'], missing: []});
+		assert.deepEqual(refillKit(whole, groups, {finishText, states: AVAILABLE}), {changed: false, items: ['s1', 'f1', 'q1'], missing: []});
 	});
 
 	test('the group of a sold copy is found by card, language, and finish', () => {
@@ -125,6 +127,37 @@ describe('refillKit', () => {
 		assert.equal(groupOfItem({card_id: 'mep-001', finish: 'Reverse Holo', language: 'en', listing_id: 'gone'}, foil, finishText).listed[0].id, 'r1');
 		assert.equal(groupOfItem({card_id: 'mep-001', finish: null, language: 'en', listing_id: 'gone'}, foil, finishText).listed[0].id, 's1');
 		assert.equal(groupOfItem({card_id: 'mep-001', finish: null, language: 'ja', listing_id: 'gone'}, foil, finishText), null);
+	});
+
+	test('Low 1: only a copy store_sync names as available fills a card, and with no answer none does', () => {
+		assert.deepEqual(refillKit(kit, groups, {finishText, states: {s2: {status: 'reserved'}, f2: {status: 'available'}}}), {changed: true, items: ['s1', 'f2', 'q1'], missing: ['Sprigatito']});
+		assert.deepEqual(refillKit(kit, groups, {finishText}), {changed: false, items: ['s1', 'f1', 'q1'], missing: ['Sprigatito', 'Fuecoco']});
+	});
+
+	// Eric, 2026-11-30: a sealed unit sold alone or reserved gives way to
+	// another available unit of the same product; with none, the kit waits.
+	const box = {id: 'p-box', name: 'Booster Box', units: ['u1', 'u2', 'u3']};
+	const mixed = {id: 'm', items: [
+		{card_id: 'mep-003', listing_id: 'q1', name: 'Quaxly', status: 'available'},
+		{card_id: 'p-box', kind: 'sealed', listing_id: 'u0', name: 'Booster Box', status: 'reserved'},
+		{card_id: 'p-box', kind: 'sealed', listing_id: 'u1', name: 'Booster Box', status: 'available'},
+	]};
+
+	test('a sealed unit that is gone takes another available unit of the same product', () => {
+		assert.deepEqual(refillKit(mixed, groups, {finishText, products: [box], skip: new Set(['u2'])}), {changed: true, items: ['q1', 'u3', 'u1'], missing: []});
+	});
+
+	test('a product with no other unit keeps the old one and is named', () => {
+		assert.deepEqual(refillKit(mixed, groups, {finishText, products: [{...box, units: ['u1']}]}), {changed: false, items: ['q1', 'u0', 'u1'], missing: ['Booster Box']});
+		assert.deepEqual(refillKit(mixed, groups, {finishText}).missing, ['Booster Box'], 'no product list, nothing to take');
+	});
+
+	test('pickUnit takes a unit no other kit holds first, then any', () => {
+		assert.equal(pickUnit(box, {prefer: new Set(['u1'])}), 'u2');
+		assert.equal(pickUnit(box, {prefer: new Set(['u1', 'u2', 'u3'])}), 'u1');
+		assert.equal(pickUnit(box, {skip: new Set(['u1', 'u2', 'u3'])}), null);
+		assert.equal(isSealedItem(mixed.items[1]), true);
+		assert.equal(isSealedItem(mixed.items[0]), false);
 	});
 
 	test('copiesInKits leaves out the kit named', () => {
