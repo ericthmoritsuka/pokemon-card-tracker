@@ -45,7 +45,7 @@ import {formatBrl, isStandardSize} from './prices.js';
 import {PRICE_FORM_TEXT, parsePrice, priceForInput, setPendingMove} from './moves.js';
 import {pricePatches, salePrice as copySalePrice} from './shop.js';
 import {CONDITIONS} from './scan/session.js';
-import {openDialogSheet} from './sheet.js';
+import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 import {setAddAndSell, shopOwnerKnown, wantsAddAndSell} from './shop-owner.js';
 import {toast} from './shell.js';
 import {kitNamesText} from './kits.js';
@@ -285,11 +285,7 @@ function dialog(id, title) {
 
 	if (!sheet) {
 		sheet = h('dialog', {'aria-labelledby': `${id}-title`, class: `sheet ${id}`, id});
-		sheet.addEventListener('click', (event) => {
-			if (event.target === sheet) {
-				sheet.close();
-			}
-		});
+		closeOnBackdrop(sheet, () => sheet.close(), {dirty: true});
 		document.body.append(sheet);
 	}
 

@@ -25,7 +25,7 @@ import {BASE, go, h} from '../dom.js';
 import {flagLanguageName} from '../flags.js';
 import {plural} from '../format.js';
 import {euroRates, exchangeRates, formatBrl, savedEuroRates, savedRates} from '../prices.js';
-import {openSheet} from '../sheet.js';
+import {closeOnBackdrop, openSheet} from '../sheet.js';
 import {familyWishlists, refreshFamilyWishlists, spareEntries} from '../wishlist.js';
 import {boxAround, CameraUnavailable, clampZoom, grabBitmap, grabFrame, layoutGuide, startCamera, thumbnailFrame, viewFrame, zoomSteps} from './camera.js';
 import * as draft from './draft.js';
@@ -649,11 +649,10 @@ export function scanView(root) {
 	// Done; Log N › in Trade or sale and in Buy (js/scan/modes.js logButtonText).
 	const doneButton = h('button', {class: 'scan-control scan-done-button', disabled: true, id: 'scan-done-open', onclick: () => (T.isTrade(session) ? logIt() : buying() ? logPurchase() : openDone()), type: 'button'}, 'Done');
 	const live = h('p', {'aria-live': 'polite', class: 'scan-live', id: 'scan-live'});
-	const sheetLayer = h('div', {class: 'scan-sheet-layer', hidden: true, id: 'scan-sheet-layer', onclick: (event) => {
-		if (event.target === sheetLayer) {
-			closeSheet();
-		}
-	}});
+	const sheetLayer = h('div', {class: 'scan-sheet-layer', hidden: true, id: 'scan-sheet-layer'});
+
+	// A genuine tap on the layer around the sheet closes it (js/sheet.js).
+	closeOnBackdrop(sheetLayer, () => closeSheet(), {content: () => sheetLayer.firstElementChild});
 
 	// Holder mode's lighting tip, one line, until dismissed (drawTip).
 	// A card already owned, said over the camera as it is matched (tellOwned).

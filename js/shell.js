@@ -28,7 +28,7 @@ import {familyFavorites, familyMembers, knownFavorites} from './family.js';
 import {formatCount} from './format.js';
 import {DRAFT_EVENT, draftCount} from './scan/draft.js';
 import {favoritePokemon, onSettings} from './settings.js';
-import {openDialogSheet} from './sheet.js';
+import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 import {alertsOn, checkOrders, openOrdersTab} from './order-alerts.js';
 import {checkShopOwner, setShopTab, shopOwnerKnown} from './shop-owner.js';
 import {ORDERS_EVENT, openOrders} from './store-orders.js';
@@ -269,11 +269,7 @@ function ownerSheet() {
 	}
 
 	sheet = h('dialog', {'aria-labelledby': 'owner-sheet-title', class: 'sheet owner-sheet', id: 'owner-sheet'});
-	sheet.addEventListener('click', (event) => {
-		if (event.target === sheet) {
-			sheet.close();
-		}
-	});
+	closeOnBackdrop(sheet, () => sheet.close());
 	document.body.append(sheet);
 
 	return sheet;

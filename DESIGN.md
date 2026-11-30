@@ -945,6 +945,20 @@ carries Undo, which writes back the fields the save changed. Remove copy closes 
 saving, since removing is not an edit. The Add sheet is unchanged: closing it adds nothing, as
 before.
 
+**A tap outside a sheet closes it only when it is a genuine tap** (Eric, 2026-11-30, while
+editing a kit: "anything closes the modal, sometimes even when I press and release outside"). Every
+sheet closed on any click whose target was the dialog, which includes a press inside that ends on
+the backdrop (a text selection, a scroll, a slip) and the dialog's own padding. One helper,
+`closeOnBackdrop` in `js/sheet.js`, now closes a sheet only when the press and the release both
+land outside the sheet's box (`getBoundingClientRect`, so padding is inside), for mouse, touch, and
+pen alike; Escape and Back close it as before. A sheet that edits something (the kit sheet, the
+copy sheets, the consignment forms, the collection editor, and the binder resize and layout
+sheets) no longer closes on an outside tap once any field changed, or, in the kit sheet, an item
+was added or removed: only Cancel, Close, Escape, or Back close it, so a stray tap never throws
+typed text away. An untouched editing sheet, and every read-only or pick-list sheet, still closes on
+a genuine outside tap. For the copy sheet, which saves on close, an edited sheet now closes by
+Close, Escape, or Back rather than a tap outside.
+
 **A finish the catalog does not list can be picked** (Eric, 2026-11-18: "Sometimes they appear as
 a certain collection or as normal or as 1st edition, but they are normal, or reverse holo, or
 holo, or not 1st edition"; "Sometimes I have a holo and a non holo copy"). The Finish select in
@@ -4757,6 +4771,15 @@ store-hardening. The decisions:
   1). Rollout: the SQL first. The old tracker and old HOTARU never see a sealed kit until one is
   made, and the old `save_bundle` refuses sealed units, so the new tracker before the SQL only
   makes card kits. Then HOTARU, then the tracker.
+- **Version 6 of the guard: kit descriptions of 2000 characters** (Eric, 2026-11-30: a sealed
+  product's description, pasted into the kit sheet, was cut at 500). HOTARU's admin takes 2000 for
+  a sealed product, so a kit takes 2000 too. The file drops and adds again the `store_bundles`
+  check (`store_bundles_description_check`, 500 since store-bundles.sql) at 2000, and `save_bundle`
+  refuses more than 2000 ("The description holds up to 2000 characters."); `store_verify` checks
+  that text. The kit sheet's field takes 2000 and shows "N of 2000 characters" under it past 1500.
+  HOTARU's kit page draws the whole description (`richText`, paragraphs and lists, wrapping long
+  words), with no clamp. Rollout: the SQL first; the new tracker before it gets the old refusal
+  for a description over 500.
 
 ### Stats
 

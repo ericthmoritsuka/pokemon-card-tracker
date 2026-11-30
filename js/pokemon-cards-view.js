@@ -70,7 +70,7 @@ import {
 import {mainArt, onImagesChange} from './photos/index.js';
 import {readChoice, saveChoice} from './settings.js';
 import {toast} from './shell.js';
-import {openDialogSheet} from './sheet.js';
+import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 import {memberDocument} from './sync.js';
 import {cardArt, cardTile, entryFinish, variantFinish} from './tile.js';
 import {addToWishlist, listWishlist} from './wishlist.js';
@@ -494,11 +494,7 @@ export function goalControl({language, n, name}) {
 				create.disabled = false;
 			}
 		});
-		dialog.addEventListener('click', (event) => {
-			if (event.target === dialog) {
-				dialog.close();
-			}
-		});
+		closeOnBackdrop(dialog, () => dialog.close());
 		dialog.addEventListener('close', () => dialog.remove());
 		document.getElementById(id)?.remove();
 		document.body.append(dialog);

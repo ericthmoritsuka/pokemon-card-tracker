@@ -15,7 +15,7 @@
 // Styles are in css/whats-new.css.
 
 import {h} from './dom.js';
-import {openDialogSheet} from './sheet.js';
+import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 import {toast} from './shell.js';
 
 // Newest first. items are short sentences, three or four per release.
@@ -1238,11 +1238,7 @@ export function openWhatsNew({version = null} = {}) {
 		)
 	);
 
-	dialog.addEventListener('click', (event) => {
-		if (event.target === dialog) {
-			dialog.close();
-		}
-	});
+	closeOnBackdrop(dialog, () => dialog.close());
 	dialog.addEventListener('close', () => dialog.remove());
 	document.getElementById(id)?.remove();
 	document.body.append(dialog);

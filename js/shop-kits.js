@@ -23,7 +23,7 @@ import {formatCount, plural} from './format.js';
 import {copiesInKits, isSealedItem, KIT_MAX, KIT_MIN, kitDefaultName, kitPrice, kitRecord, kitSum, orderGroups, parsePercent, percentOff, pickCopy, pickUnit, refillKit} from './kits.js';
 import {parseSalePrice, priceForInput} from './moves.js';
 import {formatBrl} from './prices.js';
-import {openDialogSheet} from './sheet.js';
+import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 
 async function call(name, args = {}) {
 	const client = await getClient();
@@ -78,6 +78,11 @@ export function kitErrorText(error) {
 
 	return message || 'The server did not answer.';
 }
+
+// A kit description's limit (save_bundle, supabase/store-hardening.sql), and
+// the length from which the sheet shows the count.
+const DESCRIPTION_MAX = 2000;
+const DESCRIPTION_COUNT_FROM = 1500;
 
 // A copy's state in a kit, when it is not for sale now.
 const STATUS_TEXT = {reserved: 'in an order', sold: 'sold', withdrawn: 'not for sale'};
@@ -381,7 +386,17 @@ export function openKitSheet({chosen = null, existing = null, kits = [], onSaved
 	const sealedBox = h('div', {class: 'shop-kit-sealed-box', hidden: true, id: 'shop-kit-sealed-box'},
 		h('p', {class: 'shop-kit-label'}, 'Add sealed products'),
 		sealedList);
-	const description = h('textarea', {class: 'search shop-kit-description', id: 'shop-kit-description', maxlength: 500, rows: 2});
+	// Up to 2000 characters, as HOTARU's admin takes for a sealed product
+	// (Eric, 2026-11-30: a pasted description was cut at 500); the count
+	// shows once the text passes 1500.
+	const description = h('textarea', {'aria-describedby': 'shop-kit-description-count', class: 'search shop-kit-description', id: 'shop-kit-description', maxlength: DESCRIPTION_MAX, rows: 2});
+	const descriptionCount = h('p', {'aria-live': 'polite', class: 'muted shop-kit-count', hidden: true, id: 'shop-kit-description-count'});
+	const drawCount = () => {
+		const used = description.value.length;
+
+		descriptionCount.hidden = used <= DESCRIPTION_COUNT_FROM;
+		descriptionCount.textContent = `${used} of ${DESCRIPTION_MAX} characters`;
+	};
 	let mode = existing ? existing.price_mode : 'percent';
 	const amount = h('input', {autocomplete: 'off', class: 'search shop-price-input', id: 'shop-kit-amount', inputmode: 'decimal', type: 'text'});
 	const unit = h('span', {class: 'shop-kit-unit', id: 'shop-kit-unit'});
@@ -390,6 +405,8 @@ export function openKitSheet({chosen = null, existing = null, kits = [], onSaved
 	const saveButton = h('button', {class: 'primary', id: 'shop-kit-save', type: 'submit'}, 'Save kit');
 
 	description.value = existing ? existing.description || '' : '';
+	description.addEventListener('input', drawCount);
+	drawCount();
 
 	if (existing) {
 		amount.value = mode === 'fixed' ? priceForInput(Number(existing.price_brl)) : String(existing.discount_pct).replace('.', ',');
@@ -453,6 +470,7 @@ export function openKitSheet({chosen = null, existing = null, kits = [], onSaved
 			isSealedItem(card)
 				? h('button', {'aria-label': `Remove ${card.name}`, class: 'small shop-kit-remove', onclick: () => {
 					cards.splice(at, 1);
+					backdrop.markDirty();
 					drawItems();
 				}, type: 'button'}, 'Remove')
 				: null)));
@@ -467,6 +485,7 @@ export function openKitSheet({chosen = null, existing = null, kits = [], onSaved
 			h('button', {'aria-label': `Add ${product.name}`, class: 'small', disabled: !unit || cards.length >= KIT_MAX, onclick: () => {
 				cards.push({card_id: product.id, condition: null, id: unit, image_path: (product.photos || [])[0] || null, kind: 'sealed', name: product.name, number: null, price: Number(product.price_brl)});
 				error.hidden = true;
+				backdrop.markDirty();
 				drawItems();
 			}, type: 'button'}, 'Add'))));
 
@@ -524,11 +543,9 @@ export function openKitSheet({chosen = null, existing = null, kits = [], onSaved
 		}
 	}
 
-	sheet.addEventListener('click', (event) => {
-		if (event.target === sheet) {
-			sheet.close();
-		}
-	});
+	// Once anything is typed, added, or removed, only Cancel, Close, Escape,
+	// or Back close the sheet (Eric, 2026-11-30).
+	const backdrop = closeOnBackdrop(sheet, () => sheet.close(), {dirty: true});
 	sheet.append(h('form', {class: 'shop-kit-form', id: 'shop-kit-form', onsubmit: save},
 		h('div', {class: 'sheet-head'},
 			h('h2', {id: 'shop-kit-title'}, existing ? 'Edit kit' : 'New kit'),
@@ -540,6 +557,7 @@ export function openKitSheet({chosen = null, existing = null, kits = [], onSaved
 		nameInput,
 		h('label', {class: 'shop-kit-label', for: 'shop-kit-description'}, 'Description (optional)'),
 		description,
+		descriptionCount,
 		modes,
 		h('div', {class: 'shop-kit-amount'}, unit, amount),
 		preview,

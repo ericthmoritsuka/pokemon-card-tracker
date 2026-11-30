@@ -87,3 +87,7 @@ mutation_check M3 's/where o\.request_id = place_order\.request_id;/where false;
 
 # Kits with sealed units (Eric, 2026-11-30): save_bundle refuses sealed units again.
 mutation_check SEALED "s/or (l.kind = 'sealed' and (l.status = 'available'/or (false and (l.status = 'available'/"
+
+# Kit descriptions (Eric, 2026-11-30): save_bundle and the table check go back to 500.
+mutation_check DESC 's/char_length(clean_description) > 2000/char_length(clean_description) > 500/'
+mutation_check DESC 's/char_length(description) <= 2000)/char_length(description) <= 500)/'

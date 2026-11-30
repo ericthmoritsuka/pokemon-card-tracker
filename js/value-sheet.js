@@ -12,6 +12,7 @@ import {formatCount} from './format.js';
 import {ASIAN_LANGUAGES} from './languages.js';
 import {statsBar} from './price-view.js';
 import {copyValue, listStats, savedRates, shortValueLabel, valueLabel} from './prices.js';
+import {closeOnBackdrop} from './sheet.js';
 import {collectionHistory} from './value-history-view.js';
 
 const ASIAN = new Set(ASIAN_LANGUAGES);
@@ -125,11 +126,7 @@ export function openValueSheet({cardsById, entries, filling = false, history = n
 		)
 	);
 
-	sheet.addEventListener('click', (event) => {
-		if (event.target === sheet) {
-			sheet.close();
-		}
-	});
+	closeOnBackdrop(sheet, () => sheet.close());
 	sheet.addEventListener('close', () => {
 		sheet.remove();
 

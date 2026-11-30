@@ -445,6 +445,48 @@ describe('Shop kits', () => {
 		await context.close();
 	});
 
+	test('an outside tap closes an untouched kit sheet but not one with typed text; a long description shows its count', async () => {
+		const {context, errors, page, store} = await ownerPhone();
+
+		await openShop(page);
+		await showTab(page, 'kits');
+		await page.locator('#shop-kit-new').click();
+		await page.locator('#shop-kit-sheet').waitFor(TIMEOUT);
+		await page.mouse.click(8, 8);
+		await page.locator('#shop-kit-sheet').waitFor({state: 'detached', ...TIMEOUT});
+
+		// Eric, 2026-11-30: a pasted sealed description was cut at 500.
+		await page.locator('#shop-kit-new').click();
+		await page.locator('#shop-kit-sheet').waitFor(TIMEOUT);
+		assert.equal(await page.getAttribute('#shop-kit-description', 'maxlength'), '2000');
+		await page.fill('#shop-kit-description', 'Booster box. '.repeat(100));
+		assert.equal(await page.isVisible('#shop-kit-description-count'), false, 'no count up to 1500');
+		await page.fill('#shop-kit-description', 'x'.repeat(1800));
+		assert.equal(await text(page.locator('#shop-kit-description-count')), '1800 of 2000 characters');
+		await page.fill('#shop-kit-description', 'y'.repeat(2400));
+		assert.equal((await page.inputValue('#shop-kit-description')).length, 2000);
+		assert.equal(await text(page.locator('#shop-kit-description-count')), '2000 of 2000 characters');
+
+		// Typed text: an outside tap keeps the sheet; Escape still closes it.
+		await page.mouse.click(8, 8);
+		await page.waitForTimeout(300);
+		assert.equal(await page.isVisible('#shop-kit-sheet'), true, 'typed text keeps the sheet open');
+		await page.keyboard.press('Escape');
+		await page.locator('#shop-kit-sheet').waitFor({state: 'detached', ...TIMEOUT});
+
+		// An added item counts as an edit too.
+		await page.locator('#shop-kit-new').click();
+		await page.click('#shop-kit-sealed li[data-id="p-box"] button');
+		await page.mouse.click(8, 8);
+		await page.waitForTimeout(300);
+		assert.equal(await page.isVisible('#shop-kit-sheet'), true, 'an added item keeps the sheet open');
+		await page.click('#shop-kit-close');
+		await page.locator('#shop-kit-sheet').waitFor({state: 'detached', ...TIMEOUT});
+		assert.equal(store.calls.filter(([name]) => name === 'save_bundle').length, 0);
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
 	test('after Publish, a kit\'s sealed unit that is sold takes another available unit of the product', async () => {
 		const kits = [{active: true, description: null, discount_pct: 5, id: 'k6', items: ['c-08', 'u-1', 'u-2'], name: 'Boxes', price_brl: null, price_mode: 'percent'}];
 		const {context, errors, page, store} = await ownerPhone({kits, statuses: {'u-1': 'sold'}});

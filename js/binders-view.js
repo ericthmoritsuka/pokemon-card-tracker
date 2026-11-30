@@ -46,7 +46,7 @@ import {BASE, backWords, errorText, fromHistory, go, h, rememberInHistory, showE
 import {formatCount, plural} from './format.js';
 import {UNDO_MS, orderSection} from './reorder.js';
 import {toast} from './shell.js';
-import {openDialogSheet} from './sheet.js';
+import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 import {whenMemberName} from './family.js';
 import {memberDocument} from './sync.js';
 import {imageCardKey, mainArt, mainSlide, onImagesChange} from './photos/index.js';
@@ -1260,11 +1260,7 @@ function binderScreen(root, source, id, pageParam) {
 
 	// A tap on the backdrop closes the sheet, as Escape does.
 	if (sheet) {
-		sheet.addEventListener('click', (event) => {
-			if (event.target === sheet) {
-				closeSheet();
-			}
-		});
+		closeOnBackdrop(sheet, () => closeSheet());
 		sheet.addEventListener('close', dropPickerBars);
 	}
 
@@ -1853,11 +1849,7 @@ function binderScreen(root, source, id, pageParam) {
 				event.preventDefault();
 				finish(null);
 			});
-			box.addEventListener('click', (event) => {
-				if (event.target === box) {
-					finish(null);
-				}
-			});
+			closeOnBackdrop(box, () => finish(null), {dirty: true});
 			closeResize = () => finish(null);
 			box.append(
 				h('div', {class: 'sheet-head'}, h('h3', {id: 'resize-title'}, `Change the size of ${binder.name}?`)),
@@ -2916,11 +2908,7 @@ function binderScreen(root, source, id, pageParam) {
 				event.preventDefault();
 				finish(false);
 			});
-			box.addEventListener('click', (event) => {
-				if (event.target === box) {
-					finish(false);
-				}
-			});
+			closeOnBackdrop(box, () => finish(false), {dirty: true});
 			closeResize = () => finish(false);
 			box.append(
 				h('div', {class: 'sheet-head'}, h('h3', {id: 'relayout-title'}, `Lay out ${binder.name} again?`)),
@@ -4384,11 +4372,7 @@ function binderScreen(root, source, id, pageParam) {
 		from.addEventListener('change', draw);
 		addPages.addEventListener('change', draw);
 		cancel.addEventListener('click', finish);
-		box.addEventListener('click', (event) => {
-			if (event.target === box) {
-				finish();
-			}
-		});
+		closeOnBackdrop(box, () => finish(), {dirty: true});
 		go.addEventListener('click', async () => {
 			const name = loaded.name || 'the list';
 

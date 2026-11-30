@@ -25,7 +25,7 @@ import {cardIndex} from './catalog.js';
 import {paintCover} from './binder-cover.js';
 import {BASE, errorText, go, h, rememberInHistory} from './dom.js';
 import {formatCount} from './format.js';
-import {openDialogSheet} from './sheet.js';
+import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 
 // The hands kept for the reload that switches versions, and how long the
 // next load may take them back.
@@ -250,11 +250,7 @@ export async function openAddToBinder({cardId, catalog, name = 'this card', toas
 		h('p', {class: 'muted', id: 'add-binder-card'}, name),
 		...body
 	);
-	dialog.addEventListener('click', (event) => {
-		if (event.target === dialog) {
-			dialog.close();
-		}
-	});
+	closeOnBackdrop(dialog, () => dialog.close());
 	dialog.addEventListener('close', () => {
 		dialog.remove();
 

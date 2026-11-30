@@ -4,6 +4,7 @@
 //   openSheet(element, options)   shows a sheet; returns {close, element}
 //   openDialogSheet(dialog)       the same for a native <dialog>
 //   closeSheets()                 closes every open sheet, for a route change
+//   closeOnBackdrop(box, close)   closes a sheet on a genuine tap outside it
 //
 // An open sheet
 //   - locks the page's scroll (the first sheet saves body overflow, the last
@@ -375,3 +376,84 @@ export function closeSheets(reason = 'route') {
 
 // How many sheets are open, for tests and for a screen that needs to know.
 export const openSheetCount = () => stack.length;
+
+// A tap outside a sheet closes it (Eric, 2026-11-30: "anything closes the
+// modal, sometimes even when I press and release outside"). Only a genuine
+// tap counts: the press and the release (the click) both land outside the
+// sheet's box, measured with getBoundingClientRect, so the sheet's own
+// padding is inside it, and a drag that starts inside (selecting text,
+// scrolling, a slip of the finger) and ends on the backdrop closes nothing.
+// Mouse, touch, and pen all send pointer events, so one rule covers them.
+// Escape is not touched: it closes the sheet as before.
+//
+// options
+//   content  the element whose box is the sheet, or a function returning it;
+//            the box itself by default (a <dialog>); a layer that holds its
+//            sheet as a child passes the child
+//   dirty    true for a sheet that edits something: once any of its fields
+//            sends input or change, an outside tap no longer closes it (only
+//            its Cancel or Close button, Escape, or Back do), so a stray tap
+//            never throws typed text away. Cleared when a <dialog> closes,
+//            for a dialog that is opened again
+//   guard    () => true while the sheet must stay open on an outside tap
+//
+// Returns {markDirty, reset}: markDirty() for an edit that sends no input
+// event (an item added or removed), reset() after a save that keeps the
+// sheet open.
+export function closeOnBackdrop(box, close, {content = null, dirty = false, guard = null} = {}) {
+	let pressedOutside = false;
+	let edited = false;
+
+	const sheetBox = () => (typeof content === 'function' ? content() : content) || box;
+
+	const outside = (event) => {
+		if (event.target !== box) {
+			return false;
+		}
+
+		const rect = sheetBox().getBoundingClientRect();
+
+		return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
+	};
+
+	box.addEventListener('pointerdown', (event) => {
+		pressedOutside = event.isPrimary !== false && outside(event);
+	});
+	box.addEventListener('pointercancel', () => {
+		pressedOutside = false;
+	});
+	box.addEventListener('click', (event) => {
+		const tap = pressedOutside && outside(event);
+
+		pressedOutside = false;
+
+		if (!tap || (dirty && edited) || (guard && guard())) {
+			return;
+		}
+
+		close();
+	});
+
+	if (dirty) {
+		const markEdited = (event) => {
+			if (event.target !== box) {
+				edited = true;
+			}
+		};
+
+		box.addEventListener('input', markEdited);
+		box.addEventListener('change', markEdited);
+		box.addEventListener('close', () => {
+			edited = false;
+		});
+	}
+
+	return {
+		markDirty() {
+			edited = true;
+		},
+		reset() {
+			edited = false;
+		},
+	};
+}

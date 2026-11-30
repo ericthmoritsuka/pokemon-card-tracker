@@ -60,13 +60,16 @@ $$;
 -- text, text, uuid[]) with place_order(..., request_id uuid default null).
 -- Version 5 (Eric, 2026-11-30: kits may hold sealed products) replaces
 -- save_bundle and private.bundle_row (store-bundles.sql).
+-- Version 6 (Eric, 2026-11-30: a pasted sealed product description was cut)
+-- lets a kit description hold 2000 characters, as HOTARU's admin does: the
+-- store_bundles check and save_bundle (store-bundles.sql).
 create or replace function private.store_hardening_version()
 returns int
 language sql
 immutable
 set search_path = ''
 as $$
-	select 5;
+	select 6;
 $$;
 
 revoke all on function private.store_hardening_version() from public, anon, authenticated;
@@ -1132,6 +1135,11 @@ $$;
 
 revoke all on function private.bundle_row(uuid) from public, anon, authenticated;
 
+-- Version 6: a kit description holds up to 2000 characters (store-bundles.sql
+-- made the check 500). Dropped and added again, so running this again is safe.
+alter table public.store_bundles drop constraint if exists store_bundles_description_check;
+alter table public.store_bundles add constraint store_bundles_description_check check (description is null or char_length(description) <= 2000);
+
 -- From supabase/store-bundles.sql, the same rules for cards. The items are
 -- 2 to 20 different listings, each a single or a sealed unit. A single may
 -- be in any status, as before. A sealed unit must be available, or already
@@ -1162,8 +1170,8 @@ begin
 		raise exception 'Type a kit name of up to 80 characters.' using errcode = '22023';
 	end if;
 
-	if clean_description is not null and char_length(clean_description) > 500 then
-		raise exception 'The description holds up to 500 characters.' using errcode = '22023';
+	if clean_description is not null and char_length(clean_description) > 2000 then
+		raise exception 'The description holds up to 2000 characters.' using errcode = '22023';
 	end if;
 
 	if mode = 'fixed' then
@@ -1260,7 +1268,7 @@ begin
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.save_bundle(jsonb)'));
-	if body is null or body not like '%sealed units for sale%' then
+	if body is null or body not like '%sealed units for sale%' or body not like '%up to 2000 characters%' then
 		missing := array_append(missing, 'save_bundle (store-hardening.sql)');
 	end if;
 

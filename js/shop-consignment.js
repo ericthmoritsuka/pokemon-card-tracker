@@ -24,7 +24,7 @@ import {brCode, pixKey} from './pix.js';
 import {finishName, formatBrl} from './prices.js';
 import {CONDITIONS} from './scan/session.js';
 import {setConsignPick} from './shop-owner.js';
-import {openDialogSheet} from './sheet.js';
+import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 import {storePicturePath} from './shop.js';
 import {STORE_BUCKET, uploadPicture} from './store-publish.js';
 
@@ -640,11 +640,7 @@ const field = (label, id, input) => [h('label', {class: 'shop-kit-label', for: i
 function sheetFrame(id, title, form) {
 	const sheet = h('dialog', {'aria-labelledby': `${id}-title`, class: 'sheet shop-kit-sheet', id});
 
-	sheet.addEventListener('click', (event) => {
-		if (event.target === sheet) {
-			sheet.close();
-		}
-	});
+	closeOnBackdrop(sheet, () => sheet.close(), {dirty: true});
 	sheet.append(form);
 	form.prepend(h('div', {class: 'sheet-head'},
 		h('h2', {id: `${id}-title`}, title),

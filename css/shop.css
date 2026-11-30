@@ -605,6 +605,12 @@
 	resize: vertical;
 }
 
+.shop-kit-count {
+	font-size: 0.85rem;
+	margin: 0;
+	text-align: end;
+}
+
 .shop-kit-amount {
 	align-items: center;
 	display: flex;

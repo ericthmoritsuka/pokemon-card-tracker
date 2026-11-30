@@ -52,6 +52,7 @@ import {catalogLanguage, languageLabel} from './languages.js';
 import {mainArt} from './photos/index.js';
 import {formatBrl, listStats, savedRates} from './prices.js';
 import {UNDO_MS, orderSection} from './reorder.js';
+import {closeOnBackdrop} from './sheet.js';
 import {toast} from './shell.js';
 import {cardArt} from './tile.js';
 
@@ -382,11 +383,7 @@ export function openCollectionEditor({cards, collection = null, index, onDeleted
 		});
 	}
 
-	dialog.addEventListener('click', (event) => {
-		if (event.target === dialog) {
-			dialog.close();
-		}
-	});
+	closeOnBackdrop(dialog, () => dialog.close(), {dirty: true});
 	dialog.addEventListener('close', () => {
 		dialog.remove();
 
@@ -732,11 +729,7 @@ async function openCardsSheet({actionLabel, bulk = null, empty, id, intro, read,
 		all.addEventListener('click', () => run(() => bulk.act(groups)));
 	}
 
-	dialog.addEventListener('click', (event) => {
-		if (event.target === dialog) {
-			dialog.close();
-		}
-	});
+	closeOnBackdrop(dialog, () => dialog.close());
 	dialog.addEventListener('close', () => {
 		dialog.remove();
 
@@ -1149,11 +1142,7 @@ export async function openCollectionsSheet({entries, name = 'this card'}) {
 			create.click();
 		}
 	});
-	dialog.addEventListener('click', (event) => {
-		if (event.target === dialog) {
-			dialog.close();
-		}
-	});
+	closeOnBackdrop(dialog, () => dialog.close());
 	dialog.addEventListener('close', () => {
 		dialog.remove();
 

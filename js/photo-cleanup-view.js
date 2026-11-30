@@ -29,7 +29,7 @@ import {
 } from './photo-cleanup.js';
 import {localPhoto, photoUrl, removePhotoFromEntry, savePhotoLocally} from './photos/store.js';
 import {UNDO_MS} from './reorder.js';
-import {openDialogSheet} from './sheet.js';
+import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 import {toast} from './shell.js';
 
 const NOTICE_ID = 'photo-cleanup-notice';
@@ -218,11 +218,7 @@ function openReview(candidates, index) {
 		} : {});
 	});
 
-	dialog.addEventListener('click', (event) => {
-		if (event.target === dialog) {
-			dialog.close();
-		}
-	});
+	closeOnBackdrop(dialog, () => dialog.close());
 	dialog.addEventListener('close', () => {
 		rememberSeen(storage(), userId(), candidates.map((item) => item.key).filter((key) => !failedKeys.has(key)));
 		dialog.remove();

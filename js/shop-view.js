@@ -48,7 +48,7 @@ import {consignmentSection} from './shop-consignment.js';
 import {kitsSection, openKitSheet, orderItemsNode} from './shop-kits.js';
 import {alertsOn, NEW_ORDERS_EVENT, notifyPermission, turnOff, turnOn} from './order-alerts.js';
 import {checkShopOwner, onShopOwner, setAddAndSell, setConsignPick, setShopTab, SHOP_TABS, shopOwnerKnown, shopTab} from './shop-owner.js';
-import {openDialogSheet} from './sheet.js';
+import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 import {announceOrders, cancelOrder, DELIVERED_DAYS, deliveredErrorText, deliveredOrders, keepOrderChecks, markDelivered, markPaid, openOrders, ORDER_CHECKS_EVENT, orderChecks, orderErrorText, receiptLink, setOrderCheck, syncOrderChecks, unsavedChecks} from './store-orders.js';
 import {PROBLEM_TEXT, keptByChoice, listingProblems} from './listing-invariant.js';
 import {listingStatus, publishErrorText, serverSkipped, syncListings, uploadOwnPicture, uploadPicture} from './store-publish.js';
@@ -1366,11 +1366,7 @@ export function shopView(root) {
 		}
 
 		field.addEventListener('input', drawChoices);
-		sheet.addEventListener('click', (event) => {
-			if (event.target === sheet) {
-				sheet.close();
-			}
-		});
+		closeOnBackdrop(sheet, () => sheet.close());
 		sheet.append(
 			h('div', {class: 'sheet-head'},
 				h('h2', {id: 'shop-sell-title'}, 'Sell a card I own'),

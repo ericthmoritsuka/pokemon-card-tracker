@@ -339,7 +339,7 @@ select t.ok((select status from public.store_listings where id = 'pair-1') = 'av
 select t.ok(t.sync(array['pair-1', 'flip-a'], true) -> 'flip-a' ->> 'status' = 'available', 'H2: relist true (Publish changes) revives it');
 reset role;
 select t.ok(to_regprocedure('public.store_sync(jsonb)') is null, 'H2: the one-argument store_sync is gone, so a v127 client fails closed');
-select t.ok(private.store_hardening_version() = 5, 'M6: the guard is at version 5');
+select t.ok(private.store_hardening_version() = 6, 'M6: the guard is at version 6');
 
 -- QA shop 5: a card an expired or cancelled order puts back passes the
 -- invariant first. flip-a is on sale; flip-b comes back from an order.
@@ -461,6 +461,17 @@ select t.ok((select j -> 'items' -> 2 ->> 'kind' = 'sealed' and j -> 'items' -> 
 
 insert into t.v select 'kitonly', public.save_bundle(jsonb_build_object('name', 'Boxes', 'price_mode', 'fixed', 'price_brl', 180, 'items', jsonb_build_array(t.box(2), t.box(3))));
 select t.ok((select jsonb_array_length(j -> 'items') = 2 and (j ->> 'price')::numeric = 180 from t.v where k = 'kitonly'), 'SEALED: a sealed-only kit saves');
+
+-- Eric, 2026-11-30: a kit description holds 2000 characters, as HOTARU's
+-- admin does, so a pasted sealed product description is not cut.
+do $$
+begin
+	insert into t.v select 'kitlong', public.save_bundle(jsonb_build_object('name', 'Long', 'description', repeat('Booster', 214) || 'xx', 'price_mode', 'percent', 'discount_pct', 5, 'items', jsonb_build_array('c077', 'c078')));
+exception when others then
+	raise exception 'FAIL: DESC: a 1500-character description saves (%)', sqlerrm;
+end $$;
+select t.ok((select char_length(j ->> 'description') = 1500 from t.v where k = 'kitlong'), 'DESC: a 1500-character description saves');
+select t.err($$select public.save_bundle(jsonb_build_object('name', 'Too long', 'description', repeat('x', 2001), 'price_mode', 'percent', 'discount_pct', 5, 'items', jsonb_build_array('c077', 'c078')))$$, '22023', 'DESC: a 2001-character description is refused');
 
 reset role;
 update public.store_listings set status = 'withdrawn' where id = t.box(4);

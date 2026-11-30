@@ -43,6 +43,7 @@ import {cleanPlace, placeFold} from './collection.js';
 import {htmlLang, isAsian, languageLabel} from './languages.js';
 import {searchKey} from './names.js';
 import {closest, makeMatcher} from './search-match.js';
+import {closeOnBackdrop} from './sheet.js';
 import {ENERGIES} from './themes.js';
 
 // ------------------------------------------------------------- choices
@@ -1135,11 +1136,7 @@ export function filterBar({
 					showButton
 				)
 			);
-			sheet.addEventListener('click', (event) => {
-				if (event.target === sheet) {
-					sheet.close();
-				}
-			});
+			closeOnBackdrop(sheet, () => sheet.close());
 			sheet.addEventListener('close', () => {
 				if (filterButton.isConnected) {
 					filterButton.focus();
