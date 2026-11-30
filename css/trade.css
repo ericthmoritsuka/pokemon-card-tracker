@@ -43,6 +43,40 @@
 	margin: 0 0 var(--space-2);
 }
 
+/* The rest of the intro, on demand (the summary is a whole touch target). */
+.check-intro-more > summary {
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	color: var(--link);
+	min-height: var(--target);
+	text-decoration: underline;
+}
+
+.check-intro-more > p {
+	margin: 0 0 var(--space-2);
+}
+
+/* From 600 px, Filters, Sort, Where, and Show share one row under the
+   search: the bar's rows dissolve into the bar, which wraps. */
+@media (min-width: 600px) {
+	.fb:has(.check-narrow) {
+		align-items: center;
+		display: flex;
+		flex-wrap: wrap;
+	}
+
+	.fb:has(.check-narrow) > #check-search,
+	.fb:has(.check-narrow) > .fb-chips {
+		flex: 1 0 100%;
+	}
+
+	.fb:has(.check-narrow) > .fb-row,
+	.fb:has(.check-narrow) > .check-narrow {
+		display: contents;
+	}
+}
+
 /* Where and Show under the search, sort, and Filters: half the line each,
    each on its own line before its words would be cut. */
 .check-narrow > .select-wrap {
@@ -58,6 +92,20 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-3);
+}
+
+/* A desktop: the cards in two columns, where the wider column
+   (style.css, main) has the room; a card is at least 26rem. */
+@media (min-width: 1024px) {
+	.check-all {
+		align-items: start;
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr));
+	}
+
+	.check-all > .check-more {
+		grid-column: 1 / -1;
+	}
 }
 
 .check-group {

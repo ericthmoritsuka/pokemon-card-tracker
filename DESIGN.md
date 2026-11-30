@@ -4811,7 +4811,8 @@ Two screens under Check spares, each reached by one line under its heading with 
 - **My Cards' first screen** (F13). On your own My Cards the search is alone on the first line;
   Filters, Select, Sort, View, Spares, Trades, and Add by hand share one strip that scrolls
   sideways and fades at its right edge below 600 px; Value and Stats are links on the count line
-  ("31 copies · 9 cards · Stats · Value"). The first tile moved from y 255 to y 215 at 360 px.
+  ("31 copies · 9 cards · Stats · Value"; buttons in the strip again from the 2026-11-30 density
+  pass). The first tile moved from y 255 to y 215 at 360 px.
 - **The Shop's tools** (F4). Check live listings is a link under the publish line it checks;
   Prices opens with Sell a card I own and More, which holds Add sealed products on HOTARU and Add
   and sell.
@@ -4872,6 +4873,30 @@ Eric wants to finish each spare on Check spares without going to the Shop or the
   The tag reads "Kept extra" (was "Not for sale"), and a copy kept too piles with the others, so the
   pile says "2 kept, 3 free". Check spares, the badge, Trade, and the Shop agree
   (tests/held-free.test.mjs). Eric, 2026-11-27.
+
+### Density Pass (design review, 2026-11-30)
+
+Three layout changes from the density review; the one-line rows with a More menu (proposal 4) wait
+for Eric. Each is checked by eye at 390 x 844, 1248 x 900, and 1920 x 1080, light and dark.
+
+- **Value and Stats are buttons in My Cards' tool row** (proposal 2), not links on the count line,
+  which is only the count again ("16 copies · 8 cards"). The strip's order is Filters, Value,
+  Stats, Sort, View, Spares, Trades, Select, Add by hand: Value and Stats come right after Filters
+  so a 390 px phone shows them without scrolling (after View they would sit past the fade), and
+  Select, a bulk edit, sits before Add by hand. The strip is still one line under the search on a
+  phone, and the first tile is a little higher than in v128; each tool is 44 px tall.
+- **A wider column on a desktop** (proposal 3): from 1024 px, My Cards, Check spares, and the
+  Shop take `main` to 1120 px (style.css; the selectors are `.cards-head`, `.check-all`, and
+  `.shop-panel`). Binders, the spread, the scanner, and the card page keep 640 px, and so does a
+  phone or a tablet under 1024 px. Check spares lists its cards two to a row, each at least 26rem
+  (a single card's check keeps one column, it has no `.check-all`). The Shop's intro and Check
+  spares' Details text stay 70 characters wide.
+- **A shorter top of Check spares** (proposal 5): the intro is one sentence ("Where each copy is
+  and whether it counts as free; tap Checked when every copy is there."), with what I don't have
+  this one and Keep this one too do behind a Details link; the two cleanup links share a line
+  where they fit; and from 600 px, Filters, Sort, Where, and Show share one row under the search.
+  *Details holds how the buttons behave, not a fact about a copy, so v129's "nothing hides behind a
+  tap" (one line per fact) still holds; Eric to confirm.*
 
 ## 12. Open Questions
 

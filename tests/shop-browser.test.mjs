@@ -112,6 +112,22 @@ describe('Shop', () => {
 		await context.close();
 	});
 
+	// Density review 2026-11-30: a desktop gives the Shop a wider column.
+	test('a desktop gets a 1120 px column, a phone and a tablet keep theirs', async () => {
+		const {context, errors, page} = await phone();
+		const column = () => page.evaluate(() => Math.round(document.querySelector('main').getBoundingClientRect().width));
+
+		await openShop(page);
+		assert.ok((await column()) <= 390, 'a phone is unchanged');
+		await page.setViewportSize({height: 900, width: 1248});
+		assert.equal(await column(), 1120);
+		assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'nothing scrolls sideways');
+		await page.setViewportSize({height: 1024, width: 768});
+		assert.equal(await column(), 640);
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
 	test('several prices typed are saved together, survive a search and a reload, and Undo takes them all back', async () => {
 		const {context, errors, page} = await phone();
 

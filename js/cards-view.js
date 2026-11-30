@@ -596,20 +596,13 @@ export function cardsScreen(root, {
 	// screen reader on a phone.
 	// Design review F13 (2026-11-27): at 360 px three rows of controls put
 	// the first tile 255 px down. Now the search is alone on the first line,
-	// and Filters, Select, Sort, View, Spares, Trades, and Add by hand share
-	// one strip that scrolls sideways, fading at its edge; Value and Stats
-	// are links on the count line.
+	// and Filters, Value, Stats, Sort, View, Spares, Trades, Select, and Add
+	// by hand share one strip that scrolls sideways, fading at its edge.
+	// Value and Stats were links on the count line (v128); density review
+	// 2026-11-30: they are buttons again, right after Filters so a phone
+	// shows them without scrolling, and the count line is only the count.
 	const tools = bulk ? h('div', {class: 'cards-tools', id: 'cards-tools'}, tradeLink, movesLink, ...toolbar, handButton) : null;
 
-	if (tools) {
-		valueButton.className = 'link-button fb-value';
-
-		if (statsLink) {
-			statsLink.className = 'link-button fb-stats';
-		}
-
-		summaryLine.insertBefore(h('span', {class: 'cards-summary-links', id: 'cards-summary-links'}, ' · ', ...(statsLink ? [statsLink, ' · '] : []), valueButton), summary.nextSibling);
-	}
 	// Elsewhere (the Trade view, a family member's cards) Value and Stats
 	// stay together in the bar's sort line.
 	const valueTools = tools || !statsLink ? valueButton : h('span', {class: 'fb-value-pair', id: 'cards-value-stats'}, valueButton, statsLink);
@@ -641,7 +634,15 @@ export function cardsScreen(root, {
 		const top = bar.element.querySelector(':scope > .fb-top');
 		const row = bar.element.querySelector(':scope > .fb-row');
 
-		tools.prepend(...(top ? [...top.children].slice(1) : []), ...(row ? [...row.children] : []));
+		const [filters, select] = top ? [...top.children].slice(1) : [];
+
+		// Filters, Value, Stats, Sort, View lead; Select, a bulk edit and
+		// not a view of the list, sits before Add by hand.
+		tools.prepend(...(filters ? [filters] : []), valueButton, ...(statsLink ? [statsLink] : []), ...(row ? [...row.children] : []));
+
+		if (select) {
+			tools.insertBefore(select, handButton);
+		}
 	}
 
 	// The account the collection belongs to, so a phone that signs into

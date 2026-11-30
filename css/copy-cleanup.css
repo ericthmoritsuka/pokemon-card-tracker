@@ -5,9 +5,16 @@
 
 /* The two lines under Check spares' heading. */
 .cleanup-links {
+	column-gap: var(--space-4);
+	display: flex;
+	flex-wrap: wrap;
 	list-style: none;
 	margin: 0 0 var(--space-2);
 	padding: 0;
+}
+
+.cleanup-link + .cleanup-link {
+	margin-top: 0;
 }
 
 .cleanup-link {
