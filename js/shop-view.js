@@ -71,6 +71,13 @@ const finishChoice = (label) => label.toLowerCase().replace(/holofoil/g, 'holo')
 // Reading the prices of cards never read before stops after this many
 // failures in a row (offline, or TCGdex failing), as My Cards' pass does.
 const MAX_FAILURES = 3;
+// The cards read one at a time for their pictures in one run, beyond
+// their sets' lists (refreshPictures).
+const PICTURE_CARD_READS = 24;
+// The cards the publish line names when they have no picture.
+const NO_PICTURE_NAMED = 3;
+// How long a publish waits for those reads before going on without them.
+const PICTURE_WAIT_MS = 5000;
 // Above this many new copies in one publish, the list is shown and Publish
 // changes asks first (Eric, 2026-11-26: 56 withdrawn cards went out in one
 // sync).
@@ -1561,6 +1568,19 @@ export function shopView(root) {
 		return `${name}: ${PROBLEM_TEXT[reason]}`;
 	};
 
+	// "2 cards have no picture yet: Bayleef 009 (Portuguese), Chikorita
+	// 008 (Portuguese).", naming the first few so the owner can tell which.
+	function noPictureText(list) {
+		const named = list.slice(0, NO_PICTURE_NAMED).map((group) => {
+			const info = group.publishInfo || group.info || {};
+
+			return `${[info.name || group.card_id, info.number].filter(Boolean).join(' ')} (${languageLabel(group.language)})`;
+		});
+		const more = list.length - named.length;
+
+		return `${plural(list.length, 'card has', 'cards have')} no picture yet: ${named.join(', ')}${more ? `, and ${formatCount(more)} more` : ''}.`;
+	}
+
 	function skippedText(skipped) {
 		if (!skipped.length) {
 			return '';
@@ -1792,6 +1812,31 @@ export function shopView(root) {
 			// Eric 2026-11-25). A sibling copy's picture is reused as is.
 			const sent = (entry) => allowed.has(entry.id);
 			const pictureOf = (entry) => (states[entry.id] && states[entry.id].image_path) || null;
+			const bare = (group) => group.listed.some((entry) => sent(entry) && !pictureOf(entry)) && !group.listed.some(pictureOf);
+
+			// A card about to go out (or already live) with no picture, or with
+			// another language's, whose record lacks one in the copies'
+			// language: read it again first, on every publish, the automatic
+			// one included, so a record saved before TCGdex had the picture
+			// cannot keep a listing bare (2026-11-30). A failed read leaves it
+			// for the next publish and never stops this one.
+			const stale = priced().filter((group) => bare(group) && !group.ownPhoto && wantsPicture(group));
+
+			// A slow TCGdex never holds the publish: past PICTURE_WAIT_MS it goes
+			// on without, and the refresh, still saving what it finds, serves
+			// the next one.
+			const waited = new Promise((resolve) => {
+				setTimeout(() => resolve(false), PICTURE_WAIT_MS);
+			});
+
+			if (stale.length && await Promise.race([refreshPictures(stale).catch(() => false), waited])) {
+				if (!alive) {
+					return;
+				}
+
+				stale.forEach(describe);
+			}
+
 			const missing = priced().filter((group) => group.listed.some(sent) && group.listed.some((entry) => sent(entry) && !pictureOf(entry))
 				&& (group.pictureBase || group.ownPhoto || group.listed.some(pictureOf)));
 			const stored = new Set(Object.values(states || {}).map((one) => one && one.image_path).filter(Boolean));
@@ -1840,7 +1885,8 @@ export function shopView(root) {
 			const isOn = (entry) => Boolean(states[entry.id]) && states[entry.id].status === 'available';
 			const live = priced().filter((group) => group.listed.some(isOn)).length;
 			const copies = priced().reduce((n, group) => n + group.listed.filter(isOn).length, 0);
-			const noPicture = priced().filter((group) => group.listed.some((entry) => sent(entry) && !(states[entry.id] && states[entry.id].image_path))).length;
+			const unpictured = priced().filter((group) => group.listed.some((entry) => sent(entry) && !(states[entry.id] && states[entry.id].image_path)));
+			const noPicture = unpictured.length;
 			// The waiting count first, then what is live, then the pictures,
 			// one per line (design review P5).
 			const parts = [
@@ -1848,7 +1894,7 @@ export function shopView(root) {
 				live
 					? `On HOTARU: ${plural(live, 'card', 'cards')}, ${plural(copies, 'copy', 'copies')}.`
 					: (pendingNew.length ? 'Nothing on HOTARU yet.' : 'Nothing on HOTARU yet: give a card a price to offer it.'),
-				noPicture ? `${plural(noPicture, 'card has', 'cards have')} no picture yet.` : null,
+				noPicture ? noPictureText(unpictured) : null,
 			].filter(Boolean);
 
 			if (pulled) {
@@ -2693,43 +2739,121 @@ export function shopView(root) {
 		drawSaveBar();
 	}
 
-	// A record saved before TCGdex had the card's picture (a new set is
-	// listed first and pictured later, as CRI was) keeps no image for good,
-	// since nothing reads a record again once the index has it: the row has
-	// no thumbnail and the listing no picture. The sets of the cards with
-	// none are read again once a visit (js/catalog.js setDetailAgain), and
-	// the pictures found go into the index.
-	async function refreshPictures() {
-		const due = new Map();
+	// A record saved before TCGdex had the card's picture in the copies'
+	// language (a new set is listed first and pictured later, as CRI was)
+	// keeps none for good, since nothing reads a record again once the index
+	// has it: the row has no thumbnail and the listing no picture, or the
+	// English one. Such cards are read again in their language, the set's
+	// list first and then each card the list still lacks (at most
+	// PICTURE_CARD_READS a run), and the pictures found go into the index.
+	// On opening, and again before each publish's picture step for the cards
+	// it sends with none, so a read that failed is retried (2026-11-30: 64
+	// listings stayed bare because the set was read again only once per app
+	// start, js/catalog.js setDetailAgain). A card TCGdex answered for is not
+	// asked again this visit. Resolves true when the index changed.
+	const pictureAnswered = new Set();
 
-		for (const group of groups) {
-			const setId = group.catalog === 'international' && !group.publishInfo.image ? setIdOfCard(group.card_id) : null;
-
-			if (setId && group.language) {
-				due.set(`${group.language}|${setId}`, {lang: group.language, setId});
-			}
+	function wantsPicture(group) {
+		if (group.catalog !== 'international' || !group.language || !setIdOfCard(group.card_id)) {
+			return false;
 		}
 
-		const records = [];
+		const record = index.get(indexKey(group.catalog, group.card_id));
+		const local = record && record.localizations && record.localizations[group.language];
 
-		for (const {lang, setId} of due.values()) {
-			if (!alive) {
-				return;
+		return !(local && local.image) && !pictureAnswered.has(`${group.language}|${group.card_id}`);
+	}
+
+	async function refreshPictures(targets) {
+		const due = new Map();
+
+		for (const group of targets.filter(wantsPicture)) {
+			const setKey = `${group.language}|${setIdOfCard(group.card_id)}`;
+
+			if (!due.has(setKey)) {
+				due.set(setKey, {cards: new Set(), lang: group.language, setId: setIdOfCard(group.card_id)});
 			}
 
-			const set = await importApi.setDetailAgain(lang, setId).catch(() => null);
+			due.get(setKey).cards.add(group.card_id);
+		}
+
+		const found = new Map();
+		const keep = (lang, card, setName) => {
+			pictureAnswered.add(`${lang}|${card.id}`);
+
+			if (card.image) {
+				found.set(`${lang}|${card.id}`, {id: card.id, image: card.image, lang, name: card.name, setName});
+			}
+		};
+		const single = [];
+
+		for (const {cards, lang, setId} of due.values()) {
+			if (!alive) {
+				return false;
+			}
+
+			let gone = false;
+			const set = await importApi.setDetailFresh(lang, setId).catch((err) => {
+				gone = Boolean(err && err.status === 404);
+
+				return null;
+			});
+
+			// TCGdex has no such set in this language: an answer, so the
+			// cards take another language's picture and are not asked again.
+			if (gone) {
+				cards.forEach((cardId) => pictureAnswered.add(`${lang}|${cardId}`));
+
+				continue;
+			}
 
 			for (const card of (set && set.cards) || []) {
-				if (card.image && groups.some((group) => group.card_id === card.id && group.language === lang)) {
-					records.push({catalog: 'international', id: card.id, localizations: {[lang]: {image: card.image, lang, name: card.name, set_name: set.name || null}}});
+				if (cards.has(card.id)) {
+					keep(lang, card, set.name || null);
+				}
+			}
+
+			for (const cardId of cards) {
+				if (!found.has(`${lang}|${cardId}`)) {
+					single.push({cardId, lang});
 				}
 			}
 		}
 
-		if (records.length && alive) {
-			index = await saveToCardIndex(records);
-			await reload();
+		const queue = single.slice(0, PICTURE_CARD_READS);
+		const worker = async () => {
+			while (queue.length && alive) {
+				const {cardId, lang} = queue.shift();
+				const card = await importApi.cardDetailFresh(lang, cardId).catch((err) => {
+					if (err && err.status === 404) {
+						pictureAnswered.add(`${lang}|${cardId}`);
+					}
+
+					return null;
+				});
+
+				if (card && card.id) {
+					keep(lang, card, (card.set && card.set.name) || null);
+				}
+			}
+		};
+
+		await Promise.all([worker(), worker(), worker(), worker()]);
+
+		if (!found.size || !alive) {
+			return false;
 		}
+
+		const records = [...found.values()].map(({id, image, lang, name, setName}) => {
+			const old = index.get(indexKey('international', id));
+			const local = (old && old.localizations && old.localizations[lang]) || {};
+
+			return {catalog: 'international', id, localizations: {[lang]: {...local, image, lang, name: local.name || name, set_name: local.set_name || setName}}};
+		});
+
+		index = await saveToCardIndex(records);
+
+		return true;
 	}
 
 	// The full records of cards never read before, for their suggestions:
@@ -2781,7 +2905,9 @@ export function shopView(root) {
 			await reload();
 		}
 
-		await refreshPictures();
+		if (await refreshPictures(groups).catch(() => false)) {
+			await reload();
+		}
 
 		saved = await savedCardRecords(groups.map(groupCopy)).catch(() => new Map());
 

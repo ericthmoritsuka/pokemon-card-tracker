@@ -33,6 +33,7 @@ const CHARMANDER_EN = '#shop-international-tsa1-004-en';
 const CHARMANDER_EN_REVERSE = '#shop-international-tsa1-004-en-raw-Reverse-Holofoil';
 const CHARIZARD = '#shop-international-tsa1-006-en';
 const PICTURE = 'https://assets.tcgdex.net/en/tsa/tsa1/004';
+const BALL_PT = 'https://assets.tcgdex.net/pt/tsa/tsa1/150';
 
 let server;
 let browser;
@@ -229,6 +230,68 @@ describe('Shop publishing', () => {
 		await publishNew(page);
 		await waitLine(page, /^On HOTARU: 1 card, 1 copy\.$/);
 		assert.deepEqual([...store.listings.values()].map((row) => [row.id, row.image_path]), [['c-04', 'tcgdex/en/tsa/tsa1/004.webp']]);
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	// 2026-11-30: 64 Portuguese listings went out with no picture. Their
+	// records were saved before TCGdex had the Portuguese pictures, and the
+	// set was read again only once per app start, so a failed read (or an
+	// app left open) kept them bare for good.
+	test('a live listing with no picture gets it on the next Shop open after TCGdex failed, and publishing goes on meanwhile', async () => {
+		const copies = SPARE_COPIES.map((one) => (one.id === 'c-13' ? {...one, for_sale: true, sale_price: 4} : one));
+		const {context, errors, page, store} = await ownerPhone({copies, index: indexRecords()});
+		let up = false;
+		const asked = [];
+
+		store.listings.set('c-13', {id: 'c-13', image_path: null, price_brl: 4, status: 'available'});
+		page.on('request', (request) => {
+			if (/api\.tcgdex\.net\/v2\/pt\//.test(request.url())) {
+				asked.push(new URL(request.url()).pathname);
+			}
+		});
+		await page.route('**/v2/pt/sets/tsa1', (route) => (up
+			? route.fulfill({body: JSON.stringify({cards: [{id: 'tsa1-150', image: BALL_PT, localId: '150', name: 'Bola de Teste'}], id: 'tsa1', name: 'Conjunto A'}), contentType: 'application/json', status: 200})
+			: route.fulfill({body: '{}', status: 503})));
+		await page.route('**/v2/pt/cards/tsa1-150', (route) => route.fulfill({body: '{}', status: up ? 200 : 503}));
+		await page.goto(`${server.origin}${BASE}shop`);
+		await page.locator('.shop-row').first().waitFor(TIMEOUT);
+		await waitLine(page, /On HOTARU/);
+		assert.match(await publishLine(page), /1 card has no picture yet: Bola de Teste 150 \(Portuguese\)\./);
+		assert.equal(store.listings.get('c-13').status, 'available', 'the failure never stops the publish');
+		assert.equal(store.listings.get('c-13').image_path, null);
+
+		// TCGdex answers now; the Shop is opened again in the same session.
+		up = true;
+		asked.length = 0;
+		await page.evaluate((base) => import(`${base}js/dom.js`).then((dom) => dom.go('')), BASE);
+		await page.evaluate((base) => import(`${base}js/dom.js`).then((dom) => dom.go('shop')), BASE);
+		await page.waitForFunction(() => !/no picture/.test(document.querySelector('#shop-publish').textContent) && /On HOTARU/.test(document.querySelector('#shop-publish').textContent), null, TIMEOUT);
+		assert.equal(store.listings.get('c-13').image_path, 'tcgdex/pt/tsa/tsa1/150.webp');
+		assert.equal(store.listings.get('c-13').status, 'available');
+		assert.deepEqual(store.uploads, ['tcgdex/pt/tsa/tsa1/150.webp']);
+		assert.deepEqual(asked.filter((path) => path.includes('sets/')), ['/v2/pt/sets/tsa1'], 'one read for the set');
+		assert.equal(asked.includes('/v2/pt/cards/tsa1-150'), false, 'no read of the card once the list has it');
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	test('a card the set list gives no picture is read on its own, and its language wins over the English picture', async () => {
+		const copies = SPARE_COPIES.map((one) => (one.id === 'c-13' ? {...one, for_sale: true, sale_price: 4} : one));
+		const index = indexRecords();
+		const ball = Object.values(index).find((record) => record.id === 'tsa1-150');
+
+		ball.localizations.en.image = 'https://assets.tcgdex.net/en/tsa/tsa1/150';
+
+		const {context, errors, page, store} = await ownerPhone({copies, index});
+
+		await page.route('**/v2/pt/sets/tsa1', (route) => route.fulfill({body: JSON.stringify({cards: [{id: 'tsa1-150', localId: '150', name: 'Bola de Teste'}], id: 'tsa1', name: 'Conjunto A'}), contentType: 'application/json', status: 200}));
+		await page.route('**/v2/pt/cards/tsa1-150', (route) => route.fulfill({body: JSON.stringify({id: 'tsa1-150', image: BALL_PT, localId: '150', name: 'Bola de Teste', set: {id: 'tsa1', name: 'Conjunto A'}}), contentType: 'application/json', status: 200}));
+		await openShop(page);
+		await publishNew(page);
+		await waitLine(page, /On HOTARU/);
+		await page.waitForFunction(() => !/no picture/.test(document.querySelector('#shop-publish').textContent), null, TIMEOUT);
+		assert.equal(store.listings.get('c-13').image_path, 'tcgdex/pt/tsa/tsa1/150.webp');
 		assert.deepEqual(errors, []);
 		await context.close();
 	});

@@ -494,6 +494,34 @@ export const importApi = {
 	// TCGdex listed all its cards is otherwise never read again here (the
 	// Sets views refresh only the language they browse in). At most once
 	// per set per visit, and never offline; null when not read.
+	// A set's list, or one card, read from TCGdex now whatever was read
+	// before, for the Shop's pictures (js/shop-view.js refreshPictures):
+	// a read that failed is tried again on the next publish, not only once
+	// per app start as setDetailAgain is, since the installed app stays open
+	// for days (2026-11-30: 64 HOTARU listings went out with no picture).
+	// The answer is saved over the old one; null offline.
+	cardDetailFresh: async (lang, cardId) => {
+		if (!navigator.onLine) {
+			return null;
+		}
+
+		const data = await getJson(`${lang}/cards/${encodeURIComponent(cardId)}`, 2);
+
+		await putFetched(`card:${lang}:${cardId}`, data);
+
+		return data;
+	},
+	setDetailFresh: async (lang, setId) => {
+		if (!navigator.onLine) {
+			return null;
+		}
+
+		const data = await getJson(`${lang}/sets/${encodeURIComponent(setId)}`, 2);
+
+		await putFetched(`set:${lang}:${setId}`, data);
+
+		return data;
+	},
 	setDetailAgain: async (lang, setId) => {
 		const key = `set:${lang}:${setId}`;
 
