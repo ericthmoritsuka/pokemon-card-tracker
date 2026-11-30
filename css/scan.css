@@ -1046,9 +1046,27 @@ html.scan-open body {
 
 .scan-zoom {
 	display: flex;
-	gap: 8px;
+	gap: 6px;
 	justify-content: center;
 	padding: 4px 0;
+}
+
+/* Up to six chips (1x to 4x, or the camera's own top) in one row at 360 px,
+   Eric, 2026-11-30: each shares the row equally, 44 px tall at least and
+   wide, and the pressed one shows by its fill without the tick, which would
+   widen it. */
+.scan-zoom > .scan-chip {
+	box-sizing: border-box;
+	flex: 1 1 0;
+	justify-content: center;
+	max-width: 72px;
+	min-height: 44px;
+	min-width: 44px;
+	padding: 0 4px;
+}
+
+.scan-zoom > .scan-chip[aria-pressed="true"]::before {
+	content: none;
 }
 
 /* The scanning mode's chip ("Holder (auto)", "Hand-held"): at the foot of

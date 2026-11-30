@@ -2208,6 +2208,17 @@ judged as a drop.
   ended (`retry`: sharp, retaken, repeat, nothing left, or kept blurred and why), how long it took,
   over how many looks, and whether a card-shaped change landed on its spot meanwhile.
 
+**More zoom, and holder mode remembers it (Eric, 2026-11-30).** On his Galaxy A57 in the 3D-printed
+holder the card looked far away at the highest zoom the scanner offered (2x), because the chips stopped
+at 2x whatever the camera allowed. The chips are now 1x, 1.5x, 2x, 2.5x, 3x and 4x, each shown only
+inside the camera's range, and a camera that stops short of 4x by half a step or more ends the row with
+its own top, rounded down to one decimal (3.7x). Holder mode keeps the zoom last chosen in it on the
+phone and applies it, held inside the camera's range, when the camera starts in holder mode or holder
+mode comes on; Hand-held starts at the camera's default, as before. Recognition is unchanged. Past the
+phone's optical range its zoom is digital, so the crop may come out softer than the same card at a lower
+zoom. The scan log's `zoom` field records the zoom of every entry, so the soft-crop rate and the
+matches can be compared by zoom once Eric has scanned at 3x and 4x.
+
 **Known hard parts:**
 
 - Holo glare wrecks OCR.

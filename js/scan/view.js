@@ -27,7 +27,7 @@ import {plural} from '../format.js';
 import {euroRates, exchangeRates, formatBrl, savedEuroRates, savedRates} from '../prices.js';
 import {openSheet} from '../sheet.js';
 import {familyWishlists, refreshFamilyWishlists, spareEntries} from '../wishlist.js';
-import {boxAround, CameraUnavailable, grabBitmap, grabFrame, layoutGuide, startCamera, thumbnailFrame, viewFrame} from './camera.js';
+import {boxAround, CameraUnavailable, clampZoom, grabBitmap, grabFrame, layoutGuide, startCamera, thumbnailFrame, viewFrame, zoomSteps} from './camera.js';
 import * as draft from './draft.js';
 import {asksRepeat, boxOf, captureFocus, contentAt, contentCheck, createDropDetector, disturbedBy, dropCapture, fromView, HAND_BLUR, landedOn, NEW_PRINT, planCapture, planQuads, printDistance, printOf, regionStir, retryUntil, retryVerdict, revealedIn, SAME_PRINT, sameCardThere, sameSpot, SHARP_WAIT_MS, sharpEnough, spotVerdict, takenCard, thumbAt, toView} from './drop.js';
 import {DEFAULT_FINISH, DEFAULT_FINISHES, isDefaultFinish} from './finish.js';
@@ -226,6 +226,33 @@ function rememberHolder(choice) {
 	}
 	catch {
 		// Not kept; the next visit starts on Auto.
+	}
+}
+
+// The zoom last chosen in holder mode (Eric, 2026-11-30), remembered on the
+// phone: the phone is fixed over the box, so the zoom that frames a card
+// there is the same every time, and the camera starts at its own default
+// (1x) each time the scanner opens. Hand-held mode starts at the camera's
+// default, as before.
+const HOLDER_ZOOM_KEY = 'card-tracker:scan-holder-zoom';
+
+function storedHolderZoom() {
+	try {
+		const value = Number.parseFloat(localStorage.getItem(HOLDER_ZOOM_KEY));
+
+		return Number.isFinite(value) && value > 0 ? value : null;
+	}
+	catch {
+		return null;
+	}
+}
+
+function rememberHolderZoom(value) {
+	try {
+		localStorage.setItem(HOLDER_ZOOM_KEY, String(value));
+	}
+	catch {
+		// Not kept; holder mode starts at the camera's default zoom.
 	}
 }
 
@@ -4434,8 +4461,12 @@ export function scanView(root) {
 		drawCameraControls();
 		drawTip();
 
+		defaultZoom = started.zoom;
+		zoomFromHolder = false;
+
 		if (holder) {
 			document.getElementById('scan-hint').textContent = 'Drop a card in.';
+			applyHolderZoom();
 		}
 
 		reframeHolder();
@@ -4467,6 +4498,68 @@ export function scanView(root) {
 		});
 	}
 
+	// The camera's own zoom when it started, and whether the zoom now is the
+	// holder's (applied from what was remembered, or chosen in holder mode),
+	// which Hand-held goes back from.
+	let defaultZoom = null;
+	let zoomFromHolder = false;
+
+	// Holder mode's remembered zoom, held inside this camera's range, applied
+	// when holder mode comes on or the camera starts in it. The picture
+	// changed, so the drop detector starts again, as for a chip.
+	async function applyHolderZoom() {
+		const wanted = storedHolderZoom();
+		const running = camera;
+
+		if (wanted === null || !running || !running.zoomRange) {
+			return;
+		}
+
+		const value = clampZoom(running.zoomRange, wanted);
+
+		zoomFromHolder = true;
+
+		if (Math.abs((running.zoom || 1) - value) < 0.01) {
+			return;
+		}
+
+		try {
+			await running.setZoom(value);
+		}
+		catch {
+			// Zoom stays where it was.
+		}
+
+		if (camera === running) {
+			drawCameraControls();
+			reframeHolder();
+		}
+	}
+
+	// Hand-held again: the zoom holder mode set goes back to the camera's own,
+	// as a hand-held start would have it. A zoom chosen hand-held stays.
+	async function releaseHolderZoom() {
+		const running = camera;
+
+		if (!zoomFromHolder || !running || !running.zoomRange || defaultZoom === null) {
+			return;
+		}
+
+		zoomFromHolder = false;
+
+		try {
+			await running.setZoom(clampZoom(running.zoomRange, defaultZoom));
+		}
+		catch {
+			// Zoom stays where it was.
+		}
+
+		if (camera === running) {
+			drawCameraControls();
+			reframeHolder();
+		}
+	}
+
 	function drawCameraControls() {
 		torchButton.hidden = !camera.torchSupported;
 
@@ -4478,7 +4571,7 @@ export function scanView(root) {
 			return;
 		}
 
-		const steps = [1, 1.5, 2].filter((value) => value >= range.min && value <= range.max);
+		const steps = zoomSteps(range);
 
 		zoomRow.replaceChildren(...steps.map((value) => h('button', {
 			'aria-pressed': String(Math.abs((camera.zoom || 1) - value) < 0.05),
@@ -4486,6 +4579,15 @@ export function scanView(root) {
 			onclick: async () => {
 				try {
 					await camera.setZoom(value);
+
+					// Chosen in holder mode, it is the zoom holder mode starts at
+					// next time; chosen hand-held, it is not.
+					zoomFromHolder = holder;
+
+					if (holder) {
+						rememberHolderZoom(value);
+					}
+
 					reframeHolder();
 				}
 				catch {
@@ -5567,6 +5669,13 @@ export function scanView(root) {
 		if (!on && camera && camera.releaseFocus) {
 			clearTimeout(focusTimer);
 			camera.releaseFocus().catch(() => {});
+		}
+
+		if (on) {
+			applyHolderZoom();
+		}
+		else {
+			releaseHolderZoom();
 		}
 
 		announce(auto

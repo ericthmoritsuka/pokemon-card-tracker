@@ -123,6 +123,34 @@ export function padRect(frame, guide, pad = CAPTURE_PAD) {
 // the gallery): the lab's guide plus CAPTURE_PAD.
 export const defaultCapture = (width, height) => padRect({height, width}, guideRect(width, height, GUIDE_FILL));
 
+// The zoom chips (Eric, 2026-11-30: on a Galaxy A57 in the holder, 2x still
+// looked halfway there). The steps the camera's range allows; when the
+// camera stops short of the last step by half a step or more, its own top
+// (rounded down to one decimal, such as 3.7x) closes the row. A top 0.3x
+// past a step is not worth a chip, and a top past the last step needs none.
+export const ZOOM_STEPS = [1, 1.5, 2, 2.5, 3, 4];
+const ZOOM_TOP_GAP = 0.5;
+
+export function zoomSteps(range) {
+	if (!range) {
+		return [];
+	}
+
+	const steps = ZOOM_STEPS.filter((value) => value >= range.min && value <= range.max);
+	const top = Math.floor(range.max * 10 + 1e-9) / 10;
+
+	if (steps.length && range.max < ZOOM_STEPS[ZOOM_STEPS.length - 1] && top - steps[steps.length - 1] >= ZOOM_TOP_GAP) {
+		steps.push(top);
+	}
+
+	return steps;
+}
+
+// A remembered zoom held inside what this camera offers.
+export function clampZoom(range, value) {
+	return range ? Math.min(range.max, Math.max(range.min, value)) : value;
+}
+
 export class CameraUnavailable extends Error {
 	constructor(message, cause) {
 		super(message);
