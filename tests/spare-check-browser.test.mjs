@@ -241,6 +241,64 @@ describe('Check spares', () => {
 		await context.close();
 	});
 
+	// Density review 2026-11-30: a shorter top, and on a desktop a wider
+	// column with two cards side by side. A phone keeps one column.
+	test('a short top; on a desktop a 1120 px column with two cards a row, on a phone one column', async () => {
+		const {context, errors, page} = await phone();
+
+		await page.click('#cards-trade');
+		await page.locator('#cards-check').waitFor(TIMEOUT);
+		await page.click('#cards-check');
+		await page.waitForFunction(() => /cards with more than one copy/.test(document.getElementById('check-summary').textContent));
+
+		const top = (selector) => page.locator(selector).first().evaluate((node) => Math.round(node.getBoundingClientRect().top));
+		const intro = await page.locator('.check-intro').textContent();
+
+		assert.equal(intro.split(/[.;]/).filter(Boolean).length, 2, 'one sentence (a semicolon at most)');
+		assert.match(intro, /^Where each copy is and whether it counts as free/);
+		assert.equal(await page.locator('#check-intro-more').getAttribute('open'), null, 'the rest of the intro waits behind Details');
+		assert.ok((await page.locator('#check-intro-more summary').boundingBox()).height >= 44, 'Details is a whole touch target');
+		await page.locator('#check-intro-more summary').click();
+		assert.match(await page.locator('#check-intro-more p').textContent(), /I don't have this one: it is logged in Trades as given away/);
+		await page.locator('#check-intro-more summary').click();
+
+		const column = () => page.evaluate(() => Math.round(document.querySelector('main').getBoundingClientRect().width));
+
+		assert.ok((await column()) <= 390, 'a phone is unchanged');
+		assert.ok((await top('.check-group')) < (await page.locator('.check-group').nth(1).evaluate((node) => Math.round(node.getBoundingClientRect().top))), 'one column on a phone');
+
+		await page.setViewportSize({height: 900, width: 1248});
+		await page.waitForTimeout(300);
+		assert.equal(await column(), 1120);
+
+		// The two cleanup links on one line.
+		assert.equal(await top('#cleanup-import'), await top('#cleanup-finish'), 'the two cleanup links share a line');
+
+		// Filters, Sort, Where, and Show on one row.
+		const row = await Promise.all(['#check-filters', '#check-sort', '#check-where', '#check-show'].map(top));
+
+		assert.equal(new Set(row).size, 1, `Filters, Sort, Where, and Show share a row (${row})`);
+
+		// Two cards a row.
+		const [first, second] = await page.locator('.check-group').evaluateAll((nodes) => nodes.slice(0, 2).map((node) => {
+			const {left, top: y, width} = node.getBoundingClientRect();
+
+			return {left: Math.round(left), top: Math.round(y), width: Math.round(width)};
+		}));
+
+		assert.equal(first.top, second.top, 'two cards share a row');
+		assert.ok(second.left > first.left + first.width - 1);
+		assert.ok(first.width >= 416, 'a card is at least 26rem');
+		assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'nothing scrolls sideways');
+
+		// A tablet under 1024 px keeps its column and one card a row.
+		await page.setViewportSize({height: 1024, width: 768});
+		await page.waitForTimeout(300);
+		assert.equal(await column(), 640);
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
 	test('every link on the list is a 24 px target at least', async () => {
 		const {context, errors, page} = await phone();
 

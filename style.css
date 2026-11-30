@@ -925,6 +925,24 @@ main {
 	padding: var(--space-4);
 }
 
+/* A desktop shows My Cards, Check spares, and the Shop in a wider column
+   (density review 2026-11-30: 640 px left half of a 1250 px laptop empty).
+   Binders, the spread, the scanner, and the card page keep 640 px, and a
+   phone or a tablet under 1024 px is unchanged. Their paragraphs stay a
+   readable length. */
+@media (min-width: 1024px) {
+	main:has(.cards-head),
+	main:has(.check-all),
+	main:has(.shop-panel) {
+		max-width: 1120px;
+	}
+
+	main:has(.check-all) .check-intro-more > p,
+	main:has(.shop-panel) .shop-intro {
+		max-width: 70ch;
+	}
+}
+
 /* Panels carry the theme's tint and frame (js/themes.js, FRAMES). The
    frame is drawn by ::before, so its width (0 to 5 px by theme) never
    changes a panel's size: nothing inside rewraps and nothing below moves

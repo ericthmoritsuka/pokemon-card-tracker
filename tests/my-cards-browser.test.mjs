@@ -203,9 +203,14 @@ describe('search', () => {
 
 		const strip = await page.evaluate(() => [...document.getElementById('cards-tools').children].map((element) => element.id || element.className));
 
-		assert.deepEqual(strip.slice(0, 2), ['cards-filters', 'cards-select'], 'Filters and Select lead the one strip');
+		assert.deepEqual(strip.slice(0, 3), ['cards-filters', 'cards-value', 'cards-stats-link'], 'Filters, Value, and Stats lead the one strip');
 		assert.ok(strip.includes('select-wrap fb-sort-wrap'), 'Sort in the strip');
-		assert.equal(await page.locator('#cards-summary-line #cards-value').count(), 1, 'Value on the count line');
+		assert.equal(await page.locator('#cards-tools #cards-select').count(), 1, 'Select in the strip');
+		assert.equal(await page.locator('#cards-summary-line #cards-value, #cards-summary-line #cards-stats-link').count(), 0, 'Value and Stats are buttons in the tool row, not on the count line (density review 2026-11-30)');
+		assert.ok((await page.locator('#cards-value').boundingBox()).height >= 44, 'Value is a whole touch target');
+		assert.ok((await page.locator('#cards-stats-link').boundingBox()).height >= 44, 'Stats is a whole touch target');
+		assert.ok((await page.locator('#cards-value').boundingBox()).x + (await page.locator('#cards-value').boundingBox()).width <= 390, 'Value shows without scrolling the strip at 390 px');
+		assert.ok((await page.locator('#cards-stats-link').boundingBox()).x + (await page.locator('#cards-stats-link').boundingBox()).width <= 390, 'Stats shows without scrolling the strip at 390 px');
 
 		await context.setOffline(true);
 
@@ -826,6 +831,7 @@ describe('layout', () => {
 						filters: top('cards-filters'),
 						first: Math.round(box(document.querySelector('.card-grid > .tile')).top),
 						line: Math.round(box(document.getElementById('cards-summary')).height),
+						reach: ['cards-value', 'cards-stats-link'].map((id) => Math.round(box(document.getElementById(id)).right)),
 						placeholderFits: canvas.measureText(search.placeholder).width <= search.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
 						search: top('cards-search'),
 						select: top('cards-select'),
@@ -842,9 +848,11 @@ describe('layout', () => {
 				});
 				const toolsTop = layout.tools[0][1];
 
-				// Design review F13: one strip, Filters first; Value and Stats
-				// on the count line.
-				assert.deepEqual(layout.tools.map(([id]) => id), ['cards-filters', 'cards-select', '', '', 'cards-trade', 'cards-moves', 'cards-add-hand'], 'the tools, in order');
+				// Design review F13: one strip, Filters first. Density review
+				// 2026-11-30: Value and Stats are buttons right after Filters,
+				// in sight without scrolling; Select sits before Add by hand.
+				assert.deepEqual(layout.tools.map(([id]) => id), ['cards-filters', 'cards-value', 'cards-stats-link', '', '', 'cards-trade', 'cards-moves', 'cards-select', 'cards-add-hand'], 'the tools, in order');
+				assert.ok(layout.reach.every((right) => right <= viewport.width), `Value and Stats are in sight (${layout.reach} of ${viewport.width})`);
 				assert.ok(layout.tools.every(([, top]) => top === toolsTop), `the tools on one line (${JSON.stringify(layout.tools)})`);
 				assert.ok(layout.tools.every(([, , tall]) => tall >= 44), 'each tool a whole touch target, 44 px tall or more');
 				assert.ok(['auto', 'fits'].includes(layout.toolsScroll), `the tools scroll sideways rather than wrap (${layout.toolsScroll})`);
@@ -1018,6 +1026,13 @@ describe('a desktop', () => {
 				assert.ok(tool.bottom - tool.top >= 44 || tool.id.includes('select-wrap'), `${tool.id} a whole touch target`);
 			}
 
+			assert.ok(['cards-value', 'cards-stats-link'].every((id) => layout.tools.some((tool) => tool.id === id)), 'Value and Stats are visible buttons in the tool row');
+
+			// A desktop shows My Cards in a wider column (density review
+			// 2026-11-30); a tablet under 1024 px keeps 640 px.
+			const column = await page.evaluate(() => document.querySelector('main').getBoundingClientRect().width);
+
+			assert.equal(Math.round(column), width >= 1024 ? 1120 : 640, `the column is ${width >= 1024 ? 'about 1120' : '640'} px at ${width}`);
 			assert.ok(!layout.scrolls, 'nothing in the strip is scrolled out of sight');
 			assert.ok(layout.count.top >= layout.strip.bottom, `the count under the strip, not beside it (${JSON.stringify(layout)})`);
 

@@ -194,7 +194,7 @@ export function spareCheckView(root, {cardId = null, lang = null} = {}) {
 	// "N new copies waiting", for the shop owner online (see drawWaiting).
 	const waiting = one ? null : h('p', {class: 'check-waiting', hidden: true, id: 'check-waiting'});
 	const summary = h('p', {'aria-live': 'polite', class: 'muted', id: 'check-summary'}, 'Reading your cards…');
-	const list = h('div', {class: 'check-list', id: 'check-list'});
+	const list = h('div', {class: one ? 'check-list' : 'check-list check-all', id: 'check-list'});
 	// Every group as last worked out, before the choice narrows it.
 	let groups = [];
 	const own = readOwn();
@@ -208,7 +208,12 @@ export function spareCheckView(root, {cardId = null, lang = null} = {}) {
 		h('div', {class: 'view-head'}, h('h2', {id: 'check-title', tabindex: '-1'}, 'Check spares')),
 		...(waiting ? [waiting] : []),
 		...(cleanup ? [cleanup.element] : []),
-		h('p', {class: 'muted check-intro'}, `Where every copy is, and why it counts as free or not. If you cannot find one, tap I don't have this one: it is logged in Trades as given away, so your spares and the Shop follow. Undo takes it back. Keep this one too keeps a spare home, not offered.${one ? '' : ' When every copy is there, tap Checked and the next card comes up.'}`),
+		// One sentence, with what the buttons do behind Details (density
+		// review 2026-11-30: five sentences pushed the first card to y 600).
+		h('p', {class: 'muted check-intro'}, `Where each copy is and whether it counts as free${one ? '.' : '; tap Checked when every copy is there.'}`),
+		h('details', {class: 'check-intro-more', id: 'check-intro-more'},
+			h('summary', null, 'Details'),
+			h('p', {class: 'muted'}, `If you cannot find a copy, tap I don't have this one: it is logged in Trades as given away, so your spares and the Shop follow. Undo takes it back. Keep this one too keeps a spare home, not offered.`)),
 		...(bar ? [bar.element] : []),
 		summary,
 		list
