@@ -23,6 +23,14 @@ export const RELEASES = [
 	{
 		date: '2026-11-30',
 		items: [
+			'Cards whose finishes the catalog does not list yet, such as Reinado Delta, offer Normal, Holo, and Reverse holo everywhere you pick a finish: the scanner, its tray, My Cards Select, and Copies with no finish.',
+			'Reinado Delta copies the scanner saved before this are given their finish again on their own, and the change syncs.',
+		],
+		version: 'v133',
+	},
+	{
+		date: '2026-11-30',
+		items: [
 			'The scanner offers more zoom: 2.5x, 3x, and 4x, or your camera\'s top zoom when it stops short of 4x, whatever the camera allows.',
 			'In the holder, the scanner remembers the zoom you chose and uses it again next time; back to hand-held, it returns to normal.',
 			'Past its optical zoom a phone crops the picture, so if cards read worse at the top zoom, step one level down.',
