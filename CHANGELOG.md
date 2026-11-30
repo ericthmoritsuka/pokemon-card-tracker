@@ -15,6 +15,24 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-11-30
+
+- **v131:** HOTARU listings get their pictures, the Shop gets the star, and computers show more. `0d3f85d`
+  - Fixed (Eric: Bayleef me01-009, Charmeleon me02-012, and Chikorita me01-008 had no picture on HOTARU; 64 listings
+    from 2026-11-28 in all, TCGdex had every image): a saved card record without a picture was read again only once
+    per set per app start, and a failed read used that chance up, so the listing went out with no picture and was
+    never retried. The Shop now reads records without a picture again on open and before every publish, the
+    automatic one included (`setDetailFresh`, `cardDetailFresh`; at most 24 cards a run, 5 s), and the publish line
+    names the first cards still without one.
+  - Added: the favorite star on each Shop price row, with Undo (`js/favorite-star.js`, shared with Check spares).
+  - Changed (density review, Eric: "it seems to have less information now"): Value and Stats are buttons in My
+    Cards' tool row; from 1024 px My Cards, Check spares, and the Shop use a 1120 px column, Check spares two cards to
+    a row; Check spares opens with one sentence, details behind Details.
+  - Fixed: Collections and Binders count cards as cards and copies as copies; small links on the card page and Check
+    spares are 24 px targets; a placeholder put in a binder in the same millisecond the binder was made was dropped by
+    the merge (`js/merge.js`), which made placeholder-fill fail now and then.
+  - Suite: 182 files, 2,697 pass, 0 fail.
+
 ### 2026-11-27
 
 - **v130:** My Cards keeps its tools in sight on a computer screen. `b8efc1b`
