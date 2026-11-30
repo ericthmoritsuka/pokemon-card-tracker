@@ -23,6 +23,15 @@ export const RELEASES = [
 	{
 		date: '2026-11-30',
 		items: [
+			'The scanner offers more zoom: 2.5x, 3x, and 4x, or your camera\'s top zoom when it stops short of 4x, whatever the camera allows.',
+			'In the holder, the scanner remembers the zoom you chose and uses it again next time; back to hand-held, it returns to normal.',
+			'Past its optical zoom a phone crops the picture, so if cards read worse at the top zoom, step one level down.',
+		],
+		version: 'v132',
+	},
+	{
+		date: '2026-11-30',
+		items: [
 			'Cards on HOTARU with no picture get theirs: the Shop reads the picture again before each publish, and the publish line names any card still without one. Open the Shop once online to fix the ones already listed.',
 			'Star a card from its row in the Shop: it leaves sale at once, with Undo. A copy you marked For sale still goes on sale.',
 			'On a computer, My Cards, Check spares, and the Shop use more of the screen, Value and Stats are buttons again, and Check spares shows two cards side by side.',
