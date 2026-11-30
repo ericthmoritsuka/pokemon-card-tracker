@@ -17,6 +17,15 @@ are Recife time. Each line ends with its commit.
 
 ### 2026-11-30
 
+- **v134:** kits can hold sealed products. `7917e46`
+  - Added (Eric, 2026-11-30): a kit mixes cards and sealed products in any proportion, 2 to 20 items, and a kit of
+    sealed products alone is allowed (New kit in the Kits tab). The kit sheet lists sealed products with the units for
+    sale; Add takes one unit. When a sealed unit in a kit sells or is reserved, the kit takes another unit of the same
+    product; with none left, the kit waits for a restock. Refill takes only copies the last publish reported available.
+  - Server: `supabase/store-hardening.sql` guard version 5 (`save_bundle` accepts sealed units; kit items carry their
+    kind), run by Eric 2026-11-30. HOTARU pull request #33 shows sealed items in kits.
+  - Suite: 184 files, 2,721 pass; one moves-browser case that failed under load passes alone.
+
 - **v133:** every finish picker offers the finishes the catalog lacks. `4891872`
   - Fixed (Eric, via a peer session: Reinado Delta, TCGdex me06, offered only Normal): TCGdex lists one placeholder
     variant per me06 card, {normal, "generated"}, until it fills the set. The scanner picker, its tile and tray sheet,
