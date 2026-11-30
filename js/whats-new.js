@@ -21,11 +21,12 @@ import {toast} from './shell.js';
 // Newest first. items are short sentences, three or four per release.
 export const RELEASES = [
 	{
-		date: '2026-11-28',
+		date: '2026-11-30',
 		items: [
+			'Cards on HOTARU with no picture get theirs: the Shop reads the picture again before each publish, and the publish line names any card still without one. Open the Shop once online to fix the ones already listed.',
 			'Star a card from its row in the Shop: it leaves sale at once, with Undo. A copy you marked For sale still goes on sale.',
-			'Collections and Binders count cards as cards and copies as copies, as My Cards does.',
-			'The small links on the card page and in Check spares are easier to tap.',
+			'On a computer, My Cards, Check spares, and the Shop use more of the screen, Value and Stats are buttons again, and Check spares shows two cards side by side.',
+			'Collections and Binders count cards as cards and copies as copies, and a placeholder added right after making a binder is no longer lost when it syncs.',
 		],
 		version: 'v131',
 	},
