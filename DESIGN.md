@@ -4739,6 +4739,24 @@ store-hardening. The decisions:
   by the names sent and both would match a call without `request_id`; the old page still finds the
   six-argument one through the default. The new page, before this runs, gets PostgREST's "no such
   function" (PGRST202) for the unknown argument and calls again without it.
+- **Version 5 of the guard: kits with sealed products** (Eric, 2026-11-30). A kit may mix cards and
+  sealed products in any proportion, 2 to 20 items, and may hold sealed products alone. It names
+  exact sealed units (one `store_listings` row each, kind `sealed`, the product's ID as `card_id`),
+  as it names exact copies. When a unit is sold alone or reserved, the Shop's refill after Publish
+  puts another available unit of the same product in its place, as it does for cards; with none
+  left the kit is off sale until restocked. `save_bundle` (redefined here) takes singles as before
+  (any status) and a sealed unit only when it is available or already one of this kit's units, so
+  editing or turning off a kit whose unit sold still saves; its refusal says "A kit holds only cards
+  listed on HOTARU and sealed units for sale." `private.bundle_row` adds each item's `kind`, which
+  `store_bundles` passes to HOTARU. `place_order`, `store_catalog`'s `in_kit`, and `store_bundles`
+  work by listing ID and status, so they take sealed units unchanged. `store_verify` checks both
+  new definitions. The tracker's Kits sheet lists the products with units for sale
+  (`store_sealed`), each Add taking one unit (one no other kit holds first); New kit on the Kits
+  tab starts a kit with no cards. The refill takes only units `store_sealed` lists and only copies
+  `store_sync` names as available; with no `store_sync` answer it swaps no card (v128 review, Low
+  1). Rollout: the SQL first. The old tracker and old HOTARU never see a sealed kit until one is
+  made, and the old `save_bundle` refuses sealed units, so the new tracker before the SQL only
+  makes card kits. Then HOTARU, then the tracker.
 
 ### Stats
 

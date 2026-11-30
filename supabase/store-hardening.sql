@@ -25,7 +25,8 @@
 -- naming what an older script undid.
 --
 -- Each function below starts from its live definition (the file named in
--- its comment) and keeps everything that one does: kits, consigned cards,
+-- its comment) and keeps everything that one does: kits (with sealed
+-- products since version 5), consigned cards,
 -- image paths, and the 48-hour hold HOTARU's pages promise.
 
 -- ----------------------------------------------------------- prerequisite
@@ -57,13 +58,15 @@ $$;
 -- released card against the invariant before it goes back on sale.
 -- Version 4 (HOTARU developer review M3) replaces place_order(text[], text,
 -- text, text, uuid[]) with place_order(..., request_id uuid default null).
+-- Version 5 (Eric, 2026-11-30: kits may hold sealed products) replaces
+-- save_bundle and private.bundle_row (store-bundles.sql).
 create or replace function private.store_hardening_version()
 returns int
 language sql
 immutable
 set search_path = ''
 as $$
-	select 4;
+	select 5;
 $$;
 
 revoke all on function private.store_hardening_version() from public, anon, authenticated;
@@ -1070,6 +1073,162 @@ $$;
 revoke all on function public.cancel_order(text) from public, anon;
 grant execute on function public.cancel_order(text) to authenticated;
 
+-- ------------------------------------------------- kits with sealed units
+
+-- Eric, 2026-11-30: a kit may mix cards and sealed products in any
+-- proportion, 2 to 20 items, and may hold sealed products alone. A sealed
+-- product is sold as one store_listings row per unit (kind 'sealed', the
+-- product's ID as card_id, store-sealed.sql), so a kit names exact units as
+-- it names exact copies. When a unit is sold alone or reserved, the Shop's
+-- refill puts another available unit of the same product in its place, as
+-- it does for cards; with none left, the kit is off sale until restocked.
+-- place_order, store_catalog's in_kit, and store_bundles work by listing ID
+-- and status, so they take sealed units as they are.
+
+-- From supabase/store-bundles.sql. Each item now also says its kind
+-- ('single' or 'sealed'), so the Shop and HOTARU tell a sealed product (its
+-- card_id is the product's ID, its image_path the product's first photo)
+-- from a card.
+create or replace function private.bundle_row(kit_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+	select jsonb_build_object(
+		'active', b.active,
+		'available', b.active and bool_and(l.status = 'available'),
+		'created_at', b.created_at,
+		'description', b.description,
+		'discount_pct', b.discount_pct,
+		'id', b.id,
+		'items', jsonb_agg(jsonb_build_object(
+			'card_id', l.card_id,
+			'condition', l.condition,
+			'finish', l.finish,
+			'image_path', l.image_path,
+			'kind', l.kind,
+			'language', l.language,
+			'listing_id', l.id,
+			'name', l.name,
+			'number', l.number,
+			'price_brl', l.price_brl,
+			'set_name', l.set_name,
+			'status', l.status
+		) order by i.position),
+		'name', b.name,
+		'price', private.bundle_price(b.price_mode, b.price_brl, b.discount_pct, sum(l.price_brl)),
+		'price_brl', b.price_brl,
+		'price_mode', b.price_mode,
+		'sum', sum(l.price_brl)
+	)
+	from public.store_bundles b
+	join public.store_bundle_items i on i.bundle_id = b.id
+	join public.store_listings l on l.id = i.listing_id
+	where b.id = kit_id
+	group by b.id;
+$$;
+
+revoke all on function private.bundle_row(uuid) from public, anon, authenticated;
+
+-- From supabase/store-bundles.sql, the same rules for cards. The items are
+-- 2 to 20 different listings, each a single or a sealed unit. A single may
+-- be in any status, as before. A sealed unit must be available, or already
+-- one of this kit's units (reserved, sold, or withdrawn since), so a kit is
+-- never made from a unit that is gone while editing or turning off a kit
+-- whose unit sold still saves.
+create or replace function public.save_bundle(kit jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	kit_id uuid;
+	clean_name text := btrim(coalesce(kit ->> 'name', ''));
+	clean_description text := nullif(btrim(coalesce(kit ->> 'description', '')), '');
+	mode text := kit ->> 'price_mode';
+	fixed numeric;
+	percent numeric;
+	ids text[];
+	known int;
+begin
+	if not private.is_store_owner() then
+		raise exception 'Only the shop owner can do this.' using errcode = '42501';
+	end if;
+
+	if char_length(clean_name) not between 1 and 80 then
+		raise exception 'Type a kit name of up to 80 characters.' using errcode = '22023';
+	end if;
+
+	if clean_description is not null and char_length(clean_description) > 500 then
+		raise exception 'The description holds up to 500 characters.' using errcode = '22023';
+	end if;
+
+	if mode = 'fixed' then
+		fixed := round((kit ->> 'price_brl')::numeric, 2);
+
+		if fixed is null or fixed <= 0 or fixed > 99999999 then
+			raise exception 'Type the kit''s price.' using errcode = '22023';
+		end if;
+	elsif mode = 'percent' then
+		percent := round((kit ->> 'discount_pct')::numeric, 1);
+
+		if percent is null or percent not between 1 and 90 then
+			raise exception 'Type a discount from 1%% to 90%%.' using errcode = '22023';
+		end if;
+	else
+		raise exception 'A kit is priced as fixed or percent.' using errcode = '22023';
+	end if;
+
+	if jsonb_typeof(kit -> 'items') is distinct from 'array' then
+		raise exception 'A kit holds 2 to 20 items.' using errcode = '22023';
+	end if;
+
+	select array_agg(x order by n) into ids
+	from jsonb_array_elements_text(kit -> 'items') with ordinality as t(x, n);
+
+	if cardinality(ids) not between 2 and 20 or (select count(distinct x) from unnest(ids) as x) <> cardinality(ids) then
+		raise exception 'A kit holds 2 to 20 different items.' using errcode = '22023';
+	end if;
+
+	kit_id := nullif(kit ->> 'id', '')::uuid;
+
+	select count(*) into known
+	from public.store_listings l
+	where l.id = any (ids)
+		and (l.kind = 'single'
+			or (l.kind = 'sealed' and (l.status = 'available'
+				or exists (select 1 from public.store_bundle_items i where i.bundle_id = kit_id and i.listing_id = l.id))));
+
+	if known <> cardinality(ids) then
+		raise exception 'A kit holds only cards listed on HOTARU and sealed units for sale.' using errcode = '22023';
+	end if;
+
+	if kit_id is not null and exists (select 1 from public.store_bundles b where b.id = kit_id) then
+		update public.store_bundles
+		set name = clean_name, description = clean_description, price_mode = mode, price_brl = fixed, discount_pct = percent, active = coalesce((kit ->> 'active')::boolean, active), updated_at = now()
+		where id = kit_id;
+
+		delete from public.store_bundle_items where bundle_id = kit_id;
+	else
+		insert into public.store_bundles (id, name, description, price_mode, price_brl, discount_pct, active)
+		values (coalesce(kit_id, gen_random_uuid()), clean_name, clean_description, mode, fixed, percent, coalesce((kit ->> 'active')::boolean, true))
+		returning id into kit_id;
+	end if;
+
+	insert into public.store_bundle_items (bundle_id, listing_id, position)
+	select kit_id, x, n
+	from unnest(ids) with ordinality as t(x, n);
+
+	return private.bundle_row(kit_id);
+end;
+$$;
+
+revoke all on function public.save_bundle(jsonb) from public, anon;
+grant execute on function public.save_bundle(jsonb) to authenticated;
+
 -- ------------------------------------------------------------- M6 verify
 
 -- M6: says whether the live functions are the ones the store needs, or
@@ -1098,6 +1257,16 @@ begin
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.store_catalog()'));
 	if body is null or body not like '%in_kit%' then
 		missing := array_append(missing, 'store_catalog (store-bundles.sql)');
+	end if;
+
+	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.save_bundle(jsonb)'));
+	if body is null or body not like '%sealed units for sale%' then
+		missing := array_append(missing, 'save_bundle (store-hardening.sql)');
+	end if;
+
+	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('private.bundle_row(uuid)'));
+	if body is null or body not like '%''kind'', l.kind%' then
+		missing := array_append(missing, 'bundle_row (store-hardening.sql)');
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.mark_paid(text)'));

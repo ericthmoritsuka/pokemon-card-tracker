@@ -1,5 +1,6 @@
 // Kits on HOTARU (plans/hotaru-bundles-plan.md, Eric 2026-11-25): several
-// listed cards sold together at a price Eric types, or at a percent off the
+// listed cards, and since 2026-11-30 sealed products too (one exact unit
+// each, in any mix, or sealed alone), sold together at a price Eric types, or at a percent off the
 // sum of their prices. The numbers and choices behind the Shop's Kits
 // (js/shop-kits.js), kept free of the page so tests/kits.test.mjs reads
 // them directly. supabase/store-bundles.sql holds the same price rule, and
@@ -118,13 +119,32 @@ export function groupOfItem(item, groups, finishText) {
 		&& (finishText(group) || null) === (item.finish || null)) || null;
 }
 
+// Whether a kit's item is a sealed unit (store_bundles_admin names its
+// kind; a row from before the kind was sent is a card).
+export const isSealedItem = (item) => Boolean(item) && item.kind === 'sealed';
+
+// The unit a sealed product gives a kit: one of its available units
+// (store_sealed's units, which lists only those, so a refill never picks a
+// unit that is reserved, sold, or withdrawn), not in skip, the oldest first.
+// prefer is skipped first and then allowed, so a new kit takes a unit no
+// other kit holds when one exists. Null when none qualifies.
+export function pickUnit(product, {prefer = new Set(), skip = new Set()} = {}) {
+	const units = ((product && product.units) || []).filter((id) => !skip.has(id));
+
+	return units.find((id) => !prefer.has(id)) || units[0] || null;
+}
+
 // What Publish does to a kit (plans/hotaru-bundles-plan.md section 4): each
 // card whose copy is not available takes another listed copy of the same
-// card, language, and finish, the same condition first. Returns {items, changed,
-// missing}: the listing IDs in order, whether any changed, and the names of
-// the cards no copy could fill (the kit keeps their old copy, and stays off
-// HOTARU until one is back). skip holds the copies every other kit uses.
-export function refillKit(kit, groups, {finishText = () => null, skip = new Set(), states = null} = {}) {
+// card, language, and finish, the same condition first; each sealed unit
+// that is not available takes another available unit of the same product
+// (Eric, 2026-11-30). Only a copy store_sync names as available is taken
+// (v128 review, Low 1), so with no answer (states null) no card is swapped;
+// products is store_sealed's answer. Returns {items, changed, missing}: the
+// listing IDs in order, whether any changed, and the names of the items
+// nothing could fill (the kit keeps their old one, and stays off HOTARU
+// until one is back). skip holds the copies and units every other kit uses.
+export function refillKit(kit, groups, {finishText = () => null, products = [], skip = new Set(), states = null} = {}) {
 	const items = [];
 	const missing = [];
 	const used = new Set(skip);
@@ -140,12 +160,21 @@ export function refillKit(kit, groups, {finishText = () => null, skip = new Set(
 			continue;
 		}
 
-		const group = groupOfItem(item, groups, finishText);
-		const copy = group && group.price !== null ? pickCopy(group, {prefer: item.condition || null, skip: used, states}) : null;
+		let id = null;
 
-		if (copy) {
-			used.add(copy.id);
-			items.push(copy.id);
+		if (isSealedItem(item)) {
+			id = pickUnit((products || []).find((product) => String(product.id) === String(item.card_id)), {skip: used});
+		}
+		else if (states) {
+			const group = groupOfItem(item, groups, finishText);
+			const copy = group && group.price !== null ? pickCopy(group, {prefer: item.condition || null, skip: used, states}) : null;
+
+			id = copy ? copy.id : null;
+		}
+
+		if (id) {
+			used.add(id);
+			items.push(id);
 			changed = true;
 		}
 		else {

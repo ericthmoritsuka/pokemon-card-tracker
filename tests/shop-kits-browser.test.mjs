@@ -62,15 +62,29 @@ const LISTINGS = {
 	'c-10': {card_id: 'tsb2-025', condition: null, language: 'en', name: 'Pikachu', number: '025'},
 };
 
+// Sealed units (Eric, 2026-11-30: kits may hold sealed products): an
+// invented Booster Box at R$ 50,00 with units u-1 to u-3, and an ETB at
+// R$ 30,00 with u-9.
+const PRODUCTS = [
+	{id: 'p-box', name: 'Booster Box Teste', photos: ['sealed/p-box/a.jpg'], price_brl: 50, units: ['u-1', 'u-2', 'u-3']},
+	{id: 'p-etb', name: 'ETB Teste', photos: ['sealed/p-etb/a.jpg'], price_brl: 30, units: ['u-9']},
+];
+
+for (const product of PRODUCTS) {
+	for (const id of product.units) {
+		LISTINGS[id] = {card_id: product.id, condition: null, image_path: product.photos[0], kind: 'sealed', language: null, name: product.name, number: null, price_brl: product.price_brl};
+	}
+}
+
 const cents = (brl) => Math.round(brl * 100);
 
 // The kit calls as supabase/store-bundles.sql answers them, over an
 // in-memory table; statuses are the listings' ({<id>: 'sold'}).
-async function attachStore(page, {kits = [], orders = [], setUp = true, statuses = {}} = {}) {
+async function attachStore(page, {kits = [], orders = [], products = PRODUCTS, setUp = true, statuses = {}} = {}) {
 	const calls = [];
 	const row = (kit) => {
-		const items = kit.items.map((id) => ({...LISTINGS[id], finish: null, image_path: null, listing_id: id, price_brl: 5, set_name: 'Test Alpha', status: statuses[id] || 'available'}));
-		const sum = items.length * 5;
+		const items = kit.items.map((id) => ({finish: null, image_path: null, kind: 'single', price_brl: 5, ...LISTINGS[id], listing_id: id, set_name: 'Test Alpha', status: statuses[id] || 'available'}));
+		const sum = items.reduce((total, item) => total + cents(item.price_brl), 0) / 100;
 		const price = kit.price_mode === 'fixed' ? kit.price_brl : Math.floor(cents(sum) * (1000 - kit.discount_pct * 10) / 1000) / 100;
 
 		return {...kit, available: kit.active && items.every((item) => item.status === 'available'), created_at: '2026-11-25T00:00:00Z', items, price, sum};
@@ -84,6 +98,8 @@ async function attachStore(page, {kits = [], orders = [], setUp = true, statuses
 	await page.route('**/rest/v1/rpc/listing_status', (route) => reply(route, Object.fromEntries((route.request().postDataJSON().ids || []).map((id) => [id, statuses[id] || 'available']))));
 	await page.route('**/rest/v1/rpc/store_catalog', (route) => reply(route, []));
 	await page.route('**/rest/v1/rpc/store_orders_open', (route) => reply(route, orders));
+	// store_sealed lists only the units for sale.
+	await page.route('**/rest/v1/rpc/store_sealed', (route) => reply(route, products.map((product) => ({...product, units: product.units.filter((id) => !statuses[id] || statuses[id] === 'available')})).filter((product) => product.units.length)));
 	await page.route(/\/rest\/v1\/rpc\/(store_bundles_admin|save_bundle|delete_bundle)$/, (route) => {
 		const name = route.request().url().split('/rpc/')[1];
 		const args = route.request().postDataJSON() || {};
@@ -361,6 +377,92 @@ describe('Shop kits', () => {
 
 		assert.equal(saves.length, 1, 'one refill');
 		assert.deepEqual(saves[0][1].kit.items, ['c-02', 'c-08'], 'Charmander c-04 is held by an order, so c-02 takes its place');
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	test('ticked cards and a sealed product make a mixed kit, its lines showing the product\'s name and photo', async () => {
+		const {context, errors, page, store} = await ownerPhone();
+
+		await openShop(page);
+		await tick(page, 'tsa1-004');
+		await tick(page, 'tsa1-006');
+		await page.click('#shop-kit-make');
+		await page.locator('#shop-kit-sealed-box').waitFor(TIMEOUT);
+		assert.deepEqual((await page.locator('#shop-kit-sealed li').allTextContents()).map(plain), ['Booster Box Teste · R$ 50,00 · 3 units for saleAdd', 'ETB Teste · R$ 30,00 · 1 unit for saleAdd']);
+		await page.click('#shop-kit-sealed li[data-id="p-box"] button');
+		assert.equal(await page.locator('#shop-kit-cards li').count(), 3);
+		assert.equal(await text(page.locator('#shop-kit-preview')), '3 items, R$ 60,00 apart.');
+		assert.equal(await text(page.locator('#shop-kit-sealed li[data-id="p-box"] .shop-kit-sealed-name')), 'Booster Box Teste · R$ 50,00 · 2 units for sale');
+		assert.match(await page.getAttribute('#shop-kit-cards li.shop-kit-sealed img', 'src'), /\/storage\/v1\/object\/public\/store\/sealed\/p-box\/a\.jpg$/);
+		await page.fill('#shop-kit-amount', '10');
+		await page.fill('#shop-kit-name', 'Mix');
+		await page.screenshot({path: `${SHOTS}/shop-kits-mixed-sheet.png`});
+		await page.click('#shop-kit-save');
+		await page.locator('#shop-kit-sheet').waitFor({state: 'detached', ...TIMEOUT});
+
+		const saved = store.calls.find(([name]) => name === 'save_bundle')[1].kit;
+
+		assert.equal(saved.items.length, 3);
+		assert.equal(saved.items[2], 'u-1', 'one unit of the product, the oldest');
+		await showTab(page, 'kits');
+
+		const kit = page.locator('.shop-kit').first();
+
+		await kit.waitFor(TIMEOUT);
+		assert.equal(await text(kit.locator('.shop-kit-cards li.shop-kit-sealed')), 'Booster Box Teste · Sealed · R$ 50,00');
+		assert.equal(await kit.locator('.shop-kit-cards li.shop-kit-sealed img').count(), 1);
+		assert.equal(await text(kit.locator('.shop-kit-price')), 'R$ 54,00 · 10% off · R$ 60,00 apart');
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	test('New kit on the Kits tab makes a kit of sealed products alone', async () => {
+		const {context, errors, page, store} = await ownerPhone({kits: [{active: true, description: null, discount_pct: 5, id: 'k5', items: ['c-04', 'u-2'], name: 'Old', price_brl: null, price_mode: 'percent'}]});
+
+		await openShop(page);
+		await showTab(page, 'kits');
+		await page.locator('#shop-kit-new').click();
+		await page.locator('#shop-kit-sealed-box').waitFor(TIMEOUT);
+		assert.equal(await page.locator('#shop-kit-cards li').count(), 0);
+		await page.click('#shop-kit-sealed li[data-id="p-box"] button');
+		await page.fill('#shop-kit-amount', '5');
+		await page.click('#shop-kit-save');
+		assert.equal(await text(page.locator('#shop-kit-error')), 'A kit holds 2 to 20 items.');
+		await page.click('#shop-kit-sealed li[data-id="p-etb"] button');
+		assert.equal(await page.isDisabled('#shop-kit-sealed li[data-id="p-etb"] button'), true, 'the ETB has no unit left to give');
+		assert.equal(await text(page.locator('#shop-kit-preview')), '2 items, R$ 80,00 apart. Kit: R$ 76,00, 5% off.');
+		assert.equal(await page.getAttribute('#shop-kit-name', 'placeholder'), 'Booster Box Teste + ETB Teste');
+		await page.screenshot({path: `${SHOTS}/shop-kits-sealed-sheet.png`});
+		await page.click('#shop-kit-save');
+		await page.locator('#shop-kit-sheet').waitFor({state: 'detached', ...TIMEOUT});
+
+		const saved = store.calls.filter(([name]) => name === 'save_bundle').pop()[1].kit;
+
+		assert.deepEqual(saved.items, ['u-1', 'u-9'], 'u-2 is in another kit, so the box gives u-1');
+		assert.equal(saved.name, 'Booster Box Teste + ETB Teste');
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	test('after Publish, a kit\'s sealed unit that is sold takes another available unit of the product', async () => {
+		const kits = [{active: true, description: null, discount_pct: 5, id: 'k6', items: ['c-08', 'u-1', 'u-2'], name: 'Boxes', price_brl: null, price_mode: 'percent'}];
+		const {context, errors, page, store} = await ownerPhone({kits, statuses: {'u-1': 'sold'}});
+
+		await openShop(page);
+		await showTab(page, 'kits');
+		await page.locator('#kit-k6').waitFor(TIMEOUT);
+
+		// The refill runs after the Shop's first Publish.
+		for (let waited = 0; !store.calls.some(([name]) => name === 'save_bundle') && waited < 20000; waited += 200) {
+			await page.waitForTimeout(200);
+		}
+
+		const saves = store.calls.filter(([name]) => name === 'save_bundle');
+
+		assert.equal(saves.length, 1, 'one refill');
+		assert.deepEqual(saves[0][1].kit.items, ['c-08', 'u-3', 'u-2'], 'u-1 sold and u-2 is already in the kit, so u-3 takes its place');
+		await page.waitForFunction(() => document.querySelector('#kit-k6 .shop-kit-state').textContent === 'On HOTARU.', null, TIMEOUT);
 		assert.deepEqual(errors, []);
 		await context.close();
 	});
