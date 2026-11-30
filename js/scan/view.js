@@ -30,7 +30,7 @@ import {familyWishlists, refreshFamilyWishlists, spareEntries} from '../wishlist
 import {boxAround, CameraUnavailable, clampZoom, grabBitmap, grabFrame, layoutGuide, startCamera, thumbnailFrame, viewFrame, zoomSteps} from './camera.js';
 import * as draft from './draft.js';
 import {asksRepeat, boxOf, captureFocus, contentAt, contentCheck, createDropDetector, disturbedBy, dropCapture, fromView, HAND_BLUR, landedOn, NEW_PRINT, planCapture, planQuads, printDistance, printOf, regionStir, retryUntil, retryVerdict, revealedIn, SAME_PRINT, sameCardThere, sameSpot, SHARP_WAIT_MS, sharpEnough, spotVerdict, takenCard, thumbAt, toView} from './drop.js';
-import {DEFAULT_FINISH, DEFAULT_FINISHES, isDefaultFinish} from './finish.js';
+import {DEFAULT_FINISH, DEFAULT_FINISHES, isDefaultFinish, pickOf} from './finish.js';
 import {canReadAway, EngineUnavailable, engineStarted, identify, identifyPictureAway, identifyText, readLanguageLabel, readPlan, readStageLabel, readTextLabel, releaseEngineSoon, warmEngine, warmPicture} from './identify.js';
 import {refreshPhotoPrints} from './photo-prints-app.js';
 import {blobImage, imageBlob, saveCaptureImages} from './image.js';
@@ -977,7 +977,7 @@ export function scanView(root) {
 
 		return {
 			card: card ? {catalog: card.catalog || null, id: card.id, lang: card.lang || null, name: card.name, number: `${card.localId}${card.official ? `/${card.official}` : ''}`, set: card.setName || card.setId || null} : null,
-			finish: item.variantId || null,
+			finish: pickOf(item),
 			finishBy: item.finishBy || null,
 			worth: item.worth ? {brl: item.worth.brl, change: item.worth.change, min: worth.min, rise: worth.rise, rising: item.worth.rising, source: item.worth.source, valuable: item.worth.valuable} : null,
 			labelCheck: item.labelCheck || null,
@@ -4182,6 +4182,7 @@ export function scanView(root) {
 				item.candidates = [];
 				item.variants = null;
 				item.variantId = null;
+				item.finishRaw = null;
 				item.confirmed = false;
 				item.sure = false;
 				item.why = `Search for this card in ${flagLanguageName(item.language)}.`;

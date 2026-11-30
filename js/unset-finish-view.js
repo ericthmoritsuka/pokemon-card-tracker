@@ -20,6 +20,7 @@ import {finishPlan, undoPatches} from './bulk-edit.js';
 import {artOf, entryInfo, fillRecords} from './binders-view.js';
 import {cardDetail, catalogLanguage, cardIndex, indexKey, savedCardRecords, viewingLanguage} from './catalog.js';
 import {finishChoices} from './catalog-views.js';
+import {withGeneric} from './generic-finish.js';
 import {loadDocument, onChange, updateCards} from './collection.js';
 import {UNDO_MS, languageName, rawFinishes, sheetDialog, sheetField, sheetSelect, showSheet} from './copy-sheet.js';
 import {BASE, backWords, errorText, h} from './dom.js';
@@ -245,18 +246,14 @@ export function unsetFinishView(root) {
 
 		const record = saved.get(indexKey(tile.catalog, tile.cardId));
 		const variants = record && record.variants_detailed;
-		const choices = Array.isArray(variants) ? finishChoices(variants, tile.cardId) : [];
-
-		return choices.length ? choices : null;
+		return Array.isArray(variants) && variants.length ? withGeneric(finishChoices(variants, tile.cardId)) : null;
 	}
 
 	// TCGdex's record of the card, cache first, as My Cards' Finish reads it.
 	async function read(tile) {
 		const hit = await cardDetail(catalogLanguage(tile.catalog), tile.cardId);
 		const variants = hit && hit.data && hit.data.variants_detailed;
-		const choices = Array.isArray(variants) ? finishChoices(variants, tile.cardId) : [];
-
-		return choices.length ? choices : null;
+		return Array.isArray(variants) && variants.length ? withGeneric(finishChoices(variants, tile.cardId)) : null;
 	}
 
 	async function setFinish() {

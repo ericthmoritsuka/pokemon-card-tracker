@@ -332,13 +332,13 @@ describe('the finish picker', () => {
 	test('lists only the card\'s own printings, plain first, with tray chips', () => {
 		const options = finishOptions(PINSIR);
 
-		assert.deepEqual(options.map((option) => option.label), ['Normal', 'Reverse holo', 'Reverse holo, Poké Ball pattern', 'Reverse holo, Master Ball pattern']);
-		assert.deepEqual(options.map((option) => option.chip), [null, 'REV', 'PB', 'MB']);
-		assert.deepEqual(finishOptions(SPINARAK).map((option) => option.variantId), [NORMAL, REVERSE]);
-		assert.deepEqual(finishOptions(DRAGAPULT).map((option) => option.variantId), ['holo', 'jumbo']);
+		assert.deepEqual(options.map((option) => option.label), ['Normal', 'Reverse holo', 'Reverse holo, Poké Ball pattern', 'Reverse holo, Master Ball pattern', 'Holo (not in the catalog)']);
+		assert.deepEqual(options.map((option) => option.chip), [null, 'REV', 'PB', 'MB', 'HOLO']);
+		assert.deepEqual(finishOptions(SPINARAK).map((option) => option.variantId), [NORMAL, REVERSE, null]);
+		assert.deepEqual(finishOptions(DRAGAPULT).map((option) => option.variantId), ['holo', 'jumbo', null, null]);
 
 		for (const variants of [DRAGAPULT, DRAGAPULT_PT]) {
-			const options = finishOptions(variants);
+			const options = finishOptions(variants).filter((option) => option.variantId);
 
 			assert.deepEqual(options.map((option) => [option.label, option.chip]), [['Holo', null], ['Holo, Jumbo', 'JUMBO']]);
 			assert.deepEqual(options.map((option) => option.key.split('|').at(-1)), ['standard', 'jumbo'], 'the same key on an English and a Portuguese record');
@@ -492,6 +492,55 @@ describe('the default finish', () => {
 		S.setForAll(session, 'finish', reverse, {}, AT);
 		assert.equal(other.variantId, REVERSE);
 		assert.ok(S.isSavable(other));
+	});
+
+	// An invented card shaped like Reinado Delta's (me06, 2026-11-30): TCGdex
+	// lists one variant whose ID is its "generated" placeholder.
+	const GENERATED_ONLY = [{size: 'Padrão', type: 'normal', variantId: 'generated'}];
+
+	test('a card listing only the generated placeholder offers Normal, Holo, and Reverse holo as raw finishes', () => {
+		const options = finishOptions(GENERATED_ONLY, 'zz1-120');
+
+		assert.deepEqual(options.map((option) => option.label), ['Normal (not in the catalog)', 'Holo (not in the catalog)', 'Reverse holo (not in the catalog)']);
+		assert.deepEqual(options.map((option) => option.value), ['raw:NORMAL', 'raw:HOLOFOIL', 'raw:REVERSE_HOLOFOIL']);
+		assert.ok(options.every((option) => option.variantId === null), 'the placeholder is never offered');
+		assert.equal(plainVariantId(GENERATED_ONLY), null);
+
+		const session = S.newSession(AT, 's1');
+		const item = scannedWith(session, 'sv08.5-003', GENERATED_ONLY, 'normal');
+
+		assert.equal(item.variantId, null, 'never the placeholder');
+		assert.equal(item.finishRaw, 'NORMAL', 'the default finish picks the raw Normal');
+		assert.equal(item.finishBy, 'default');
+
+		S.setFinish(session, item.id, 'raw:HOLOFOIL', 'hand', AT);
+		assert.equal(S.itemFinishChip(item), 'HOLO');
+
+		const [saved] = S.entriesToSave(session, new Map());
+
+		assert.equal(saved.fields.variant_id, null);
+		assert.equal(saved.fields.finish_raw, 'HOLOFOIL');
+
+		const holo = scannedWith(session, 'sv08.5-004', GENERATED_ONLY, 'holo');
+		const ask = scannedWith(session, 'sv08.5-005', GENERATED_ONLY, 'ask');
+
+		assert.equal(holo.finishRaw, 'HOLOFOIL');
+		assert.equal(ask.finishRaw, null);
+		assert.equal(S.blocker(ask), null, 'Ask counts only catalog printings, so it saves with no finish as before');
+	});
+
+	test('a card with real printings keeps its variant IDs and stores no raw word', () => {
+		const session = S.newSession(AT, 's1');
+		const item = scannedWith(session, 'sv08.5-003', PINSIR, 'reverse');
+
+		assert.equal(item.variantId, REVERSE);
+		assert.equal(item.finishRaw, null);
+
+		const [saved] = S.entriesToSave(session, new Map());
+
+		assert.equal(saved.fields.variant_id, REVERSE);
+		assert.equal('finish_raw' in saved.fields, false);
+		assert.equal(defaultVariantId(PINSIR, 'holo'), null, 'a card with printings but no holo still falls back to its plain print');
 	});
 });
 

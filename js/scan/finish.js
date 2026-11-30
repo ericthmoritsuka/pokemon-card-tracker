@@ -9,15 +9,17 @@
 // else on plainVariantId(variants). Nothing here knows which finish the
 // previous card had.
 
-import {isStandardSize, sizeName} from '../prices.js';
+import {GENERIC, missingGeneric, RAW, withGeneric} from '../generic-finish.js';
+import {hasRealId, isStandardSize, sizeName} from '../prices.js';
 import {variantLabel} from '../wishlist.js';
 
 const TYPE_RANK = {normal: 0, holo: 1, reverse: 2};
 
-// A variant the picker can offer: it needs a variantId, because the copy
-// stores that ID (DESIGN.md section 3, "A copy's variant is a TCGdex variant
-// ID, not a word").
-const usable = (variant) => Boolean(variant && variant.variantId);
+// A variant the picker can offer: it needs a real variantId, because the
+// copy stores that ID (DESIGN.md section 3, "A copy's variant is a TCGdex
+// variant ID, not a word"). TCGdex's "generated" placeholder names no
+// printing (js/prices.js hasRealId), so it is never offered or stored.
+const usable = hasRealId;
 
 const stamps = (variant) => (Array.isArray(variant.stamp) ? variant.stamp : []);
 
@@ -132,7 +134,12 @@ export function finishChip(variant, plainId) {
 }
 
 // What the picker lists, plain print first, then TCGdex's order with
-// standard sizes before jumbo ones: [{variantId, label, key, plain}].
+// standard sizes before jumbo ones, then the generic Normal, Holo, and
+// Reverse holo the catalog lists no plain print of, as raw finishes
+// "(not in the catalog)" exactly as the card page's finish select offers
+// them (js/copy-sheet.js finishOptions, js/generic-finish.js):
+// [{value, variantId, raw, label, key, chip, plain}]. value is what the
+// picker passes back: the variantId, or "raw:" and monprice's word.
 export function finishOptions(variants, cardId) {
 	const list = (variants || []).filter(usable);
 	const plainId = plainVariantId(list);
@@ -142,14 +149,34 @@ export function finishOptions(variants, cardId) {
 		...list.filter((variant) => variant.variantId !== plainId && !isStandardSize(variant)),
 	];
 
-	return ordered.map((variant) => ({
-		chip: finishChip(variant, plainId),
-		key: finishKey(variant),
-		label: variantLabel(variant, cardId),
-		plain: variant.variantId === plainId,
-		variantId: variant.variantId,
-	}));
+	if (!Array.isArray(variants)) {
+		return [];
+	}
+
+	return [
+		...ordered.map((variant) => ({
+			chip: finishChip(variant, plainId),
+			key: finishKey(variant),
+			label: variantLabel(variant, cardId),
+			plain: variant.variantId === plainId,
+			raw: null,
+			value: variant.variantId,
+			variantId: variant.variantId,
+		})),
+		...withGeneric(list.map((variant) => ({variant}))).filter((choice) => choice.raw).map(({label, raw, value}) => {
+			const generic = {type: GENERIC.find(([word]) => word === raw)[1]};
+
+			return {chip: finishChip(generic, null), key: finishKey(generic), label, plain: false, raw, value, variantId: null};
+		}),
+	];
 }
+
+// The picker value of a tray card's finish: its variantId, else "raw:" and
+// its raw word, else null.
+export const pickOf = (item) => (item && (item.variantId || (item.finishRaw ? RAW + item.finishRaw : null))) || null;
+
+// The option for a picker value, or null.
+export const findOption = (variants, cardId, value) => (value ? finishOptions(variants, cardId).find((option) => option.value === value) || null : null);
 
 // The scanner's default finish setting (Eric, 2026-10-15, as MonPrice's
 // "scan priority"): the finish each scanned card starts on when it lists
@@ -167,24 +194,38 @@ export const DEFAULT_FINISH = 'normal';
 
 export const isDefaultFinish = (value) => DEFAULT_FINISHES.some((finish) => finish.value === value);
 
-// The variantId of the card's printing that is the default finish, or null
-// when the card does not list it (or the setting is ask). Only the plain
-// form of that finish counts: standard size, no foil pattern, no stamp (a
-// card whose only reverse holo has a Poké Ball pattern does not list a
-// plain reverse holo). Several (Base Set's Unlimited and Shadowless holos):
-// the plainest, as plainVariantId chooses.
+// The picker value of the card's printing that is the default finish, or
+// null when the card does not list it (or the setting is ask). Only the
+// plain form of that finish counts: standard size, no foil pattern, no
+// stamp (a card whose only reverse holo has a Poké Ball pattern does not
+// list a plain reverse holo). Several (Base Set's Unlimited and Shadowless
+// holos): the plainest, as plainVariantId chooses. A card listing no real
+// printing at all (TCGdex's "generated" placeholder, me06 on 2026-11-30)
+// starts on the raw finish of that kind instead, so the setting still
+// picks; a card with real printings but none of that kind keeps falling
+// back to its plain print.
 export function defaultVariantId(variants, finish) {
 	if (!finish || finish === 'ask') {
 		return null;
 	}
 
-	const list = (variants || []).filter((variant) => usable(variant)
-		&& String(variant.type || '').toLowerCase() === finish
+	const real = (variants || []).filter(usable);
+	const list = real.filter((variant) => String(variant.type || '').toLowerCase() === finish
 		&& isStandardSize(variant)
 		&& !variant.foil
 		&& !stamps(variant).length);
 
-	return list.length ? plainVariantId(list) : null;
+	if (list.length) {
+		return plainVariantId(list);
+	}
+
+	if (!real.length && Array.isArray(variants)) {
+		const generic = missingGeneric(real).find(([, kind]) => kind === finish);
+
+		return generic ? RAW + generic[0] : null;
+	}
+
+	return null;
 }
 
 export const findVariant = (variants, variantId) => (variants || []).find((variant) => usable(variant) && variant.variantId === variantId) || null;

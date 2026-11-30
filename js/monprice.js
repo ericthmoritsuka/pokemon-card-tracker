@@ -5,7 +5,7 @@
 // harness. DESIGN.md sections 5 and 7 hold the rules applied here.
 
 import {CATALOGS, MONPRICE_REGIONS, isKnownLanguage, monpriceLanguage} from './languages.js';
-import {isStandardSize} from './prices.js';
+import {hasRealId, isStandardSize} from './prices.js';
 import {pool} from './tcgdex.js';
 
 // ---------------------------------------------------------------- parsing
@@ -522,8 +522,8 @@ function cardMap(set) {
 
 // Some cards list their printings with variantId "generated", a placeholder
 // TCGdex fills in from the variant flags (seen on 30th, g1, xy10, and other
-// sets on 2026-10-01). It names no printing, so it is never stored.
-const hasRealId = (variant) => Boolean(variant && variant.variantId && variant.variantId !== 'generated');
+// sets on 2026-10-01). It names no printing, so it is never stored
+// (js/prices.js hasRealId).
 
 // Picks the finish's variant from a card's variants_detailed. Returns
 // {variantId, how} or null. monprice has no ball-pattern finish, so a reverse

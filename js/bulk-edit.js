@@ -9,6 +9,7 @@
 // left alone is never stamped as edited and a copy keeps fields it never had
 // (js/copy-sheet.js changes does the same for one row).
 
+import {rawFields} from './generic-finish.js';
 import {catalogFor, copyLanguageCodes} from './languages.js';
 
 // A tile's key: one card in one language. js/cards-view.js groups copies
@@ -176,7 +177,7 @@ export function finishPlan(tiles, label, choicesOf) {
 			// js/copy-sheet.js finishFields sets it for one copy: a word left
 			// from an import or a "(not listed)" pick would keep its corner on
 			// the tile (review, 2026-11-19).
-			patches.push(...fieldPatches(tile.entries, tile.catalog === 'custom' ? {finish_raw: choice.value} : {finish_raw: null, variant_id: choice.value}));
+			patches.push(...fieldPatches(tile.entries, tile.catalog === 'custom' ? {finish_raw: choice.value} : rawFields(choice.value)));
 		}
 	}
 

@@ -16,7 +16,7 @@ import {plural} from '../format.js';
 import {formatBrl} from '../prices.js';
 import {SearchHint, searchCards, variantLabel} from '../wishlist.js';
 import {cluesOf, rankCards} from './evidence.js';
-import {DEFAULT_FINISHES, findVariant, finishOptions} from './finish.js';
+import {DEFAULT_FINISHES, findVariant, finishOptions, pickOf} from './finish.js';
 import {purchaseLabel} from './modes.js';
 import {
 	ASIAN_LANGUAGES,
@@ -417,15 +417,15 @@ export function confirmSheet(ctx, itemId) {
 			return h('div', {class: 'scan-field', id: 'scan-finish'}, h('p', {class: 'scan-label'}, 'Finish'), h('p', {class: 'scan-muted'}, 'TCGdex lists no printings for this card, so it is saved without a finish.'));
 		}
 
-		const source = item.finishBy === 'default' ? 'your default finish' : item.finishBy === 'ask' && !item.variantId ? 'pick one' : null;
+		const source = item.finishBy === 'default' ? 'your default finish' : item.finishBy === 'ask' && !pickOf(item) ? 'pick one' : null;
 
 		return h('fieldset', {class: 'scan-field', id: 'scan-finish'},
 			h('legend', null, 'Finish', source ? h('span', {class: 'scan-source', id: 'scan-finish-source'}, source) : null),
 			h('div', {class: 'scan-chips'}, ...options.map((option) => chip({
-				id: `scan-finish-${option.variantId}`,
+				id: `scan-finish-${option.value.replace(':', '-')}`,
 				label: option.label,
-				onclick: () => ctx.setFinish(itemId, option.variantId),
-				pressed: item.variantId === option.variantId,
+				onclick: () => ctx.setFinish(itemId, option.value),
+				pressed: pickOf(item) === option.value,
 			})))
 		);
 	}

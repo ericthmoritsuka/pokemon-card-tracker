@@ -23,6 +23,7 @@ import {claimIndex, isGenerated} from './binder-rules.js';
 import {copyClaims, handBinders, liveBinders, placements, sortBinders, stagedOf} from './binders.js';
 import {cardDetail, cardIndex, catalogLanguage} from './catalog.js';
 import {finishChoices} from './catalog-views.js';
+import {withGeneric} from './generic-finish.js';
 import {isLive, loadDocument, updateCards} from './collection.js';
 import {
 	conditionOptions,
@@ -562,9 +563,9 @@ export function bulkSelect({fullRecord, grid, groups, recordsReady = () => Promi
 
 		const found = new Map();
 		const read = (variants, cardId) => {
-			const choices = Array.isArray(variants) ? finishChoices(variants, cardId) : [];
-
-			return choices.length ? choices : null;
+			// The generic raw finishes too (js/generic-finish.js withGeneric),
+			// once the record lists anything at all.
+			return Array.isArray(variants) && variants.length ? withGeneric(finishChoices(variants, cardId)) : null;
 		};
 		const missing = [];
 

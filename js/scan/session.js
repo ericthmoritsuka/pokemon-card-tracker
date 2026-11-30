@@ -63,7 +63,8 @@ import {catalogFor} from '../catalog.js';
 import {ASIAN_LANGUAGES, LANGUAGE_CODES, sortLanguages} from '../languages.js';
 import {newId, nowIso} from '../collection.js';
 import {wishedBy} from '../wishlist.js';
-import {defaultVariantId, findVariant, finishOptions, plainVariantId} from './finish.js';
+import {defaultVariantId, findOption, finishOptions, pickOf, plainVariantId} from './finish.js';
+import {RAW} from '../generic-finish.js';
 
 // TCGplayer's condition vocabulary, verbatim (DESIGN.md section 3).
 export const CONDITIONS = ['Near Mint', 'Lightly Played', 'Moderately Played', 'Heavily Played', 'Damaged'];
@@ -203,6 +204,7 @@ export function addCapture(session, {at = nowIso(), id = newId()} = {}) {
 		status: 'reading',
 		sure: false,
 		timings: {},
+		finishRaw: null,
 		variantId: null,
 		variants: null,
 		waitingFor: null,
@@ -545,7 +547,7 @@ export function applyPicture(session, id, found, now = nowIso()) {
 
 	// The same card again (the full records after the quick answer): its
 	// finishes, loaded meanwhile, are kept.
-	const same = item.card && found.card && item.card.id === found.card.id && item.variants !== null ? {finishBy: item.finishBy, variantId: item.variantId, variants: item.variants, worth: item.worth || null} : null;
+	const same = item.card && found.card && item.card.id === found.card.id && item.variants !== null ? {finishBy: item.finishBy, finishRaw: item.finishRaw || null, variantId: item.variantId, variants: item.variants, worth: item.worth || null} : null;
 
 	setCard(item, found.card || null);
 
@@ -710,6 +712,7 @@ export function addByHand(session, id, {setId, number, language}, now = nowIso()
 	item.languageBy = 'hand';
 	item.variants = [];
 	item.variantId = null;
+	item.finishRaw = null;
 	item.finishBy = 'plain';
 	item.confirmed = true;
 	item.status = 'ready';
@@ -725,6 +728,7 @@ function setCard(item, candidate) {
 	item.card = candidate ? cardOf(candidate) : null;
 	item.variants = null;
 	item.variantId = null;
+	item.finishRaw = null;
 	item.finishBy = null;
 	// Place it there starts on again for the new card, and its worth waits
 	// for its price.
@@ -749,15 +753,17 @@ export function applyVariants(session, id, cardId, variants, now = nowIso(), fin
 	const preferred = defaultVariantId(item.variants, finish);
 
 	if (preferred) {
-		item.variantId = preferred;
+		pick(item, preferred);
 		item.finishBy = 'default';
 	}
-	else if (finish === 'ask' && finishOptions(item.variants, item.card && item.card.id).length > 1) {
-		item.variantId = null;
+	// Ask counts the catalog's printings only: the raw finishes are on
+	// every card, and a card with no printing saves with no finish as before.
+	else if (finish === 'ask' && finishOptions(item.variants, item.card && item.card.id).filter((option) => option.variantId).length > 1) {
+		pick(item, null);
 		item.finishBy = 'ask';
 	}
 	else {
-		item.variantId = plainVariantId(item.variants);
+		pick(item, plainVariantId(item.variants));
 		item.finishBy = 'plain';
 	}
 
@@ -1032,14 +1038,25 @@ export function setLanguage(session, id, code, by = 'hand', now = nowIso()) {
 
 export const needsRematch = (item) => Boolean(item.card && item.language && !catalogFits(item.language, item.card.catalog));
 
-export function setFinish(session, id, variantId, by = 'hand', now = nowIso()) {
+// A picker value on a tray card: a variantId sets variant_id, "raw:" and
+// monprice's word sets finish_raw (js/scan/finish.js finishOptions), never
+// both, as the card page's finishFields stores them.
+function pick(item, value) {
+	const raw = value && value.startsWith(RAW);
+
+	item.variantId = value && !raw ? value : null;
+	item.finishRaw = raw ? value.slice(RAW.length) : null;
+}
+
+// value: a finishOptions value (a variantId, or "raw:" and a word).
+export function setFinish(session, id, value, by = 'hand', now = nowIso()) {
 	const item = mustFind(session, id);
 
-	if (!findVariant(item.variants, variantId)) {
-		throw new Error(`The card has no printing ${variantId}.`);
+	if (!findOption(item.variants, item.card && item.card.id, value)) {
+		throw new Error(`The card has no printing ${value}.`);
 	}
 
-	item.variantId = variantId;
+	pick(item, value);
 	item.finishBy = by;
 	touch(session, now);
 
@@ -1159,7 +1176,7 @@ export function blocker(item) {
 		return 'finishes';
 	}
 
-	if (item.finishBy === 'ask' && !item.variantId) {
+	if (item.finishBy === 'ask' && !pickOf(item)) {
 		return 'finish';
 	}
 
@@ -1344,7 +1361,7 @@ const PICKED_FINISH = ['all', 'hand'];
 export const answerSnapshot = (item) => ({
 	card: item.card ? item.card.id : null,
 	confirmed: Boolean(item.confirmed),
-	finish: PICKED_FINISH.includes(item.finishBy) ? `${item.finishBy}:${item.variantId}` : null,
+	finish: PICKED_FINISH.includes(item.finishBy) ? `${item.finishBy}:${pickOf(item)}` : null,
 	language: item.language || null,
 	languageBy: item.languageBy || null,
 	place: typeof item.place === 'boolean' ? item.place : null,
@@ -1444,7 +1461,9 @@ export function sessionFinishes(session) {
 	const found = new Map();
 
 	for (const item of session.items) {
-		for (const option of finishOptions(item.variants, item.card && item.card.id)) {
+		// The catalog's printings only: a raw finish is offered on one card at a
+		// time, never set across the tray.
+		for (const option of finishOptions(item.variants, item.card && item.card.id).filter((entry) => entry.variantId)) {
 			const entry = found.get(option.key) || {count: 0, key: option.key, label: option.label};
 
 			entry.count++;
@@ -1469,13 +1488,13 @@ function plannedChange(item, field, value) {
 			return {skip: true};
 		}
 
-		const option = finishOptions(item.variants, item.card && item.card.id).find((entry) => entry.key === value);
+		const option = finishOptions(item.variants, item.card && item.card.id).find((entry) => entry.variantId && entry.key === value);
 
 		if (!option) {
 			return {skip: true};
 		}
 
-		return option.variantId === item.variantId ? null : {by: item.finishBy, variantId: option.variantId};
+		return option.value === pickOf(item) ? null : {by: item.finishBy, value: option.value};
 	}
 
 	throw new Error(`Set for all sets language, finish, or condition, not ${field}.`);
@@ -1550,7 +1569,7 @@ export function setForAll(session, field, value, {ids = null, keepHand = false, 
 			setCondition(session, item.id, value, 'all', now);
 		}
 		else {
-			setFinish(session, item.id, change.variantId, 'all', now);
+			setFinish(session, item.id, change.value, 'all', now);
 		}
 
 		changed.push(item.id);
@@ -1636,6 +1655,12 @@ export function entriesToSave(session, owned, {skipOwned = false} = {}) {
 			variant_id: item.variantId || null,
 		};
 
+		// A raw finish (the catalog lists no plain print of that kind) is
+		// monprice's word with no variant ID, as copy-sheet finishFields saves it.
+		if (!item.variantId && item.finishRaw) {
+			fields.finish_raw = item.finishRaw;
+		}
+
 		if (item.card.catalog !== catalogFor(item.language)) {
 			fields.fallback = true;
 		}
@@ -1697,7 +1722,7 @@ export function languageChoices(item) {
 
 // The finish chip for the item's current pick, or null on the plain print.
 export function itemFinishChip(item) {
-	const option = finishOptions(item.variants, item.card && item.card.id).find((entry) => entry.variantId === item.variantId);
+	const option = findOption(item.variants, item.card && item.card.id, pickOf(item));
 
 	return option ? option.chip : null;
 }

@@ -154,7 +154,7 @@ function ligaAmount(manual, basis) {
 
 // Some cards list their printings with variantId "generated", a placeholder
 // that names no printing (js/monprice.js).
-const hasRealId = (variant) => Boolean(variant && variant.variantId && variant.variantId !== 'generated');
+export const hasRealId = (variant) => Boolean(variant && variant.variantId && variant.variantId !== 'generated');
 
 // TCGdex localizes the variant words on a Portuguese record ("Reverse",
 // "Poké Bola"), so they are folded before they are compared. A tile's

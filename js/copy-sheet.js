@@ -38,6 +38,9 @@ import {errorText, go, h} from './dom.js';
 import {plural} from './format.js';
 import {catalogFor, copyLanguageCodes, languageLabel} from './languages.js';
 import {FINISHES, finishLabel, NO_FINISH} from './monprice.js';
+import {notListed, RAW, rawFields, withGeneric} from './generic-finish.js';
+
+export {plainKind} from './generic-finish.js';
 import {formatBrl, isStandardSize} from './prices.js';
 import {PRICE_FORM_TEXT, parsePrice, priceForInput, setPendingMove} from './moves.js';
 import {pricePatches, salePrice as copySalePrice} from './shop.js';
@@ -381,47 +384,6 @@ const NOT_SET = '';
 
 const conditionOptions = () => [{label: 'Not set', value: NOT_SET}, ...CONDITIONS.map((condition) => ({label: condition, value: condition}))];
 
-// A finish no catalog printing stands for, as the select tells it from a
-// variant ID: "raw:" and monprice's word (js/monprice.js FINISHES).
-const RAW = 'raw:';
-
-// The finishes every card may be in, offered with the catalog's printings
-// whenever the list has no plain print of that kind (Eric, 2026-11-18:
-// "Sometimes they appear as 1st edition, but they are normal, or reverse
-// holo, or holo"). TCGdex may list only a stamped print, so without them a
-// plain copy could never be said to be plain.
-const GENERIC = [['NORMAL', 'normal'], ['HOLOFOIL', 'holo'], ['REVERSE_HOLOFOIL', 'reverse']];
-
-// The subtypes that still make a plain print: none, or Unlimited (the plain
-// print of a set that also has a Shadowless or 1st Edition one), as
-// js/monprice.js resolveFinish prefers them.
-const PLAIN_SUBTYPES = new Set(['', 'unlimited']);
-
-// The kind of plain print a variants_detailed entry is ('normal', 'holo',
-// or 'reverse'), or null for anything with a stamp, a special foil, another
-// size, or a subtype such as Shadowless.
-export function plainKind(variant) {
-	if (!variant || variant.foil || (variant.stamp || []).length || !isStandardSize(variant)) {
-		return null;
-	}
-
-	if (!PLAIN_SUBTYPES.has(String(variant.subtype || '').trim().toLowerCase())) {
-		return null;
-	}
-
-	const type = String(variant.type || '').trim().toLowerCase();
-
-	return GENERIC.some(([, kind]) => kind === type) ? type : null;
-}
-
-// What a monprice word is called where it is not one of the catalog's
-// printings: short, so the select stays one line at 360 px. While the
-// catalog is not answering and the phone has no list of printings, the
-// sheet cannot tell whether TCGdex lists the word, so it says why there is
-// no list instead, as the copy's row does ("Finish (catalog offline)",
-// js/catalog-views.js finishName).
-const notListed = (word, offline) => `${finishLabel(word)} (${offline ? 'catalog offline' : 'not in the catalog'})`;
-
 // The finish select's options.
 //   finishes  [{value: variantId, label, variant}] from the card's
 //             variants_detailed (js/catalog-views.js finishChoices), or
@@ -443,12 +405,8 @@ export function finishOptions(finishes, current = null, catalog = null, offline 
 	const unknown = Boolean(offline) && !finishes.length;
 
 	if (catalog !== 'custom') {
-		const plain = new Set(finishes.map((option) => plainKind(option.variant)).filter(Boolean));
-
-		for (const [word, kind] of GENERIC) {
-			if (!plain.has(kind)) {
-				options.push({label: notListed(word, unknown), value: RAW + word});
-			}
+		for (const {label, value} of withGeneric(finishes, unknown).slice(finishes.length)) {
+			options.push({label, value});
 		}
 	}
 
@@ -483,11 +441,7 @@ export function finishFields(value, catalog) {
 		return {finish_raw: value || null};
 	}
 
-	if (value && value.startsWith(RAW)) {
-		return {finish_raw: value.slice(RAW.length), variant_id: null};
-	}
-
-	return {finish_raw: null, variant_id: value || null};
+	return rawFields(value);
 }
 
 function head(title, close) {

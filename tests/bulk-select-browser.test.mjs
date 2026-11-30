@@ -267,7 +267,7 @@ describe('bulk select on My Cards', () => {
 		await tile(page, CHARIZARD).click();
 		await action(page, 'bulk-finish');
 		await page.locator('#bulk-finish-select').waitFor(TIMEOUT);
-		assert.deepEqual(await page.locator('#bulk-finish-select option').allTextContents(), ['Normal (1 of 2)', 'Reverse holo (1 of 2)', 'Holo (1 of 2)']);
+		assert.deepEqual(await page.locator('#bulk-finish-select option').allTextContents(), ['Normal (1 of 2)', 'Reverse holo (1 of 2)', 'Holo (not in the catalog) (1 of 2)', 'Holo (1 of 2)', 'Normal (not in the catalog) (1 of 2)', 'Reverse holo (not in the catalog) (1 of 2)'], 'each card also offers the raw finishes it lacks a plain print of (js/generic-finish.js withGeneric)');
 		await page.selectOption('#bulk-finish-select', 'Reverse holo');
 		await page.click('#bulk-save');
 
@@ -586,7 +586,7 @@ describe('bulk select on My Cards', () => {
 		await page.waitForTimeout(1000);
 		await releaseRecords(page);
 		await page.locator('#bulk-finish-select').waitFor(TIMEOUT);
-		assert.deepEqual((await page.locator('#bulk-finish-select option').allTextContents()).sort(), ['Holo', 'Normal'], 'every card\'s finishes known');
+		assert.deepEqual((await page.locator('#bulk-finish-select option').allTextContents()).filter((label) => !label.includes('(not in the catalog)')).sort(), ['Holo', 'Normal'], 'every card\'s finishes known');
 		await done();
 	});
 

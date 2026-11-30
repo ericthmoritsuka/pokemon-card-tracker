@@ -159,8 +159,12 @@ export function finishOptions(tiles, choicesOf) {
 	for (const tile of tiles) {
 		const choices = choicesOf(tile);
 
-		if (choices && choices.length === 1) {
-			only.set(choices[0].label, (only.get(choices[0].label) || 0) + 1);
+		// The card's only catalog printing: the generic raw finishes
+		// (js/generic-finish.js withGeneric) are on every card, so they do not count.
+		const listed = (choices || []).filter((choice) => !choice.raw);
+
+		if (listed.length === 1) {
+			only.set(listed[0].label, (only.get(listed[0].label) || 0) + 1);
 		}
 	}
 

@@ -289,6 +289,8 @@ const SHELL = [
 	'js/import-dup-check.js',
 	'js/import-dup-view.js',
 	'js/unset-finish.js',
+	'js/generic-finish.js',
+	'js/generated-repair.js',
 	'js/unset-finish-view.js',
 	'js/trade-view.js',
 	'js/shop.js',

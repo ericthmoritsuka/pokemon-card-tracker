@@ -25,7 +25,7 @@ import {h} from '../dom.js';
 import {flagBadge, flagLanguageName} from '../flags.js';
 import {languageChip, languageLabel} from '../languages.js';
 import {blocker, copiesOf, itemFinishChip, needsLook, wishLine} from './session.js';
-import {finishOptions} from './finish.js';
+import {findOption, pickOf} from './finish.js';
 import {formatBrl} from '../prices.js';
 import {risePercent} from './worth.js';
 
@@ -55,7 +55,7 @@ export function trayTile(item, {marks = [], owned = null, photoUrl = null, progr
 	const chip = itemFinishChip(item);
 	const wished = wishLine(marks);
 	const wanted = marks.length > 0;
-	const option = finishOptions(item.variants, item.card && item.card.id).find((entry) => entry.variantId === item.variantId);
+	const option = findOption(item.variants, item.card && item.card.id, pickOf(item));
 	const copies = copiesOf(item);
 	// What the card is worth (js/scan/worth.js): a gold rim and a star for a
 	// valuable card, an up arrow for a rising price, and both said in words.

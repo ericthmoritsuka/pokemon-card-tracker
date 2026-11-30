@@ -44,7 +44,7 @@
 // Family members' documents are read when shown, not live.
 
 import {currentUser, getClient, onSession, onUser, sessionExpired} from './auth.js';
-import {loadDocument, mergeIntoLocal, onChange, readMeta, useAccount, writeMeta} from './collection.js';
+import {loadDocument, mergeIntoLocal, onChange, readMeta, updateCards, useAccount, writeMeta} from './collection.js';
 import {cardInfoView} from './card-info.js';
 import {applyDeltaStamps, countChanged, deltaDocument, MERGE_VERSION, mergeDocuments, planDefaultListLanguages, stamps, syncDelta, usableDelta} from './merge.js';
 import {planStrandedOuts} from './moves.js';
@@ -489,6 +489,10 @@ async function syncOnce() {
 		await mergeIntoLocal(merged);
 		await refreshPending();
 
+		if (remote && (merged.cards || []).some((entry) => entry && !entry.deleted_at && entry.variant_id === 'generated')) {
+			repairGenerated();
+		}
+
 		if (status.pending) {
 			setPhase('saving');
 			schedulePush();
@@ -679,12 +683,45 @@ async function repairLocal() {
 	}
 }
 
+// Copies saved with TCGdex's "generated" placeholder as their variant_id
+// get the raw finish it stood for (js/generated-repair.js), through
+// updateCards, so a signed-in phone pushes the edit as any other. Run at
+// start and after a sync brings copies down; one run at a time.
+let generatedRun = null;
+
+function repairGenerated() {
+	if (generatedRun) {
+		return generatedRun;
+	}
+
+	generatedRun = (async () => {
+		const [{repairGeneratedFinishes}, {cardRecord}] = await Promise.all([import('./generated-repair.js'), import('./wishlist.js')]);
+
+		await repairGeneratedFinishes({
+			load: loadDocument,
+			read: async (entry) => {
+				const found = await cardRecord(entry.card_id, entry.language || null, entry.catalog || undefined);
+
+				return found && found.card ? found.card.variants_detailed || null : null;
+			},
+			update: updateCards,
+		});
+	})().catch(() => {
+		// Tried again at the next start or sync.
+	}).finally(() => {
+		generatedRun = null;
+	});
+
+	return generatedRun;
+}
+
 export function startSync() {
 	onUser(handleUser);
 	watchSession();
 	repairLocal().catch(() => {
 		// Tried again at the next start, and on every sync.
 	});
+	repairGenerated();
 
 	onChange((doc, {source}) => {
 		if (source !== 'local' || !currentUser()) {

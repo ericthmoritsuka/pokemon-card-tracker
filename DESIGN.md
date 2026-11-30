@@ -4830,6 +4830,24 @@ Two screens under Check spares, each reached by one line under its heading with 
 - **One name for an unset finish** (design review F1, 2026-11-27). Every screen says "No finish
   set" (`NO_FINISH` in `js/monprice.js`), Stats included; a finish word the catalog does not list
   reads "(not in the catalog)", never "(not listed)", which reads as for sale beside HOTARU.
+- **The "generated" placeholder is never a finish, and every picker offers the raw ones**
+  (Eric, 2026-11-30). TCGdex lists some sets, such as Reinado Delta (`me06`), with one variant per
+  card whose ID is `"generated"`; it names no printing (`hasRealId` in `js/prices.js`, the one
+  copy every module imports), so no picker offers it and nothing stores it. Every finish picker
+  (the card page's Edit copy and Add a copy, the scanner's picker and tray, My Cards' bulk Finish,
+  Copies with no finish) builds its list with `withGeneric` in `js/generic-finish.js`: the
+  catalog's printings, then Normal, Holo, and Reverse holo "(not in the catalog)" for each kind
+  the catalog lists no plain print of. A raw pick saves `finish_raw` (`NORMAL`, `HOLOFOIL`,
+  `REVERSE_HOLOFOIL`) with `variant_id` null, as `finishFields` does, so the spare rule and the
+  Shop key it `raw:<word>` like any other raw-word copy, and the one-printing rule still folds it
+  into the card's only printing once TCGdex lists one. The scanner's default finish picks the raw
+  finish of its kind only when the card lists no real printing at all; a card with printings but
+  none of that kind still starts on its plain print, and Ask and Set for all count only the
+  catalog's printings. Copies saved with `"generated"` before are repaired once
+  (`js/generated-repair.js`, run by `js/sync.js` at start and after a sync brings such copies
+  down): `variant_id` null and `finish_raw` the word for the generated variant's type in the
+  card's record, through `updateCards`, so the edit is stamped per field and syncs. A copy whose
+  record cannot be read stays as it is until the next run.
 - **Piles in Check spares** (design review F8, 2026-11-27). Copies of one card with the same
   finish, condition, and place, no note, and no For sale mark are one pile: "×6 · No finish set ·
   Near Mint", the place, "5 free, 1 kept", a stepper "I have [6]", and Log N missing, which logs

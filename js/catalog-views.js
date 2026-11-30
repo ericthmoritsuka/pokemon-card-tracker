@@ -30,7 +30,7 @@ import {ligaUrl} from './liga.js';
 import {finishLabel, NO_FINISH} from './monprice.js';
 import {cardNames, hasOwnNames} from './names.js';
 import {copyPriceText, priceSection} from './price-view.js';
-import {printedVariant, sizeName} from './prices.js';
+import {hasRealId, printedVariant, sizeName} from './prices.js';
 import {readChoice, saveChoice} from './settings.js';
 import {valueButton} from './value-sheet.js';
 import {cardArt, cardTile, forgetImage, groupFinish, printFinish} from './tile.js';
@@ -1205,9 +1205,10 @@ function variantText(printing, cardId) {
 
 // The finish select's options for a card: each variant TCGdex gives an ID,
 // with the variant itself, so the sheet can tell which plain finishes the
-// list lacks (js/copy-sheet.js finishOptions).
+// list lacks (js/copy-sheet.js finishOptions). TCGdex's "generated"
+// placeholder names no printing, so it is never offered (hasRealId).
 export const finishChoices = (variants, cardId) => variants
-	.filter((variant) => variant && variant.variantId)
+	.filter(hasRealId)
 	.map((variant) => ({label: variantText(variant, cardId), value: variant.variantId, variant}));
 
 // What one copy's finish is called on a row: the card page's Your copies
