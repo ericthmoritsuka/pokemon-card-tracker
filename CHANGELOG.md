@@ -17,6 +17,19 @@ are Recife time. Each line ends with its commit.
 
 ### 2026-11-30
 
+- **v133:** every finish picker offers the finishes the catalog lacks. `4891872`
+  - Fixed (Eric, via a peer session: Reinado Delta, TCGdex me06, offered only Normal): TCGdex lists one placeholder
+    variant per me06 card, {normal, "generated"}, until it fills the set. The scanner picker, its tile and tray sheet,
+    My Cards' Select > Finish, and Copies with no finish offered only catalog printings, and the scanner stored the
+    "generated" placeholder. Now `js/generic-finish.js` adds raw Normal, Holo, and Reverse holo "(not in the catalog)"
+    wherever no real printing of that kind is listed, as the card page already did; `js/prices.js` `hasRealId` is
+    the one test for a real printing, so "generated" is never offered or saved.
+  - Multi-card pickers show one option per kind: the real printing where a card lists one, else the raw finish
+    ("Holo · 1 in the catalog, 1 not").
+  - Repair: copies stored with variant_id "generated" get variant_id null and the raw finish of the placeholder's type
+    (`js/generated-repair.js`, at start and after a sync, through `updateCards`, so it syncs).
+  - Suite: 184 files, 2,714 pass; one shop-publish-browser case that flakes under load passes alone.
+
 - **v132:** more scanner zoom, remembered in the holder. `63ed5ff`
   - Changed (Eric: on his new Galaxy A57 in the scanner holder the card looked far even at the top zoom): the
     scanner offered fixed chips 1x, 1.5x, and 2x, so a camera that zooms further was never offered more. Now 1x,
