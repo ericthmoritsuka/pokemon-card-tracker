@@ -17,6 +17,15 @@ are Recife time. Each line ends with its commit.
 
 ### 2026-11-30
 
+- **v132:** more scanner zoom, remembered in the holder. `63ed5ff`
+  - Changed (Eric: on his new Galaxy A57 in the scanner holder the card looked far even at the top zoom): the
+    scanner offered fixed chips 1x, 1.5x, and 2x, so a camera that zooms further was never offered more. Now 1x,
+    1.5x, 2x, 2.5x, 3x, and 4x within the camera's range, plus the camera's top when it stops short of 4x
+    (`zoomSteps`, `js/scan/camera.js`). Holder mode stores the zoom last chosen in it
+    (`card-tracker:scan-holder-zoom`) and applies it, clamped, whenever holder mode starts; back to hand-held, a zoom
+    holder mode set returns to the default.
+  - Suite: 183 files, 2,704 pass; one shop-publish-browser case that flakes under load passes alone.
+
 - **v131:** HOTARU listings get their pictures, the Shop gets the star, and computers show more. `0d3f85d`
   - Fixed (Eric: Bayleef me01-009, Charmeleon me02-012, and Chikorita me01-008 had no picture on HOTARU; 64 listings
     from 2026-11-28 in all, TCGdex had every image): a saved card record without a picture was read again only once
