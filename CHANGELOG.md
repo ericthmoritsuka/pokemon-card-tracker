@@ -15,6 +15,19 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-01
+
+- **v135:** sheets close only on a real outside tap, and kit descriptions hold 2000 characters. `860ce7d`
+  - Fixed (Eric, 2026-11-30): a sheet closed when a press began inside it and was released on the backdrop, as when
+    scrolling with the mouse held, and a tap on its padding counted as outside. Every sheet now closes only when the
+    press and the release both land outside its box, and a sheet with unsaved edits (kit, copy, consignment,
+    collection editor, binder layout) never closes on an outside tap; use its button or Escape.
+  - Fixed: a pasted sealed product description in a kit was cut at 500 characters; a kit description now holds 2000,
+    with a count past 1500.
+  - Server: `supabase/store-hardening.sql` guard version 6 (`store_bundles` description check and `save_bundle` raised
+    to 2000), run by Eric 2026-12-01 (store ok).
+  - Suite: 185 files, 2,730 pass, no reruns; store-hardening and setup SQL checks pass.
+
 ### 2026-11-30
 
 - **v134:** kits can hold sealed products. `7917e46`
