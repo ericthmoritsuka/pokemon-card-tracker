@@ -19,6 +19,7 @@ import {createRequire} from 'node:module';
 import {after, before, describe, test} from 'node:test';
 
 import {fakeRates} from './fake-rates.mjs';
+import {untilInPage} from './poll.mjs';
 import {cardImage, routeTcgdex, startScanHarness} from './scan-harness.mjs';
 import {sceneCamera} from './scan-scene.mjs';
 
@@ -139,9 +140,19 @@ async function measure(here, throttle) {
 		longest.push(Math.round(Math.max(0, ...tasks.map((task) => task.ms))));
 	}
 
+	// An auto capture taken after the last shot may still be reading, and
+	// the draft is saved after the tray shows a card: read it once neither
+	// the tray nor the draft holds an item still being read.
+	await untilInPage(page, 'the tray and the draft to settle', async () => {
+		const busy = ['reading', 'matching', 'waiting'];
+		const tiles = [...document.querySelectorAll('#scan-tray .scan-tile')];
+		const {items} = await (await import('/pokemon-card-tracker/js/scan/draft.js')).loadSession();
+
+		return items.length === tiles.length && !tiles.some((tile) => busy.includes(tile.dataset.status)) && !items.some((item) => busy.includes(item.status));
+	}, {timeout: 120000});
 	await cdp.send('Emulation.setCPUThrottlingRate', {rate: 1});
 
-	const stats = await page.evaluate(async () => (await import('/pokemon-card-tracker/js/scan/view.js')).scanStats.grabs);
+	const stats =await page.evaluate(async () => (await import('/pokemon-card-tracker/js/scan/view.js')).scanStats.grabs);
 	const items = await page.evaluate(async () => (await (await import('/pokemon-card-tracker/js/scan/draft.js')).loadSession()).items.map((item) => ({card: item.card && item.card.id, captureMs: item.report && item.report.captureMs, frame: item.report && item.report.frame})));
 
 	for (const item of items) {

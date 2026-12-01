@@ -451,7 +451,9 @@ describe('Shop publishing', () => {
 		// new picture.
 		store.listings.get('c-03').status = 'reserved';
 		await openShop(page);
-		await page.locator(`${CHARMANDER_EN_REVERSE} .shop-mark`).waitFor(TIMEOUT);
+		// Until store_sync answers, every priced row reads Waiting for
+		// Publish changes, so wait for the answer's mark, not for any mark.
+		await page.locator(`${CHARMANDER_EN_REVERSE} .shop-mark-reserved`).waitFor(TIMEOUT);
 		assert.equal(plain(await page.locator(`${CHARMANDER_EN_REVERSE} .shop-mark`).textContent()), 'Reserved by an order');
 		assert.equal(plain(await page.locator(`${CHARMANDER_EN} .shop-mark`).textContent()), 'On HOTARU', 'the other finish is not held');
 		assert.equal(store.uploads.length, 1);
@@ -726,6 +728,13 @@ describe('Shop publishing', () => {
 		const {context, errors, page, store} = await ownerPhone();
 		const asked = [];
 		let missing = false;
+		// The star sends every priced copy of the card. js/listing-guard.js
+		// may also send, 300 ms after a change and again on a later one while
+		// a call fails, just the spares that left sale; when it lands depends
+		// on the machine's load, so it is checked for its ids, not counted.
+		const STAR_IDS = JSON.stringify(['c-02', 'c-03', 'c-04', 'c-20']);
+		const starCalls = () => asked.filter((ids) => JSON.stringify(ids) === STAR_IDS);
+		const guardOnly = () => asked.filter((ids) => JSON.stringify(ids) !== STAR_IDS).every((ids) => ids.every((id) => ['c-03', 'c-04'].includes(id)));
 
 		// store_withdraw as supabase/store-withdraw.sql answers it: the
 		// available singles among ids are withdrawn and named.
@@ -764,7 +773,8 @@ describe('Shop publishing', () => {
 		await page.click('#favorite-toggle');
 		await page.waitForFunction(() => [...document.querySelectorAll('.toast-text')].some((node) => /taken off HOTARU/.test(node.textContent)), null, TIMEOUT);
 		assert.equal(plain(await page.locator('.toast-text', {hasText: 'HOTARU'}).last().textContent()), 'Starred and taken off HOTARU (2 copies). Kit Trio left HOTARU too.');
-		assert.deepEqual(asked, [['c-02', 'c-03', 'c-04', 'c-20']], 'the Charmander EN copies, which carry the sale price (c-20 is the reverse holo kept); PT has none');
+		assert.equal(starCalls().length, 1, `the Charmander EN copies, which carry the sale price (c-20 is the reverse holo kept); PT has none: ${JSON.stringify(asked)}`);
+		assert.ok(guardOnly(), `any other call is the guard's, with spares only: ${JSON.stringify(asked)}`);
 		assert.deepEqual([...store.listings.values()].map((row) => row.status), ['withdrawn', 'withdrawn']);
 
 		// Before the SQL is run: the Shop's next publish is the safety net.
@@ -774,7 +784,8 @@ describe('Shop publishing', () => {
 		await page.click('#favorite-toggle');
 		await page.waitForFunction(() => [...document.querySelectorAll('.toast-text')].some((node) => /next time you open the Shop/.test(node.textContent)), null, TIMEOUT);
 		assert.equal(plain(await page.locator('.toast-text', {hasText: 'next time'}).last().textContent()), 'Starred. It leaves HOTARU the next time you open the Shop online.');
-		assert.equal(asked.length, 2, 'taking the star off asks nothing');
+		assert.equal(starCalls().length, 2, `taking the star off asks nothing: ${JSON.stringify(asked)}`);
+		assert.ok(guardOnly(), `any other call is the guard's, with spares only: ${JSON.stringify(asked)}`);
 		assert.deepEqual(errors, []);
 		await context.close();
 	});
