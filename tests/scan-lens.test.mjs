@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import test, {describe} from 'node:test';
 
-import {backLenses, framePoint, pickLens, sensorPoint} from '../js/scan/camera.js';
+import {backLenses, cameraLines, framePoint, pickLens, sensorPoint} from '../js/scan/camera.js';
 
 // What Android Chrome lists on a Samsung phone once the camera is allowed,
 // in the order a phone may list them: an ultra-wide ahead of the main lens.
@@ -112,5 +112,39 @@ describe('sensorPoint', () => {
 
 	test('stays inside 0 to 1', () => {
 		assert.deepEqual(sensorPoint({height: 1080, width: 1920}, {x: -0.1, y: 1.2}), {x: 0, y: 1});
+	});
+});
+
+describe('cameraLines', () => {
+	test('names the lens, the picture, the zoom, the closest focus, and the photo', () => {
+		const details = {
+			caps: {exposureModes: ['continuous'], exposureTime: null, focusDistance: {max: 2, min: 0.1}, focusModes: ['manual', 'single-shot', 'continuous'], frameRate: {max: 30, min: 1}, height: {max: 3000, min: 1}, width: {max: 4000, min: 1}, zoom: {max: 8, min: 1}},
+			label: 'camera2 0, facing back',
+			photo: {height: 3060, width: 4080},
+			settings: {exposureMode: 'continuous', exposureTime: null, focusDistance: 0, focusMode: 'continuous', frameRate: 30, height: 2160, resizeMode: 'none', width: 3840, zoom: 2},
+		};
+
+		assert.deepEqual(cameraLines(details), [
+			'Lens: camera2 0, facing back',
+			'Picture: 3840 x 2160 at 30 fps, largest 4000 x 3000',
+			'Zoom: 2x (1x to 8x)',
+			'Closest focus: 10 cm',
+			'Focus: continuous (offers manual, single-shot, continuous)',
+			'Photo: 4080 x 3060',
+		]);
+	});
+
+	test('says what the camera does not report', () => {
+		const details = {caps: null, label: '', photo: null, settings: {focusMode: null, frameRate: null, height: 720, width: 1280, zoom: null}};
+
+		assert.deepEqual(cameraLines(details), [
+			'Lens: no name',
+			'Picture: 1280 x 720',
+			'Zoom: none',
+			'Closest focus: not reported',
+			'Focus: not reported (offers none)',
+			'Photo: not reported',
+		]);
+		assert.deepEqual(cameraLines(null), []);
 	});
 });

@@ -151,6 +151,35 @@ export function clampZoom(range, value) {
 	return range ? Math.min(range.max, Math.max(range.min, value)) : value;
 }
 
+// Scanner settings' This camera (Eric, 2026-12-03: after v138 the A57's
+// cards were "a bit better, but not sharp enough"): the camera's own
+// numbers as lines a screenshot carries, from camera.js describe. The
+// closest focus is the lens's (Chrome's focusDistance range starts there,
+// in metres); the picture is the video the scanner reads, the photo the
+// largest still the camera takes.
+export function cameraLines(details) {
+	if (!details) {
+		return [];
+	}
+
+	const {caps, label, photo, settings} = details;
+	const size = (width, height) => (width && height ? `${width} x ${height}` : 'not reported');
+	const largest = caps && caps.width && caps.height ? `, largest ${size(caps.width.max, caps.height.max)}` : '';
+	const fps = settings.frameRate ? ` at ${settings.frameRate} fps` : '';
+	const zoom = caps && caps.zoom ? `${settings.zoom || caps.zoom.min}x (${caps.zoom.min}x to ${caps.zoom.max}x)` : 'none';
+	const closest = caps && caps.focusDistance && caps.focusDistance.min > 0 ? `${Math.round(caps.focusDistance.min * 100)} cm` : 'not reported';
+	const modes = caps && caps.focusModes.length ? caps.focusModes.join(', ') : 'none';
+
+	return [
+		`Lens: ${label || 'no name'}`,
+		`Picture: ${size(settings.width, settings.height)}${fps}${largest}`,
+		`Zoom: ${zoom}`,
+		`Closest focus: ${closest}`,
+		`Focus: ${settings.focusMode || 'not reported'} (offers ${modes})`,
+		`Photo: ${photo ? size(photo.width, photo.height) : 'not reported'}`,
+	];
+}
+
 export class CameraUnavailable extends Error {
 	constructor(message, cause) {
 		super(message);
@@ -377,6 +406,20 @@ export async function startCamera(video, {lens = null, signal = null} = {}) {
 
 	let torchOn = false;
 	let zoom = caps && caps.zoom ? (track.getSettings().zoom || caps.zoom.min) : null;
+	// The largest still photo the camera takes (ImageCapture), read once the
+	// stream runs, for describe(): null until known or where not offered.
+	let photo = null;
+
+	if (typeof ImageCapture === 'function') {
+		try {
+			new ImageCapture(track).getPhotoCapabilities().then((found) => {
+				photo = found && found.imageWidth && found.imageHeight ? {height: found.imageHeight.max, width: found.imageWidth.max} : null;
+			}).catch(() => {});
+		}
+		catch {
+			// No photo size.
+		}
+	}
 
 	return {
 		get frame() {
@@ -400,6 +443,45 @@ export async function startCamera(video, {lens = null, signal = null} = {}) {
 		async setZoom(value) {
 			await track.applyConstraints({advanced: [{zoom: value}]});
 			zoom = value;
+		},
+		// What the camera is doing and can do (Eric, 2026-12-03: after v138
+		// the A57's cards were "a bit better, but not sharp enough"), for
+		// Scanner settings' This camera and the scan log: the lens's name,
+		// the settings now (focusDistance is what Chrome was last asked for,
+		// not where its automatic focus put the lens), the capability ranges
+		// (focusDistance.min is the closest the lens focuses, in metres),
+		// and the largest still photo.
+		describe() {
+			const now = typeof track.getSettings === 'function' ? track.getSettings() : {};
+			const range = (value) => (value && typeof value.max === 'number' ? {max: value.max, min: value.min} : null);
+			const list = (value) => (Array.isArray(value) ? value.slice() : []);
+			const plain = (key) => (now[key] === undefined ? null : now[key]);
+
+			return {
+				caps: caps ? {
+					exposureModes: list(caps.exposureMode),
+					exposureTime: range(caps.exposureTime),
+					focusDistance: range(caps.focusDistance),
+					focusModes: list(caps.focusMode),
+					frameRate: range(caps.frameRate),
+					height: range(caps.height),
+					width: range(caps.width),
+					zoom: range(caps.zoom),
+				} : null,
+				label: track.label || '',
+				photo,
+				settings: {
+					exposureMode: plain('exposureMode'),
+					exposureTime: plain('exposureTime'),
+					focusDistance: plain('focusDistance'),
+					focusMode: plain('focusMode'),
+					frameRate: typeof now.frameRate === 'number' ? Math.round(now.frameRate * 10) / 10 : null,
+					height: plain('height'),
+					resizeMode: plain('resizeMode'),
+					width: plain('width'),
+					zoom: typeof now.zoom === 'number' ? now.zoom : zoom,
+				},
+			};
 		},
 		// The lens open, {deviceId, label}, and the phone's rear lenses
 		// (backLenses), for the lens chip and the scan log.

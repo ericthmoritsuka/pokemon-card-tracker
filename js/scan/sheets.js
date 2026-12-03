@@ -15,6 +15,7 @@ import {mainArt} from '../photos/index.js';
 import {plural} from '../format.js';
 import {formatBrl} from '../prices.js';
 import {SearchHint, searchCards, variantLabel} from '../wishlist.js';
+import {cameraLines} from './camera.js';
 import {cluesOf, rankCards} from './evidence.js';
 import {DEFAULT_FINISHES, findVariant, finishOptions, pickOf} from './finish.js';
 import {purchaseLabel} from './modes.js';
@@ -1097,6 +1098,19 @@ export function settingsSheet(ctx) {
 				}))));
 	}
 
+	function cameraField() {
+		const lines = cameraLines(ctx.cameraDetails);
+
+		if (!lines.length) {
+			return '';
+		}
+
+		return h('div', {class: 'scan-field', id: 'scan-camera-details'},
+			h('p', {class: 'scan-label'}, 'This camera'),
+			h('p', {class: 'scan-muted'}, 'If cards come out soft, a screenshot of this helps find why.'),
+			...lines.map((line) => h('p', {class: 'scan-muted scan-camera-line'}, line)));
+	}
+
 	function refresh() {
 		const current = ctx.defaultFinish;
 		const worth = ctx.worthSettings;
@@ -1105,6 +1119,7 @@ export function settingsSheet(ctx) {
 
 		body.replaceChildren(
 			lensField(),
+			cameraField(),
 			h('div', {class: 'scan-field'},
 				h('p', {class: 'scan-label', id: 'scan-finish-default-label'}, 'Default finish'),
 				h('p', {class: 'scan-muted', id: 'scan-finish-default-help'}, 'Each card you scan starts on this finish when it has it; a card without it starts on its plain print. Ask leaves a card with more than one finish for you to pick. A card\'s sheet still changes it.'),

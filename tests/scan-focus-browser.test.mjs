@@ -175,6 +175,21 @@ describe('the lens', () => {
 		await context.close();
 	});
 
+	test('Scanner settings shows This camera: the lens and its closest focus', async () => {
+		const {context, errors, page} = await open();
+
+		await page.click('#scan-settings-open');
+		await page.waitForSelector('#scan-camera-details');
+
+		const lines = await page.locator('#scan-camera-details .scan-camera-line').evaluateAll((nodes) => nodes.map((node) => node.textContent));
+
+		assert.equal(lines[0], 'Lens: camera2 0, facing back');
+		assert.match(lines[1], /^Picture: \d+ x \d+/);
+		assert.ok(lines.includes('Closest focus: 10 cm'), lines.join(' | '));
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
 	test('a chosen lens the phone no longer lists falls back to the main one', async () => {
 		const {context, errors, page} = await open({lens: 'gone'});
 
