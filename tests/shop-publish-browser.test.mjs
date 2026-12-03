@@ -474,6 +474,55 @@ describe('Shop publishing', () => {
 		await context.close();
 	});
 
+	test('opening the Shop never marks a live card Waiting for Publish changes while HOTARU has not answered (Eric, 2026-12-03)', async () => {
+		const {context, errors, page} = await ownerPhone();
+
+		// Charmander's two finishes go on HOTARU; Charizard gets a price and
+		// stays a new copy.
+		await openShop(page);
+		await page.fill(`${CHARMANDER_EN} .shop-price-input`, '2,30');
+		await page.fill(`${CHARMANDER_EN_REVERSE} .shop-price-input`, '6');
+		await page.click('#shop-save-all');
+		await publishNew(page);
+		await waitLine(page, /^On HOTARU: 2 cards, 2 copies\.$/);
+		await page.fill(`${CHARIZARD} .shop-price-input`, '7,50');
+		await page.click('#shop-save-all');
+		await page.locator('#shop-savebar').waitFor({state: 'hidden', ...TIMEOUT});
+
+		// The next visit: every mark the rows show is recorded from the first
+		// paint, and store_sync is held until the marks have been checked.
+		await page.addInitScript(() => {
+			window.marksSeen = [];
+			new MutationObserver(() => {
+				for (const mark of document.querySelectorAll('.shop-mark')) {
+					window.marksSeen.push(`${mark.closest('.shop-row').id}: ${mark.textContent}`);
+				}
+			}).observe(document, {childList: true, subtree: true});
+		});
+
+		let release;
+		const held = new Promise((resolve) => {
+			release = resolve;
+		});
+
+		await page.route('**/rest/v1/rpc/store_sync', async (route) => {
+			await held;
+			await route.fallback();
+		});
+		await openShop(page);
+		await page.locator(`${CHARMANDER_EN} .shop-mark-published`).waitFor(TIMEOUT);
+		assert.equal(plain(await page.locator(`${CHARMANDER_EN_REVERSE} .shop-mark`).textContent()), 'On HOTARU');
+		assert.equal(plain(await page.locator(`${CHARIZARD} .shop-mark`).textContent()), 'Waiting for Publish changes', 'a new copy still says what it waits for');
+
+		const seen = await page.evaluate(() => window.marksSeen);
+
+		assert.deepEqual(seen.filter((line) => /tsa1-004-en.*Waiting/.test(line)), [], 'a live card never read Waiting for Publish changes');
+		release();
+		await waitLine(page, /^1 new copy waits to publish\. On HOTARU: 2 cards, 2 copies\.$/);
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
 	test('For sale on the card page lists a last copy, tags its tile, and taking it off withdraws it at once (plans/hotaru-for-sale-plan.md)', async () => {
 		const {context, errors, page, store} = await ownerPhone();
 		const asked = [];

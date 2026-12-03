@@ -168,6 +168,12 @@ export function shopView(root) {
 	// store_sync's last answer, {<copy id>: {status, image_path}}, and the
 	// publishing run in progress, with whether another must follow it.
 	let states = {};
+	// What the marks are drawn from: nothing until HOTARU has answered, then
+	// listing_status's answer (plan), then store_sync's once it has come.
+	// Until then a row would read Waiting for Publish changes though it is
+	// live (Eric, 2026-12-03).
+	let seen = null;
+	let synced = false;
 	let publishing = null;
 	let publishAgain = false;
 	// An explicit publish (Publish changes) asked for, for the next run or
@@ -737,7 +743,13 @@ export function shopView(root) {
 	};
 
 	function markNode(group) {
-		const mark = groupMark(group, states);
+		const known = synced ? states : seen;
+
+		if (!known) {
+			return null;
+		}
+
+		const mark = groupMark(group, known);
 
 		return mark ? h('p', {class: `shop-mark shop-mark-${mark}`}, MARKS[mark]) : null;
 	}
@@ -1504,6 +1516,11 @@ export function shopView(root) {
 			status = null;
 		}
 
+		if (status && !synced) {
+			seen = Object.fromEntries(Object.entries(status).filter(([, value]) => isLiveStatus(value)).map(([id, value]) => [id, {status: value}]));
+			drawMarks();
+		}
+
 		let live = null;
 
 		if (readLive) {
@@ -1790,6 +1807,7 @@ export function shopView(root) {
 			pendingNew = explicit ? newRows(planned).filter((row) => !allowed.has(row.id)) : newRows(planned);
 			drawPending();
 			states = await syncListings(send(priced()), {relist: explicit});
+			synced = true;
 			pendingNew = explicit ? newRows(planned).filter((row) => !allowed.has(row.id)) : newRows(planned);
 
 			if (!alive) {
