@@ -15,6 +15,17 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-03 (v137)
+
+- **v137:** a binder can draw from several lists, and the binder pickers fill in card names. `adde565` `a23891f`
+  - New (Eric, 2026-11-24 plan, r4): under Cards from, Add another list puts a second list after the first, each kept
+    together in the order added; a card on two lists gets a pocket in each (keyed `dex:25~2`). `sources` is stored only
+    for two or more lists, with `source` equal to `sources[0]`, so an older app reads a one-list rule. An added row
+    takes a checklist, collection, or goal, not a filter.
+  - Fixed: the pocket and Add to binder pickers drew before their sheet opened, so a card with no catalog record yet
+    showed its id until the sheet was reopened. The name lookup now waits for the sheet to open.
+  - Suite: 187 files, 187 pass (129 before a shutdown, the other 58 after it); no reruns.
+
 ### 2026-12-03
 
 - **v136:** Shop marks wait for HOTARU's answer. `a59a12a`
