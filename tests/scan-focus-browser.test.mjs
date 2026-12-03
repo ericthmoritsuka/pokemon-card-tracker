@@ -155,7 +155,10 @@ describe('the lens', () => {
 
 		await page.click('#scan-settings-open');
 		await page.waitForSelector('#scan-lens-values');
-		assert.deepEqual(await page.locator('#scan-lens-values .scan-chip').evaluateAll((nodes) => nodes.map((node) => node.textContent.trim())), ['Main lens', 'Lens 2']);
+		assert.deepEqual(await page.locator('#scan-lens-values .scan-lens-name').evaluateAll((nodes) => nodes.map((node) => node.textContent)), ['Main', 'Lens 2']);
+		// The main lens has been open, so its numbers are known; Lens 2's not yet.
+		assert.match(await page.textContent('#scan-lens-1 .scan-lens-detail'), /from 10 cm$/);
+		assert.equal(await page.locator('#scan-lens-2 .scan-lens-detail').count(), 0);
 		assert.equal(await page.getAttribute('#scan-lens-1', 'aria-pressed'), 'true');
 
 		await page.click('#scan-lens-2');
@@ -186,6 +189,34 @@ describe('the lens', () => {
 		assert.equal(lines[0], 'Lens: camera2 0, facing back');
 		assert.match(lines[1], /^Picture: \d+ x \d+/);
 		assert.ok(lines.includes('Closest focus: 10 cm'), lines.join(' | '));
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	test('the lens chip over the camera names the lens and opens the lens sheet', async () => {
+		const {context, errors, page} = await open();
+
+		assert.equal(await page.textContent('#scan-lens-open'), 'Main');
+		await page.click('#scan-lens-open');
+		await page.waitForSelector('#scan-lens-sheet');
+		await page.click('#scan-lens-sheet #scan-lens-2');
+		await until(async () => (await opened(page)).at(-1) === 'uw', 'the camera reopens on lens 2');
+		await until(async () => (await page.textContent('#scan-lens-open')) === 'Lens 2', 'the chip names Lens 2');
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	test('Check all lenses opens each lens for its numbers, then the camera comes back', async () => {
+		const {context, errors, page} = await open();
+
+		await page.click('#scan-settings-open');
+		await page.click('#scan-lens-check');
+		await until(async () => (await opened(page)).length >= 4, 'each lens, then the camera again');
+		assert.deepEqual(await opened(page), ['main', 'main', 'uw', 'main']);
+		await page.waitForSelector('#scan-shutter:not([disabled])');
+		await until(async () => (await page.locator('#scan-camera-details .scan-camera-other').count()) === 1, 'Lens 2 listed');
+		assert.match(await page.textContent('#scan-camera-details .scan-camera-other'), /^Lens 2: camera2 2, facing back · .*from 10 cm/);
+		assert.equal(await page.locator('#scan-lens-2 .scan-lens-detail').count(), 1);
 		assert.deepEqual(errors, []);
 		await context.close();
 	});

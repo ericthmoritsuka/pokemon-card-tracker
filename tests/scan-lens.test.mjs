@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import test, {describe} from 'node:test';
 
-import {backLenses, cameraLines, framePoint, pickLens, sensorPoint} from '../js/scan/camera.js';
+import {backLenses, cameraLines, framePoint, lensInfo, lensName, pickLens, sensorPoint} from '../js/scan/camera.js';
 
 // What Android Chrome lists on a Samsung phone once the camera is allowed,
 // in the order a phone may list them: an ultra-wide ahead of the main lens.
@@ -146,5 +146,27 @@ describe('cameraLines', () => {
 			'Photo: not reported',
 		]);
 		assert.deepEqual(cameraLines(null), []);
+	});
+});
+
+describe('lensInfo and lensName', () => {
+	const lenses = backLenses(SAMSUNG);
+
+	test('a main lens that focuses from 10 cm, with its photo size', () => {
+		const info = lensInfo({focusDistance: {max: 2, min: 0.1}, focusMode: ['manual', 'continuous'], height: {max: 3000}, width: {max: 4000}, zoom: {max: 8, min: 1}}, {height: 6120, width: 8160}, 'camera2 0, facing back');
+
+		assert.deepEqual(info, {autofocus: true, closest: 0.1, height: 3000, label: 'camera2 0, facing back', photo: {height: 6120, width: 8160}, width: 4000, zoom: 8});
+		assert.deepEqual(lensName(lenses, 0, info), {detail: '50 MP · from 10 cm', name: 'Main'});
+	});
+
+	test('a fixed-focus lens, its megapixels from the video when no photo size is known', () => {
+		const info = lensInfo({focusMode: [], height: {max: 3000}, width: {max: 4000}}, null, 'camera2 2, facing back');
+
+		assert.deepEqual(lensName(lenses, 1, info), {detail: '12 MP · fixed focus', name: 'Lens 2'});
+	});
+
+	test('a lens not seen yet has only its name; without camera2 names there is no Main', () => {
+		assert.deepEqual(lensName(lenses, 1), {detail: '', name: 'Lens 2'});
+		assert.deepEqual(lensName([{deviceId: 'a', label: 'Back Camera'}, {deviceId: 'b', label: 'Back Ultra Wide Camera'}], 0), {detail: '', name: 'Lens 1'});
 	});
 });

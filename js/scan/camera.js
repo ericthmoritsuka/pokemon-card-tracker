@@ -267,6 +267,144 @@ export function sensorPoint(frame, point) {
 	return frame.height > frame.width ? {x: clamp(point.y), y: clamp(1 - point.x)} : {x: clamp(point.x), y: clamp(point.y)};
 }
 
+// What one lens can do, for its label and for This camera (Eric,
+// 2026-12-03: on the A57 "Lens 2" was much sharper than the main lens, and
+// the chips said nothing about either): {label, autofocus, closest (the
+// closest it focuses, in metres; 0 for a fixed-focus lens, null when not
+// reported), width, height (the largest video), zoom (its top), photo
+// ({width, height}, the largest still, or null)}. Chrome gives these only
+// for a lens that is open, so each is kept on the phone (LENS_INFO_KEY) as
+// the lens opens, and Check all lenses (probeLens) fills in the rest.
+export function lensInfo(caps, photo = null, label = '') {
+	const focusModes = caps && Array.isArray(caps.focusMode) ? caps.focusMode : [];
+
+	return {
+		autofocus: focusModes.includes('continuous') || focusModes.includes('single-shot'),
+		closest: caps && caps.focusDistance && typeof caps.focusDistance.min === 'number' ? caps.focusDistance.min : null,
+		height: caps && caps.height && caps.height.max ? caps.height.max : null,
+		label,
+		photo: photo && photo.width && photo.height ? {height: photo.height, width: photo.width} : null,
+		width: caps && caps.width && caps.width.max ? caps.width.max : null,
+		zoom: caps && caps.zoom && typeof caps.zoom.max === 'number' ? caps.zoom.max : null,
+	};
+}
+
+// A lens's name and its numbers, for its chip: {name, detail}. The first
+// lens is Main where Android names the lenses (backLenses sorts them by
+// camera2 id); the others are Lens 2, Lens 3 in that order. The detail is
+// what the lens is known to do: its megapixels (the still photo's, else the
+// video's), and the closest it focuses or that it has a fixed focus. No
+// lens is called wide or close-up: Chrome reports no field of view, so such
+// a name would be a guess.
+export function lensName(lenses, index, info = null) {
+	const main = index === 0 && lenses.length > 0 && CAMERA2_ID.test(lenses[0].label);
+	const name = main ? 'Main' : `Lens ${index + 1}`;
+
+	if (!info) {
+		return {detail: '', name};
+	}
+
+	const pixels = info.photo ? info.photo.width * info.photo.height : (info.width && info.height ? info.width * info.height : 0);
+	const parts = [];
+
+	if (pixels) {
+		parts.push(`${Math.max(1, Math.round(pixels / 1e6))} MP`);
+	}
+
+	if (!info.autofocus || info.closest === 0) {
+		parts.push('fixed focus');
+	}
+	else if (info.closest) {
+		parts.push(`from ${Math.round(info.closest * 100)} cm`);
+	}
+
+	return {detail: parts.join(' · '), name};
+}
+
+export const LENS_INFO_KEY = 'card-tracker:scan-lens-info';
+
+// The lenses' numbers kept on this phone, {deviceId: lensInfo}.
+export function storedLensInfo() {
+	try {
+		const kept = JSON.parse(localStorage.getItem(LENS_INFO_KEY) || '{}');
+
+		return kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {};
+	}
+	catch {
+		return {};
+	}
+}
+
+function keepLensInfo(deviceId, info) {
+	if (!deviceId || !info) {
+		return;
+	}
+
+	try {
+		const kept = storedLensInfo();
+		const before = kept[deviceId];
+
+		// A photo size found before stays until a new one is read.
+		kept[deviceId] = {...info, photo: info.photo || (before && before.photo) || null};
+		localStorage.setItem(LENS_INFO_KEY, JSON.stringify(kept));
+	}
+	catch {
+		// Not kept; the lens is described again when it next opens.
+	}
+}
+
+// The largest still photo of `track`, or null, waiting at most `ms`.
+async function photoSize(track, ms) {
+	if (typeof ImageCapture !== 'function') {
+		return null;
+	}
+
+	try {
+		const found = await Promise.race([
+			new ImageCapture(track).getPhotoCapabilities(),
+			new Promise((resolve) => setTimeout(() => resolve(null), ms)),
+		]);
+
+		return found && found.imageWidth && found.imageHeight ? {height: found.imageHeight.max, width: found.imageWidth.max} : null;
+	}
+	catch {
+		return null;
+	}
+}
+
+// Check all lenses: opens one lens on its own (the scanner's camera must be
+// off), reads what it can do, keeps it, and closes it. Resolves the
+// lensInfo, or null when the lens would not open or answer within `ms`; a
+// stream that arrives after that is closed as it comes.
+export async function probeLens(deviceId, {ms = 3000} = {}) {
+	let late = false;
+	const opening = navigator.mediaDevices.getUserMedia({audio: false, video: {deviceId: {exact: deviceId}}});
+	const stream = await Promise.race([
+		opening.catch(() => null),
+		new Promise((resolve) => setTimeout(() => resolve(null), ms)),
+	]);
+
+	if (!stream) {
+		late = true;
+		opening.then((arrived) => (late ? stopStream(arrived) : null)).catch(() => {});
+
+		return null;
+	}
+
+	try {
+		const track = stream.getVideoTracks()[0];
+		const caps = typeof track.getCapabilities === 'function' ? track.getCapabilities() : null;
+		const info = lensInfo(caps, await photoSize(track, ms), track.label || '');
+
+		keepLensInfo(deviceId, info);
+
+		return info;
+	}
+	finally {
+		stopStream(stream);
+	}
+}
+
 // The rear lenses the browser lists now, [] when it will not say.
 async function listBackLenses() {
 	try {
@@ -408,18 +546,18 @@ export async function startCamera(video, {lens = null, signal = null} = {}) {
 	let zoom = caps && caps.zoom ? (track.getSettings().zoom || caps.zoom.min) : null;
 	// The largest still photo the camera takes (ImageCapture), read once the
 	// stream runs, for describe(): null until known or where not offered.
+	// The open lens's numbers are kept as it opens, and again with the photo
+	// size once known (lensInfo).
 	let photo = null;
 
-	if (typeof ImageCapture === 'function') {
-		try {
-			new ImageCapture(track).getPhotoCapabilities().then((found) => {
-				photo = found && found.imageWidth && found.imageHeight ? {height: found.imageHeight.max, width: found.imageWidth.max} : null;
-			}).catch(() => {});
+	keepLensInfo(openedLens, lensInfo(caps, null, track.label || ''));
+	photoSize(track, 3000).then((found) => {
+		photo = found;
+
+		if (found) {
+			keepLensInfo(openedLens, lensInfo(caps, found, track.label || ''));
 		}
-		catch {
-			// No photo size.
-		}
-	}
+	});
 
 	return {
 		get frame() {

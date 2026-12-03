@@ -1093,6 +1093,41 @@ html.scan-open body {
 /* The scanner's settings and the torch: round icons at the foot of the
    camera on the left (design review, 2026-11-19: the word Settings covered
    the corner where a card's number strip is), the holder switch's twins. */
+/* The lens chip beside the torch (Eric, 2026-12-03: the lens choice was
+   hidden in Scanner settings), dark over the picture like the icon chips. */
+.scan-chip.scan-lens-chip {
+	background: rgba(0, 0, 0, 0.6);
+	border-color: rgba(255, 255, 255, 0.5);
+	color: #ffffff;
+	min-height: 44px;
+	padding: 0 12px;
+}
+
+/* A lens option: its name, then what it is known to do, on a second line. */
+.scan-chip.scan-lens-option {
+	align-items: flex-start;
+	border-radius: 16px;
+	flex-direction: column;
+	gap: 2px;
+	justify-content: center;
+	padding: 6px 14px;
+}
+
+/* Chosen shows by its fill: a tick would take a line of its own. */
+.scan-chip.scan-lens-option[aria-pressed="true"]::before {
+	content: none;
+}
+
+.scan-lens-detail {
+	font-size: 14px;
+	opacity: 0.8;
+}
+
+.scan-camera-line {
+	margin: 2px 0;
+	overflow-wrap: anywhere;
+}
+
 /* Tap to focus (Eric, 2026-12-03): a ring where the picture was tapped,
    drawn in and fading as the camera focuses there. */
 .scan-focus-ring {

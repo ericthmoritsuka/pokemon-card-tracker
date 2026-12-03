@@ -27,7 +27,7 @@ import {plural} from '../format.js';
 import {euroRates, exchangeRates, formatBrl, savedEuroRates, savedRates} from '../prices.js';
 import {closeOnBackdrop, openSheet} from '../sheet.js';
 import {familyWishlists, refreshFamilyWishlists, spareEntries} from '../wishlist.js';
-import {boxAround, CameraUnavailable, clampZoom, framePoint, grabBitmap, grabFrame, layoutGuide, startCamera, thumbnailFrame, viewFrame, zoomSteps} from './camera.js';
+import {boxAround, CameraUnavailable, clampZoom, framePoint, grabBitmap, grabFrame, layoutGuide, lensName, probeLens, startCamera, storedLensInfo, thumbnailFrame, viewFrame, zoomSteps} from './camera.js';
 import * as draft from './draft.js';
 import {asksRepeat, boxOf, captureFocus, contentAt, contentCheck, createDropDetector, disturbedBy, dropCapture, fromView, HAND_BLUR, landedOn, NEW_PRINT, planCapture, planQuads, printDistance, printOf, regionStir, retryUntil, retryVerdict, revealedIn, SAME_PRINT, sameCardThere, sameSpot, SHARP_WAIT_MS, sharpEnough, spotVerdict, takenCard, thumbAt, toView} from './drop.js';
 import {DEFAULT_FINISH, DEFAULT_FINISHES, isDefaultFinish, pickOf} from './finish.js';
@@ -43,7 +43,7 @@ import {matchPage, pagePockets, PER_PAGE, placePlan, placeSummary} from './page-
 import {withPocketCard} from './pocket.js';
 import * as S from './session.js';
 import {controlButton, drawFor, forRow, icon, iconChip, logAria, logButtonText, MODE_NAMES} from './modes.js';
-import {confirmSheet, doneSheet, pageChoiceSheet, pageSheet, reportSheet, setAllSheet, settingsSheet, trayMenuSheet} from './sheets.js';
+import {confirmSheet, doneSheet, lensSheet, pageChoiceSheet, pageSheet, reportSheet, setAllSheet, settingsSheet, trayMenuSheet} from './sheets.js';
 import {coarse, COLOURLESS, createAutoCapture, createHolderCapture, createStance, difference, FIND_SIDE, FIND_SIDE_CAPTURE, findCard, presence, STILL, THUMB_H, THUMB_W} from './steady.js';
 import {trayTile} from './tile.js';
 import * as T from './trade.js';
@@ -471,6 +471,8 @@ export function scanView(root) {
 	// placeholderList), read from the phone, so they work offline.
 	let placeholders = [];
 	let camera = null;
+	// Check all lenses is opening each lens in turn (checkLenses).
+	let checkingLenses = false;
 	// When the camera last opened (performance.now()), for Q-20's window,
 	// and the cards captured since then: Q-20 is for a card added before
 	// the camera opened; one added since is the repeat bar's (askRepeat).
@@ -674,6 +676,10 @@ export function scanView(root) {
 	const pageButton = controlButton({'aria-haspopup': 'dialog', id: 'scan-page-open', label: 'Page: a whole binder page from a photo', name: 'page', onclick: () => showSheet(pageChoiceSheet(ctx)), word: 'Page'});
 	// The torch beside the gear, shown when the camera has one.
 	const torchButton = iconChip({'aria-pressed': 'false', hidden: true, id: 'scan-torch', label: 'Torch', name: 'torch', onclick: toggleTorch});
+	// The lens in use, beside the torch, when the phone has more than one
+	// rear lens (Eric, 2026-12-03: he had not known Scanner settings could
+	// change it): it opens the lens sheet (sheets.js lensSheet).
+	const lensButton = h('button', {'aria-haspopup': 'dialog', class: 'scan-chip scan-lens-chip', hidden: true, id: 'scan-lens-open', onclick: () => showSheet(lensSheet(ctx)), type: 'button'}, 'Lens');
 	const shutter = h('button', {'aria-label': 'Take the picture', class: 'scan-shutter', disabled: true, id: 'scan-shutter', onclick: () => capture('shutter'), type: 'button'}, h('span', {'aria-hidden': 'true'}));
 	// Done; Log N › in Trade or sale and in Buy (js/scan/modes.js logButtonText).
 	const doneButton = h('button', {class: 'scan-control scan-done-button', disabled: true, id: 'scan-done-open', onclick: () => (T.isTrade(session) ? logIt() : buying() ? logPurchase() : openDone()), type: 'button'}, 'Done');
@@ -703,7 +709,7 @@ export function scanView(root) {
 	// the repeat bar. Add, Buy, or Trade or sale.
 	const modeBar = forRow((next) => chooseMode(next));
 	const stageTop = h('div', {class: 'scan-stage-top'}, status, runCount, ownedNote, tip);
-	const stage = h('div', {class: 'scan-stage', id: 'scan-stage'}, video, guide, stageTop, h('div', {class: 'scan-foot-left'}, finishButton, torchButton), holderSwitch, repeatBar, cameraOff, pagePanel);
+	const stage = h('div', {class: 'scan-stage', id: 'scan-stage'}, video, guide, stageTop, h('div', {class: 'scan-foot-left'}, finishButton, torchButton, lensButton), holderSwitch, repeatBar, cameraOff, pagePanel);
 	const screen = h('section', {'aria-label': 'Scan cards', class: 'scan', id: 'scan'},
 		stage,
 		h('div', {class: 'scan-bottom'},
@@ -826,10 +832,15 @@ export function scanView(root) {
 			return camera && camera.lens ? camera.lens.deviceId : null;
 		},
 		setLens: (deviceId) => switchLens(deviceId),
-		// Scanner settings' This camera (camera.js describe).
+		// Scanner settings' This camera (camera.js describe), what this phone
+		// knows of each lens (camera.js storedLensInfo), and Check all lenses.
 		get cameraDetails() {
 			return camera && camera.describe ? camera.describe() : null;
 		},
+		get lensInfo() {
+			return storedLensInfo();
+		},
+		checkLenses: (progress) => checkLenses(progress),
 		get worthSettings() {
 			return worth;
 		},
@@ -4465,7 +4476,7 @@ export function scanView(root) {
 	async function openCamera() {
 		// Already on, or starting: hiding and showing the page during a
 		// start must not open the camera twice.
-		if (camera || cameraStart || !alive) {
+		if (camera || cameraStart || !alive || checkingLenses) {
 			return;
 		}
 
@@ -4612,6 +4623,7 @@ export function scanView(root) {
 
 	function drawCameraControls() {
 		torchButton.hidden = !camera.torchSupported;
+		drawLensButton();
 
 		const range = camera.zoomRange;
 
@@ -5703,6 +5715,66 @@ export function scanView(root) {
 		}
 		else if (alive && !camera) {
 			openCamera();
+		}
+	}
+
+	// The lens chip: the name of the lens open (camera.js lensName).
+	function drawLensButton() {
+		const lenses = camera && camera.lenses ? camera.lenses : [];
+
+		lensButton.hidden = lenses.length < 2;
+
+		if (lensButton.hidden) {
+			return;
+		}
+
+		const index = lenses.findIndex((lens) => lens.deviceId === camera.lens.deviceId);
+		const name = index < 0 ? 'Lens' : lensName(lenses, index).name;
+
+		lensButton.textContent = name;
+		lensButton.setAttribute('aria-label', `Camera lens: ${name}. Choose another lens`);
+	}
+
+	// Check all lenses (This camera): the camera goes off, each rear lens
+	// opens in turn for its numbers (camera.js probeLens, at most 3 seconds
+	// each; one that will not open is skipped), and the camera comes back.
+	// progress(done, total) before each lens. checkingLenses keeps the
+	// camera from opening meanwhile (openCamera).
+
+	async function checkLenses(progress) {
+		if (!camera || checkingLenses) {
+			return;
+		}
+
+		checkingLenses = true;
+
+		const lenses = camera.lenses.slice();
+
+		stopCamera();
+
+		try {
+			for (const [index, lens] of lenses.entries()) {
+				if (!alive) {
+					break;
+				}
+
+				progress(index + 1, lenses.length);
+
+				try {
+					await probeLens(lens.deviceId, {ms: 3000});
+				}
+				catch {
+					// Skipped: the next lens.
+				}
+			}
+		}
+		finally {
+			checkingLenses = false;
+		}
+
+		if (alive && !document.hidden) {
+			await openCamera();
+			draw();
 		}
 	}
 

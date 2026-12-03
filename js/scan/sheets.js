@@ -15,7 +15,7 @@ import {mainArt} from '../photos/index.js';
 import {plural} from '../format.js';
 import {formatBrl} from '../prices.js';
 import {SearchHint, searchCards, variantLabel} from '../wishlist.js';
-import {cameraLines} from './camera.js';
+import {cameraLines, lensName} from './camera.js';
 import {cluesOf, rankCards} from './evidence.js';
 import {DEFAULT_FINISHES, findVariant, finishOptions, pickOf} from './finish.js';
 import {purchaseLabel} from './modes.js';
@@ -1036,6 +1036,113 @@ export function trayMenuSheet(ctx) {
 	return {el, refresh: () => {}};
 }
 
+// Camera lens and This camera (Eric, 2026-12-03: on the A57 "Lens 2" was
+// much sharper than the main lens; he had not known the choice existed, and
+// the chips said nothing about the lenses), in Scanner settings and in the
+// lens sheet the lens chip over the camera opens. state.checking is Check
+// all lenses' progress line while it runs; refresh draws the sheet again.
+// labelledBy: the sheet title's id where the sheet is itself named Camera
+// lens, so the field does not say it twice.
+function lensFields(ctx, state, refresh, {labelledBy = null} = {}) {
+	return [lensField(ctx, labelledBy), cameraField(ctx, state, refresh)];
+}
+
+// The lens chips, when the phone lists more than one rear lens: each lens's
+// name and what it is known to do (camera.js lensName). The first is the
+// main one where Android names the lenses; picking it forgets the choice.
+// The choice is kept on this phone.
+function lensField(ctx, labelledBy = null) {
+	const lenses = ctx.lenses || [];
+
+	if (lenses.length < 2) {
+		return '';
+	}
+
+	const known = ctx.lensInfo || {};
+	const chosen = lenses.some((lens) => lens.deviceId === ctx.lens) ? ctx.lens : null;
+	const main = /camera2 \d+/.test(lenses[0].label);
+
+	return h('div', {class: 'scan-field'},
+		labelledBy ? '' : h('p', {class: 'scan-label', id: 'scan-lens-label'}, 'Camera lens'),
+		h('p', {class: 'scan-muted', id: 'scan-lens-help'}, `This phone has ${lenses.length} rear lenses. If cards will not come sharp, try another; this phone keeps the one you pick. Tap the picture to focus.`),
+		h('div', {'aria-describedby': 'scan-lens-help', 'aria-labelledby': labelledBy || 'scan-lens-label', class: 'scan-chips', id: 'scan-lens-values', role: 'group'},
+			...lenses.map((lens, index) => {
+				const {detail, name} = lensName(lenses, index, known[lens.deviceId] || null);
+
+				return h('button', {
+					'aria-pressed': String(chosen === lens.deviceId),
+					class: 'scan-chip scan-lens-option',
+					'data-lens': name,
+					id: `scan-lens-${index + 1}`,
+					onclick: () => ctx.setLens(index === 0 && main ? null : lens.deviceId),
+					type: 'button',
+				}, h('span', {class: 'scan-lens-name'}, name), detail ? h('span', {class: 'scan-lens-detail'}, detail) : '');
+			})));
+}
+
+// This camera: the open lens's numbers (camera.js cameraLines), every other
+// lens's that this phone has seen, and Check all lenses, which opens each
+// lens in turn to read them.
+function cameraField(ctx, state, refresh) {
+	const lines = cameraLines(ctx.cameraDetails);
+
+	if (!lines.length && !state.checking) {
+		return '';
+	}
+
+	const lenses = ctx.lenses || [];
+	const known = ctx.lensInfo || {};
+	const others = lenses
+		.map((lens, index) => ({index, info: known[lens.deviceId], lens}))
+		.filter(({info, lens}) => info && lens.deviceId !== ctx.lens)
+		.map(({index, info}) => {
+			const {detail, name} = lensName(lenses, index, info);
+			const video = info.width && info.height ? `video ${info.width} x ${info.height}` : '';
+			const photo = info.photo ? `photo ${info.photo.width} x ${info.photo.height}` : '';
+			const zoom = info.zoom ? `zoom to ${info.zoom}x` : '';
+
+			return [`${name}: ${info.label || 'no name'}`, detail, video, photo, zoom].filter(Boolean).join(' · ');
+		});
+	const check = async () => {
+		await ctx.checkLenses((done, total) => {
+			state.checking = `Checking lens ${done} of ${total}…`;
+			refresh();
+		});
+		state.checking = null;
+		refresh();
+	};
+
+	return h('div', {class: 'scan-field', id: 'scan-camera-details'},
+		h('p', {class: 'scan-label'}, 'This camera'),
+		h('p', {class: 'scan-muted'}, 'If cards come out soft, a screenshot of this helps find why.'),
+		...lines.map((line) => h('p', {class: 'scan-muted scan-camera-line'}, line)),
+		...others.map((line) => h('p', {class: 'scan-muted scan-camera-line scan-camera-other'}, line)),
+		lenses.length > 1
+			? h('div', {class: 'scan-chips'},
+				h('button', {class: 'scan-chip', disabled: Boolean(state.checking), id: 'scan-lens-check', onclick: check, type: 'button'}, 'Check all lenses'))
+			: '',
+		state.checking ? h('p', {'aria-live': 'polite', class: 'scan-muted', id: 'scan-lens-checking'}, state.checking) : '');
+}
+
+// The lens sheet, from the lens chip over the camera: Camera lens and This
+// camera, as in Scanner settings.
+export function lensSheet(ctx) {
+	const titleId = 'scan-lens-sheet-title';
+	const body = h('div', {class: 'scan-sheet-body'});
+	const el = h('div', {'aria-labelledby': titleId, 'aria-modal': 'true', class: 'scan-sheet scan-lens-sheet', id: 'scan-lens-sheet', role: 'dialog'},
+		sheetHeader('Camera lens', () => ctx.closeSheet(), titleId),
+		body);
+	const state = {checking: null};
+
+	function refresh() {
+		body.replaceChildren(...lensFields(ctx, state, refresh, {labelledBy: titleId}));
+	}
+
+	refresh();
+
+	return {el, refresh};
+}
+
 // The scanner's settings, kept on this phone by the view: the default finish
 // (Eric, 2026-10-15: the finish each scanned card starts on when it lists
 // it; the cards already in the tray stay as they are, Set for all changes
@@ -1052,6 +1159,7 @@ export function settingsSheet(ctx) {
 	);
 
 	const toggle = ({id, label, on, onclick}) => h('button', {'aria-checked': String(Boolean(on)), class: 'scan-chip scan-switch', id, onclick, role: 'switch', type: 'button'}, label);
+	const lensState = {checking: null};
 
 	// A whole number typed in, kept on change; anything else goes back to
 	// what was kept.
@@ -1072,45 +1180,6 @@ export function settingsSheet(ctx) {
 		return h('div', {class: 'scan-field scan-setting-number'}, h('label', {class: 'scan-label', for: id}, label), input);
 	}
 
-	// Camera lens (Eric, 2026-12-03: the A57's picture would not come sharp):
-	// shown when the phone lists more than one rear lens. The first is the
-	// main one on Android (camera.js backLenses). The choice is kept on this
-	// phone; Main lens forgets it.
-	function lensField() {
-		const lenses = ctx.lenses || [];
-
-		if (lenses.length < 2) {
-			return '';
-		}
-
-		const chosen = lenses.some((lens) => lens.deviceId === ctx.lens) ? ctx.lens : null;
-		const main = /camera2 \d+/.test(lenses[0].label);
-
-		return h('div', {class: 'scan-field'},
-			h('p', {class: 'scan-label', id: 'scan-lens-label'}, 'Camera lens'),
-			h('p', {class: 'scan-muted', id: 'scan-lens-help'}, `This phone has ${lenses.length} rear lenses. If cards will not come sharp, try another; this phone keeps the one you pick. Tap the picture to focus.`),
-			h('div', {'aria-describedby': 'scan-lens-help', 'aria-labelledby': 'scan-lens-label', class: 'scan-chips', id: 'scan-lens-values', role: 'group'},
-				...lenses.map((lens, index) => chip({
-					id: `scan-lens-${index + 1}`,
-					label: index === 0 && main ? 'Main lens' : `Lens ${index + 1}`,
-					onclick: () => ctx.setLens(index === 0 && main ? null : lens.deviceId),
-					pressed: chosen === lens.deviceId,
-				}))));
-	}
-
-	function cameraField() {
-		const lines = cameraLines(ctx.cameraDetails);
-
-		if (!lines.length) {
-			return '';
-		}
-
-		return h('div', {class: 'scan-field', id: 'scan-camera-details'},
-			h('p', {class: 'scan-label'}, 'This camera'),
-			h('p', {class: 'scan-muted'}, 'If cards come out soft, a screenshot of this helps find why.'),
-			...lines.map((line) => h('p', {class: 'scan-muted scan-camera-line'}, line)));
-	}
-
 	function refresh() {
 		const current = ctx.defaultFinish;
 		const worth = ctx.worthSettings;
@@ -1118,8 +1187,7 @@ export function settingsSheet(ctx) {
 		const lastRise = ctx.lastWorth.rise;
 
 		body.replaceChildren(
-			lensField(),
-			cameraField(),
+			...lensFields(ctx, lensState, refresh),
 			h('div', {class: 'scan-field'},
 				h('p', {class: 'scan-label', id: 'scan-finish-default-label'}, 'Default finish'),
 				h('p', {class: 'scan-muted', id: 'scan-finish-default-help'}, 'Each card you scan starts on this finish when it has it; a card without it starts on its plain print. Ask leaves a card with more than one finish for you to pick. A card\'s sheet still changes it.'),
