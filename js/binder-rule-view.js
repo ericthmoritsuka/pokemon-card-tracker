@@ -8,7 +8,7 @@ import {h} from './dom.js';
 import {filterOptions} from './filter-bar.js';
 import {formatCount, plural} from './format.js';
 import {LANGUAGES, languageLabel} from './catalog.js';
-import {FILTER_FIELDS, MAX_PAGES, cleanBinderRule, checkBinderRule, checkFits, extraPagesOf, layoutWaits, listPageCount, ordersFor, pagesFor} from './binder-rules.js';
+import {FILTER_FIELDS, MAX_PAGES, MAX_SOURCES, cleanBinderRule, checkBinderRule, checkFits, extraPagesOf, layoutWaits, listPageCount, ordersFor, ordersForKinds, pagesFor} from './binder-rules.js';
 import {filterItems, loadRuleItems, sourceChoices, sourceEntry} from './binder-sources.js';
 import {gapText} from './goals.js';
 
@@ -55,9 +55,20 @@ export function filterLabels(doc, index) {
 // start: {binder} to edit, or {kind, id} to preselect a list, and rows and
 // cols for the pocket size to start on (Make a list binder from this starts
 // on the hand-made binder's own grid).
+//
+// Several lists (Eric, 2026-11-24): the source chosen above is the first;
+// Add another list adds a row under it, a checklist, collection, or goal,
+// each with Remove. The lists keep the order they were added in, each kept
+// together (js/binder-rules.js joinListItems). An added row offers no
+// filter, whose four choices would not fit a row at 390 px; a filter can
+// still be the first.
 export function ruleSection({binder = null, doc, index, onChange = () => {}, start = {}}) {
 	const rule = binder ? cleanBinderRule(binder.rule) : null;
 	const choices = sourceChoices(doc);
+	// The kinds of list an added row offers, as [kind, group label]; its
+	// options' values are '<kind>:<id>'.
+	const LIST_GROUPS = [['checklist', 'Checklists'], ['collection', 'Collections'], ['goal', 'Goals']];
+	const anyList = LIST_GROUPS.some(([value]) => choices[value].length);
 	const firstKind = (rule && rule.source.kind) || start.kind || KINDS.find((kind) => kind.value === 'filter' || choices[kind.value].length).value;
 	const kindGroup = h('div', {'aria-label': 'Made from', class: 'segmented rule-kinds', id: 'rule-kind', role: 'radiogroup'},
 		KINDS.map(({label, value}) => h('label', null,
@@ -78,6 +89,11 @@ export function ruleSection({binder = null, doc, index, onChange = () => {}, sta
 	const rowsSelect = h('select', {'aria-label': 'Rows', id: 'binder-rows'}, [1, 2, 3, 4, 5].map((n) => choice(n, `${n} ${n === 1 ? 'row' : 'rows'}`)));
 	const colsSelect = h('select', {'aria-label': 'Columns', id: 'binder-cols'}, [1, 2, 3, 4, 5].map((n) => choice(n, `${n} ${n === 1 ? 'column' : 'columns'}`)));
 	const count = h('p', {'aria-live': 'polite', class: 'muted', id: 'rule-count'});
+	// The lists added after the first (addRow), in the order added.
+	const moreRows = [];
+	const moreBox = h('div', {'aria-label': 'Then, after it', class: 'rule-more', id: 'rule-more', role: 'group'},
+		h('span', {class: 'field-label'}, 'Then, after it'));
+	const addButton = h('button', {class: 'small', id: 'rule-add-list', type: 'button'}, 'Add another list');
 	// Blank pages after the list's pockets (js/binder-rules.js extraPagesOf).
 	const extraPages = h('input', {class: 'search', id: 'rule-extra-pages', inputmode: 'numeric', max: MAX_PAGES, min: 0, type: 'number', value: String(extraPagesOf(binder))});
 	const extra = () => {
@@ -149,16 +165,83 @@ export function ruleSection({binder = null, doc, index, onChange = () => {}, sta
 		listWrap.hidden = kind() === 'filter' || none;
 		filterBox.hidden = kind() !== 'filter';
 
-		const orders = ordersFor(kind());
-		const keep = (rule && orders.some((order) => order.value === rule.order) && rule.order) || orderSelect.value;
+		fillOrders();
+		suggestOrder();
+	}
+
+	// The orders every list allows: a checklist among them allows only
+	// Pokédex number and name.
+	function fillOrders() {
+		const orders = ordersForKinds([kind(), ...moreRows.map((row) => row.kind())]);
+		const keep = (!orderPicked && rule && orders.some((order) => order.value === rule.order) && rule.order) || orderSelect.value;
 
 		orderSelect.replaceChildren(...orders.map((order) => choice(order.value, order.label)));
 
 		if (orders.some((order) => order.value === keep)) {
 			orderSelect.value = keep;
 		}
+	}
 
-		suggestOrder();
+	// An added list's row: a select of every checklist, collection, and goal,
+	// and Remove. value: '<kind>:<id>' to start on; a list deleted since
+	// stays, named so, until it is removed or changed.
+	function addRow(value = null) {
+		const select = h('select', {class: 'rule-more-list'},
+			LIST_GROUPS.filter(([group]) => choices[group].length).map(([group, label]) => h('optgroup', {label},
+				choices[group].map((item) => choice(`${group}:${item.id}`, item.name)))));
+		const used = new Set([draftFirst(), ...moreRows.map((row) => row.source())].map((source) => source && `${source.kind}:${source.id}`));
+
+		if (value && ![...select.options].some((option) => option.value === value)) {
+			select.prepend(choice(value, 'A list it was made from (deleted)'));
+		}
+
+		select.value = value || ([...select.options].find((option) => !used.has(option.value)) || select.options[0] || {}).value || '';
+
+		const remove = h('button', {class: 'small rule-more-remove', type: 'button'}, 'Remove');
+		const element = h('div', {class: 'rule-more-row'}, h('span', {class: 'select-wrap'}, select), remove);
+		const row = {
+			element,
+			kind: () => select.value.slice(0, select.value.indexOf(':')),
+			name: () => (select.selectedOptions[0] ? select.selectedOptions[0].textContent : ''),
+			source: () => (select.value ? {id: select.value.slice(select.value.indexOf(':') + 1), kind: select.value.slice(0, select.value.indexOf(':'))} : null),
+		};
+		const label = () => {
+			const n = moreRows.indexOf(row) + 2;
+
+			select.setAttribute('aria-label', `List ${n}`);
+			remove.setAttribute('aria-label', `Remove list ${n}, ${row.name()}`);
+		};
+
+		row.label = label;
+		select.addEventListener('change', () => {
+			label();
+			listsChanged();
+		});
+		remove.addEventListener('click', () => {
+			const at = moreRows.indexOf(row);
+
+			moreRows.splice(at, 1);
+			element.remove();
+			listsChanged();
+			(moreRows[at] ? moreRows[at].element.querySelector('select') : addButton).focus();
+		});
+		moreRows.push(row);
+		moreBox.append(element);
+		label();
+
+		return row;
+	}
+
+	function drawMore() {
+		moreRows.forEach((row) => row.label());
+		moreBox.hidden = !moreRows.length;
+		addButton.hidden = !anyList || moreRows.length + 1 >= MAX_SOURCES;
+	}
+
+	function listsChanged() {
+		drawMore();
+		fillOrders();
+		recount();
 	}
 
 	function suggestOrder() {
@@ -174,7 +257,8 @@ export function ruleSection({binder = null, doc, index, onChange = () => {}, sta
 		}
 	}
 
-	function draft() {
+	// The first list's source as the form has it.
+	function draftFirst() {
 		if (kind() === 'filter') {
 			const filter = {};
 
@@ -189,10 +273,19 @@ export function ruleSection({binder = null, doc, index, onChange = () => {}, sta
 				filter.rarity = rule.source.filter.rarity;
 			}
 
-			return {order: orderSelect.value, source: {filter, kind: 'filter'}};
+			return {filter, kind: 'filter'};
 		}
 
-		return {order: orderSelect.value, source: {id: listSelect.value, kind: kind()}};
+		return {id: listSelect.value, kind: kind()};
+	}
+
+	// The rule as the form has it: sources only with an added list.
+	function draft() {
+		const source = draftFirst();
+
+		return moreRows.length
+			? {order: orderSelect.value, source, sources: [source, ...moreRows.map((row) => row.source())]}
+			: {order: orderSelect.value, source};
 	}
 
 	const grid = () => ({cols: Number(colsSelect.value), rows: Number(rowsSelect.value)});
@@ -323,6 +416,15 @@ export function ruleSection({binder = null, doc, index, onChange = () => {}, sta
 		select.addEventListener('change', recount);
 	}
 
+	for (const source of rule && rule.sources ? rule.sources.slice(1) : []) {
+		addRow(`${source.kind}:${source.id}`);
+	}
+
+	addButton.addEventListener('click', () => {
+		addRow().element.querySelector('select').focus();
+		listsChanged();
+	});
+	drawMore();
 	fillList();
 
 	const element = h('div', {class: 'rule-section', id: 'rule-section'},
@@ -331,6 +433,8 @@ export function ruleSection({binder = null, doc, index, onChange = () => {}, sta
 		listWrap,
 		listNote,
 		filterBox,
+		moreBox,
+		addButton,
 		h('label', {for: 'rule-order'}, 'Order'),
 		h('span', {class: 'select-wrap'}, orderSelect),
 		h('span', {class: 'field-label'}, 'Pocket size'),
@@ -364,13 +468,12 @@ export function ruleSection({binder = null, doc, index, onChange = () => {}, sta
 				return '';
 			}
 
-			if (checked.source.kind === 'filter') {
-				return OFFERED.flatMap((field) => (filterSelects[field].value ? [filterSelects[field].selectedOptions[0].textContent] : [])).join(', ');
-			}
+			const first = checked.source.kind === 'filter'
+				? OFFERED.flatMap((field) => (filterSelects[field].value ? [filterSelects[field].selectedOptions[0].textContent] : [])).join(', ')
+				: (sourceEntry(checked, doc) || {}).name || '';
 
-			const found = sourceEntry(checked, doc);
-
-			return found ? found.name : '';
+			// Every list's name, joined as the binder's line joins them.
+			return [first, ...moreRows.map((row) => (sourceEntry({source: row.source()}, doc) || {}).name || '')].filter(Boolean).join(' + ');
 		},
 		ready: () => pending,
 		rule: () => checkBinderRule(draft()),

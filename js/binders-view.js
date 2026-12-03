@@ -60,9 +60,9 @@ import {addToBinder, undoAddToBinder} from './placeholder-fill.js';
 import {fillPanel} from './fill-view.js';
 import {artworkUrl, handPocketStatus, listPocketStatus, printablePockets} from './placeholder-print.js';
 import {openPlaceholderPrint} from './placeholder-print-view.js';
-import {BLANK, applyListEdits, blankEdit, cardGroups, cardKey, claimIndex, distinctCards, extraKeysOf, extraPagesOf, groupFace, indexAt, layoutWaits, listEditEntries, listEditsOf, listPageCount, moveEdit, parseKey, picksOf, planRefresh, refreshText, ruleKey, shownCopy, skipsOf, takenFor, withExtraItems, withListEdit} from './binder-rules.js';
+import {BLANK, applyListEdits, blankEdit, cardGroups, cardKey, claimIndex, distinctCards, extraKeysOf, extraPagesOf, groupFace, indexAt, layoutWaits, listEditEntries, listEditsOf, listPageCount, moveEdit, parseKey, picksOf, planRefresh, refreshText, ruleKey, shownCopy, skipsOf, sourcesOf, takenFor, withExtraItems, withListEdit} from './binder-rules.js';
 import {filterLabels, ruleSection} from './binder-rule-view.js';
-import {cardItem, loadRuleItems, pokemonItem, rankerFor, sourceChoices, sourceEntry, sourceText, trayFromChoices, trayFromIds} from './binder-sources.js';
+import {cardItem, loadRuleItems, pokemonItem, rankerFor, sourceChoices, sourceEntries, sourceEntry, sourceText, trayFromChoices, trayFromIds} from './binder-sources.js';
 import {checklistDex, dexLabel, listLanguages, namesLanguages, pokemonNames, spriteUrl} from './checklists.js';
 import {gapText} from './goals.js';
 import {wishLanguage} from './pokemon-cards.js';
@@ -437,6 +437,25 @@ export function recordFrom(catalog, lang, card) {
 		localizations: {[lang]: {image: card.image || null, lang, name: card.name, set_name: set.name || null}},
 		set_id: set.id,
 	};
+}
+
+// Runs run once the sheet is open. A picker draws while its sheet is being
+// built, before openDialogSheet, so a lookup that stops when the sheet is
+// closed would read nothing and a card with no catalog record yet would keep
+// its id for a name until the sheet was opened again (binders test under
+// load, 2026-12-03). The sheet opens in the same task, so a microtask is late
+// enough.
+function whenOpen(sheet, run) {
+	if (sheet.open) {
+		run();
+	}
+	else {
+		queueMicrotask(() => {
+			if (sheet.open) {
+				run();
+			}
+		});
+	}
 }
 
 // Reads the catalog records the visible tiles have none for, four at a
@@ -1946,8 +1965,9 @@ function binderScreen(root, source, id, pageParam) {
 	function fallbackItem(key) {
 		const parsed = parseKey(key);
 
+		// The pocket's own key, a second list's count included (pocketKey).
 		if (parsed && parsed.kind === 'pokemon') {
-			return pokemonItem(parsed.dex, gen.names || []);
+			return {...pokemonItem(parsed.dex, gen.names || []), key};
 		}
 
 		return cardItem(key, index, {});
@@ -1986,10 +2006,22 @@ function binderScreen(root, source, id, pageParam) {
 	// The copies shown, in pocket order.
 	const listShown = () => listKeys().map((key, i) => listState(i)).filter((state) => state && state.shown).map((state) => state.shown.entry);
 
+	// The list of that kind a pocket's item comes from, while it is not
+	// deleted: its own list in a binder of several (item.list,
+	// js/binder-rules.js joinListItems), else the first of that kind.
+	function itemSource(item, kind) {
+		const lists = sourceEntries(binder.rule, data.doc || {});
+		const own = item && Number.isInteger(item.list) ? lists[item.list] : null;
+		const found = own && own.source.kind === kind ? own : (own ? null : lists.find((one) => one.source.kind === kind));
+
+		return found ? found.entry : null;
+	}
+
 	function listMeta() {
 		const orderNames = {dex: 'Pokédex order', name: 'name order', release: 'newest set first', set: 'set order'};
 		const doc = data.doc || {};
-		const what = binder.rule.source.kind === 'filter' ? sourceText(binder.rule, doc, filterLabels(doc, index)) : sourceText(binder.rule, doc);
+		// Every list, joined with " + " (sourceText).
+		const what = sourcesOf(binder.rule).some((one) => one.kind === 'filter') ? sourceText(binder.rule, doc, filterLabels(doc, index)) : sourceText(binder.rule, doc);
 
 		return `${what}, ${orderNames[binder.rule.order] || binder.rule.order}`;
 	}
@@ -2417,7 +2449,7 @@ function binderScreen(root, source, id, pageParam) {
 				if (item.kind === 'card') {
 					// In the goal's language for the card's catalog, as the goal's
 					// own screen wishes (js/goals-view.js wishButton).
-					const list = binder.rule.source.kind === 'goal' ? sourceEntry(binder.rule, data.doc || {}) : null;
+					const list = itemSource(item, 'goal');
 					const wish = list && namesLanguages(list) ? wishLanguage(listLanguages(list), item.catalog) : null;
 
 					actions.push(h('button', {class: 'primary', id: 'list-wish', onclick: async (event) => {
@@ -2437,8 +2469,8 @@ function binderScreen(root, source, id, pageParam) {
 					}, type: 'button'}, 'Add to wishlist'));
 					actions.push(link(content.info.route || cardRoute(null, item.catalog, item.cardId), {class: 'button', onclick: closeSheet}, 'Open card'));
 				}
-				else if (binder.rule.source.kind === 'checklist' && sourceEntry(binder.rule, data.doc || {})) {
-					actions.push(link(`lists/${encodeURIComponent(binder.rule.source.id)}/pokemon/${item.dex}`, {class: 'button primary', id: 'list-wish', onclick: closeSheet}, 'Add to wishlist: choose a card'));
+				else if (itemSource(item, 'checklist')) {
+					actions.push(link(`lists/${encodeURIComponent(itemSource(item, 'checklist').id)}/pokemon/${item.dex}`, {class: 'button primary', id: 'list-wish', onclick: closeSheet}, 'Add to wishlist: choose a card'));
 				}
 
 				parts.push(h('div', {class: 'button-row'}, actions));
@@ -3628,7 +3660,9 @@ function binderScreen(root, source, id, pageParam) {
 
 			// Names and images for the copies shown that the phone has no
 			// catalog record for yet.
-			fillRecords(list.slice(0, shown).map(({items: [item]}) => ({cardId: item.entry.card_id, catalog: item.entry.catalog})), index, () => alive && sheet.open)
+			const wanted = list.slice(0, shown).map(({items: [item]}) => ({cardId: item.entry.card_id, catalog: item.entry.catalog}));
+
+			whenOpen(sheet, () => fillRecords(wanted, index, () => alive && sheet.open)
 				.then((filled) => {
 					if (filled && alive && sheet.open) {
 						index = filled;
@@ -3641,7 +3675,7 @@ function binderScreen(root, source, id, pageParam) {
 						draw();
 					}
 				})
-				.catch(() => {});
+				.catch(() => {}));
 		}
 
 		const restart = () => {
@@ -4919,7 +4953,9 @@ function binderScreen(root, source, id, pageParam) {
 
 			// Names and images for the copies shown that the phone has no
 			// catalog record for yet.
-			fillRecords(groups.slice(0, shown).map(({items: [item]}) => ({cardId: item.entry.card_id, catalog: item.entry.catalog})), index, () => alive && sheet.open)
+			const wanted = groups.slice(0, shown).map(({items: [item]}) => ({cardId: item.entry.card_id, catalog: item.entry.catalog}));
+
+			whenOpen(sheet, () => fillRecords(wanted, index, () => alive && sheet.open)
 				.then((filled) => {
 					if (filled && alive && sheet.open) {
 						index = filled;
@@ -4931,7 +4967,7 @@ function binderScreen(root, source, id, pageParam) {
 						draw();
 					}
 				})
-				.catch(() => {});
+				.catch(() => {}));
 		}
 
 		const restart = () => {

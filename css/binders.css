@@ -935,6 +935,45 @@ button.bt-fill {
 	gap: 2px;
 }
 
+/* The lists added after the first: each a select and Remove on one row,
+   the select taking what Remove leaves, so a long name fits at 390 px. */
+.rule-more {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+}
+
+.rule-more[hidden] {
+	display: none;
+}
+
+.rule-more-row {
+	align-items: center;
+	display: flex;
+	gap: var(--space-2);
+}
+
+.rule-more-row .select-wrap {
+	flex: 1;
+	min-width: 0;
+}
+
+.rule-more-row select {
+	width: 100%;
+}
+
+.rule-more-row .rule-more-remove {
+	flex: none;
+}
+
+#rule-add-list {
+	align-self: flex-start;
+}
+
+#rule-add-list[hidden] {
+	display: none;
+}
+
 .binder-list-note {
 	background: var(--panel);
 	border-radius: var(--radius-control);

@@ -10,12 +10,22 @@
 //             {kind: 'filter', filter}, filter shaped like a rule
 //             collection's rule (js/collections.js cleanRule: region, set,
 //             type, language, rarity, each a list of values)
+//     sources [source, source, ...]: only when the binder draws from two
+//             or more lists (Eric, 2026-11-24; at most MAX_SOURCES), each
+//             kept together in the order added, each in the rule's order.
+//             source is always sources[0], so an app that knows only
+//             source still reads a valid one-list rule. No field says how
+//             the lists combine: keeping each together is the only way so
+//             far, and a mix of them would be a field of its own
 //     order   'dex' (Pokédex number), 'set' (set and number, oldest set
 //             first), 'name', or 'release' (newest set first)
 //   snapshot  {at, rule_key, keys, shown}: the layout of the last refresh
 //     keys    the pockets in order, one key per Pokémon ("dex:25") or card
 //             ("international|sv01-001"), so every phone and the family view
-//             show the same pages
+//             show the same pages. A Pokémon or card that a later list has
+//             too gets a pocket there as well, keyed with its count
+//             ("dex:25~2", pocketKey), so every pocket's key is its own
+//             (its pick, skips, and exceptions included)
 //     shown   key -> the copy shown by default (the most valuable, else the
 //             rarest, else the newest), for the pockets with a copy
 //     rule_key  the rule the layout was made for (ruleKey)
@@ -84,41 +94,96 @@ export function cleanFilter(filter) {
 	return Object.keys(out).length ? out : null;
 }
 
-// A rule as it is stored, or null when it is not one: {source, order}.
-export function cleanBinderRule(rule) {
-	if (!isObject(rule) || !isObject(rule.source) || !SOURCE_KINDS.includes(rule.source.kind)) {
+// The most lists one binder draws from.
+export const MAX_SOURCES = 10;
+
+// One source as stored, or null when it is not one.
+function cleanSource(source) {
+	if (!isObject(source) || !SOURCE_KINDS.includes(source.kind)) {
 		return null;
 	}
 
-	const {kind} = rule.source;
-	let source;
+	if (source.kind === 'filter') {
+		const filter = cleanFilter(source.filter);
 
-	if (kind === 'filter') {
-		const filter = cleanFilter(rule.source.filter);
-
-		if (!filter) {
-			return null;
-		}
-
-		source = {filter, kind};
-	}
-	else {
-		const id = cleanId(rule.source.id);
-
-		if (!id) {
-			return null;
-		}
-
-		source = {id, kind};
+		return filter ? {filter, kind: 'filter'} : null;
 	}
 
-	const orders = ordersFor(kind).map((order) => order.value);
-	const order = orders.includes(rule.order) ? rule.order : orders[0];
+	const id = cleanId(source.id);
 
-	return {order, source};
+	return id ? {id, kind: source.kind} : null;
 }
 
-// Throws words for the form when the rule is not complete.
+// A source in one string: two sources are the same list when these match.
+function sourcePart(source) {
+	const what = source.kind === 'filter'
+		? FILTER_FIELDS.filter((kind) => source.filter[kind]).map((kind) => `${kind}=${[...source.filter[kind]].sort().join(',')}`).join(';')
+		: source.id;
+
+	return `${source.kind}:${what}`;
+}
+
+// The orders every one of the kinds allows: a checklist among the lists
+// allows only Pokédex number and name.
+export const ordersForKinds = (kinds) => ORDERS.filter((order) => kinds.every((kind) => ordersFor(kind).some((one) => one.value === order.value)));
+
+// The sources a stored rule's sources field adds to source, cleaned: each
+// entry a valid source, none twice, at most MAX_SOURCES. Null unless two or
+// more are left, and unless the first is source itself: a sources whose
+// first entry is not source was not written with it (source changed
+// without it), so source alone stands.
+function cleanSources(rule, first) {
+	if (!Array.isArray(rule.sources) || rule.sources.length < 2) {
+		return null;
+	}
+
+	const seen = new Set();
+	const out = [];
+
+	for (const raw of rule.sources) {
+		const source = cleanSource(raw);
+		const part = source && sourcePart(source);
+
+		if (source && !seen.has(part) && out.length < MAX_SOURCES) {
+			seen.add(part);
+			out.push(source);
+		}
+	}
+
+	return out.length >= 2 && sourcePart(out[0]) === sourcePart(first) ? out : null;
+}
+
+// A rule as it is stored, or null when it is not one: {source, order}, and
+// sources when the binder draws from two or more lists.
+export function cleanBinderRule(rule) {
+	if (!isObject(rule)) {
+		return null;
+	}
+
+	const source = cleanSource(rule.source);
+
+	if (!source) {
+		return null;
+	}
+
+	const sources = cleanSources(rule, source);
+	const orders = ordersForKinds((sources || [source]).map((one) => one.kind)).map((order) => order.value);
+	const order = orders.includes(rule.order) ? rule.order : orders[0];
+
+	return sources ? {order, source, sources} : {order, source};
+}
+
+// The lists a rule draws from, in the order added: [source] for a one-list
+// rule, [] for no rule.
+export function sourcesOf(rule) {
+	const clean = cleanBinderRule(rule);
+
+	return clean ? clean.sources || [clean.source] : [];
+}
+
+// Throws words for the form when the rule is not complete. A rule from the
+// form may name sources: every one must be a list, none twice, at most
+// MAX_SOURCES.
 export function checkBinderRule(rule) {
 	const clean = cleanBinderRule(rule);
 
@@ -128,12 +193,33 @@ export function checkBinderRule(rule) {
 			: 'Choose the list the binder is made from.');
 	}
 
+	if (isObject(rule) && Array.isArray(rule.sources) && rule.sources.length > 1) {
+		const cleaned = rule.sources.map(cleanSource);
+
+		if (cleaned.some((source) => !source)) {
+			throw new Error('Choose a list for each row, or remove the row.');
+		}
+
+		if (cleaned.length > MAX_SOURCES) {
+			throw new Error(`A binder can draw from up to ${MAX_SOURCES} lists.`);
+		}
+
+		if (new Set(cleaned.map(sourcePart)).size < cleaned.length) {
+			throw new Error('A list is in this binder twice. Remove one of the rows.');
+		}
+
+		if (!clean.sources) {
+			throw new Error('Choose the list the binder is made from.');
+		}
+	}
+
 	return clean;
 }
 
 export const isGenerated = (binder) => Boolean(binder) && cleanBinderRule(binder.rule) !== null;
 
-// The rule in one string, to tell whether a layout was made for it.
+// The rule in one string, to tell whether a layout was made for it. A rule
+// of several lists joins them with " + " in their order.
 export function ruleKey(rule) {
 	const clean = cleanBinderRule(rule);
 
@@ -141,12 +227,7 @@ export function ruleKey(rule) {
 		return '';
 	}
 
-	const {source} = clean;
-	const what = source.kind === 'filter'
-		? FILTER_FIELDS.filter((kind) => source.filter[kind]).map((kind) => `${kind}=${[...source.filter[kind]].sort().join(',')}`).join(';')
-		: source.id;
-
-	return `${source.kind}:${what}|${clean.order}`;
+	return `${(clean.sources || [clean.source]).map(sourcePart).join(' + ')}|${clean.order}`;
 }
 
 // ------------------------------------------------------------- pockets
@@ -155,9 +236,22 @@ export const dexKey = (n) => `dex:${n}`;
 
 export const cardKey = (catalog, cardId) => `${catalog || 'international'}|${cardId}`;
 
-// {kind: 'pokemon', dex} or {kind: 'card', catalog, cardId}, or null.
+// A binder of several lists gives a Pokémon or card a pocket in each list
+// that has it (Eric, 2026-11-24). The first keeps its key; the nth is keyed
+// "<key>~<n>", so each pocket's pick, skips, and exceptions are its own.
+// An app before several lists reads such a key as no Pokémon or card, but
+// it never lays out a second list, so it never makes one.
+const COPY_MARK = /~(\d+)$/;
+
+export const pocketKey = (key, n) => (n > 1 ? `${key}~${n}` : key);
+
+// The Pokémon's or card's own key, without a pocket's count.
+export const baseKey = (key) => String(key || '').replace(COPY_MARK, '');
+
+// {kind: 'pokemon', dex} or {kind: 'card', catalog, cardId}, or null. A
+// pocket's count (pocketKey) is not part of what it names.
 export function parseKey(key) {
-	const text = String(key || '');
+	const text = baseKey(key);
 	const dex = /^dex:(\d+)$/.exec(text);
 
 	if (dex) {
@@ -307,6 +401,25 @@ export function sortRuleItems(items, order) {
 
 		return Number.isNaN(result) ? byKey(a, b) : result;
 	});
+}
+
+// The pockets of a binder of several lists: each list's items together, in
+// the order the lists were added, each list already in the rule's order
+// (sortRuleItems), the second starting in the pocket after the first's last
+// (no page break: an inserted pocket makes a gap, Eric, 2026-11-24). A
+// Pokémon or card in two lists gets a pocket in each, the later one keyed
+// with its count (pocketKey); which copy fills which is the claims' rule,
+// earlier pocket first. Each item carries list, the index of its list.
+export function joinListItems(lists) {
+	const seen = new Map();
+
+	return (lists || []).flatMap((items, list) => (items || []).map((item) => {
+		const n = (seen.get(item.key) || 0) + 1;
+
+		seen.set(item.key, n);
+
+		return {...item, key: pocketKey(item.key, n), list};
+	}));
 }
 
 // ------------------------------------------------------------ default copy

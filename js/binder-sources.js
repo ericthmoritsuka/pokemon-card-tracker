@@ -33,7 +33,7 @@ import {cleanListLanguages, namesListLanguages} from './languages.js';
 import {dexFromName} from './names.js';
 import {copyValue, savedRates} from './prices.js';
 import {pool} from './tcgdex.js';
-import {FILTER_FIELDS, cardKey, cleanBinderRule, dexKey, parseKey, sortRuleItems} from './binder-rules.js';
+import {FILTER_FIELDS, baseKey, cardKey, cleanBinderRule, dexKey, joinListItems, parseKey, sortRuleItems, sourcesOf} from './binder-rules.js';
 
 const KIND_WORDS = {checklist: 'Checklist', collection: 'Collection', filter: 'Filter', goal: 'Goal'};
 
@@ -120,24 +120,25 @@ export function sourceEntry(rule, doc) {
 	return kind === 'goal' ? (isGoal(found) ? found : null) : found;
 }
 
+// Every list a rule draws from, in the order added: [{source, entry}],
+// entry null for a filter or a list that is gone.
+export const sourceEntries = (rule, doc) => sourcesOf(rule).map((source) => ({entry: sourceEntry({source}, doc), source}));
+
 // The rule in a few words, such as "Kanto (checklist)" or "Filter: Kanto,
-// Fire". labels: {field: {value: text}} for the filter's stored values.
+// Fire", and for several lists each one joined with " + ", in the order
+// added. labels: {field: {value: text}} for the filter's stored values.
 export function sourceText(rule, doc, labels = {}) {
-	const clean = cleanBinderRule(rule);
+	return sourcesOf(rule).map((source) => {
+		if (source.kind === 'filter') {
+			const words = FILTER_FIELDS.flatMap((field) => (source.filter[field] || []).map((value) => (labels[field] && labels[field][value]) || value));
 
-	if (!clean) {
-		return '';
-	}
+			return `Filter: ${words.join(', ')}`;
+		}
 
-	if (clean.source.kind === 'filter') {
-		const words = FILTER_FIELDS.flatMap((field) => (clean.source.filter[field] || []).map((value) => (labels[field] && labels[field][value]) || value));
+		const found = sourceEntry({source}, doc);
 
-		return `Filter: ${words.join(', ')}`;
-	}
-
-	const found = sourceEntry(clean, doc);
-
-	return found ? `${found.name} (${clean.source.kind})` : `A deleted ${clean.source.kind}`;
+		return found ? `${found.name} (${source.kind})` : `A deleted ${source.kind}`;
+	}).join(' + ');
 }
 
 // What the filter bar reads of each live copy, for the filter's options
@@ -195,7 +196,8 @@ export function cardItems(copies, index) {
 // otherwise sort last in Pokédex order until bought, then jump ahead.
 export function cardItem(key, index, {copies = [], facts = null} = {}) {
 	const parsed = parseKey(key) || {cardId: key, catalog: 'international'};
-	const record = index.get(key) || (copies[0] ? customRecord(copies[0]) : null);
+	// A pocket's count (js/binder-rules.js pocketKey) is not the card's.
+	const record = index.get(baseKey(key)) || (copies[0] ? customRecord(copies[0]) : null);
 	const local = display(record, copies[0] || null);
 	const dexIds = facts && Array.isArray(facts.dexIds) && facts.dexIds.length
 		? facts.dexIds
@@ -404,13 +406,55 @@ async function namedDexItems(items, index) {
 // on an opening (dexRetryMs), so one failing set does not make every opening
 // wait; Refresh (force) and a form a person is filling ask again. A card with numbers in its own facts (a Pokémon
 // goal's prints) needs none.
-export async function loadRuleItems(rule, doc, {dexRetryMs = null, dexWaitMs = DEX_WAIT_MS, force = false, index = null, isAlive = () => true, onReading = () => {}, readDex = false} = {}) {
+//
+// A rule of several lists (sources) reads each list in turn, and its items
+// are each list's together, in the order the lists were added
+// (js/binder-rules.js joinListItems). One list deleted leaves the binder as
+// it was (gone), as a one-list binder's. A part read, or an incomplete list,
+// counts for the whole. keepOrder is for a binder of one Pokémon goal only,
+// and anyItems for one checklist only: an older phone, which those two are
+// about, lays out the first list alone.
+export async function loadRuleItems(rule, doc, options = {}) {
 	const clean = cleanBinderRule(rule);
 
 	if (!clean) {
 		return {error: null, gone: true, items: [], partial: false};
 	}
 
+	if (!clean.sources) {
+		return loadListItems(clean, doc, options);
+	}
+
+	let {index = null} = options;
+	const lists = [];
+
+	for (const source of clean.sources) {
+		const one = await loadListItems({order: clean.order, source}, doc, {...options, index});
+
+		if (one.gone) {
+			return {error: null, gone: true, items: [], partial: false};
+		}
+
+		index = one.index || index;
+		lists.push(one);
+	}
+
+	return {
+		anyItems: null,
+		error: lists.map((one) => one.error).find(Boolean) || null,
+		gaps: lists.flatMap((one) => one.gaps || []),
+		gone: false,
+		incomplete: lists.some((one) => one.incomplete),
+		index,
+		items: joinListItems(lists.map((one) => one.items)),
+		keepOrder: false,
+		languages: null,
+		partial: lists.some((one) => one.partial),
+	};
+}
+
+// One list's items, as loadRuleItems: clean is a rule of one source.
+async function loadListItems(clean, doc, {dexRetryMs = null, dexWaitMs = DEX_WAIT_MS, force = false, index = null, isAlive = () => true, onReading = () => {}, readDex = false} = {}) {
 	const cards = (doc.cards || []).filter((entry) => entry && isLive(entry));
 	let known = index || await cardIndex();
 	const {kind} = clean.source;

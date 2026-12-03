@@ -23,6 +23,15 @@ export const RELEASES = [
 	{
 		date: '2026-12-03',
 		items: [
+			'A binder can draw from several lists: under Cards from, Add another list puts a second list after the first, each kept together in the order you added them.',
+			'A card on two of the lists gets a pocket in each.',
+			'The pocket pickers show a card\'s name even when the phone had not read its catalog record yet, instead of its number.',
+		],
+		version: 'v137',
+	},
+	{
+		date: '2026-12-03',
+		items: [
 			'Opening the Shop no longer shows Waiting for Publish changes on cards already on HOTARU: each card shows its mark once HOTARU has answered, and only new copies wait for Publish changes.',
 			'When HOTARU cannot be reached, the Shop shows no mark rather than a wrong one.',
 		],

@@ -1046,7 +1046,7 @@ function documentWith(cards, binders = []) {
 async function fakeServices(context, counts, net) {
 	await context.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
 
-	await context.route('https://api.tcgdex.net/**', (route) => {
+	await context.route('https://api.tcgdex.net/**', async (route) => {
 		if (net.offline) {
 			return route.abort('internetdisconnected');
 		}
@@ -1068,6 +1068,11 @@ async function fakeServices(context, counts, net) {
 
 		if (SINGLE_CARDS[path]) {
 			counts.single++;
+
+			// A slow answer, as on a busy phone (net.slow: {path: ms}).
+			if (net.slow && net.slow[path]) {
+				await new Promise((resolve) => setTimeout(resolve, net.slow[path]));
+			}
 
 			return route.fulfill({body: JSON.stringify(SINGLE_CARDS[path]), contentType: 'application/json', status: 200});
 		}
@@ -1258,6 +1263,12 @@ describe('binders in the browser', {skip: chromium ? false : 'Playwright is not 
 	test('make a binder, place cards once each, add a placeholder, page through, reload, and reopen offline', async () => {
 		const {context, counts, errors, net, page} = await device(null, 'phone', {serviceWorkers: 'allow'});
 
+		// Squirtle's record answers late, so the binder reads its index
+		// before the name is saved and the picker must read it itself once
+		// its sheet is open (the picker drew before the sheet opened and
+		// never read it; binders test under load, 2026-12-03).
+		net.slow = {'en/cards/tst1-007': 8000};
+
 		await seedLocal(page, documentWith(CARDS), RECORDS);
 
 		// The tab and the empty state.
@@ -1334,7 +1345,8 @@ describe('binders in the browser', {skip: chromium ? false : 'Playwright is not 
 		assert.ok(await page.locator('#owned-filter input[value="unplaced"]').isChecked());
 		assert.equal(await page.locator('#owned-count').textContent(), '3 cards not in a binder yet.');
 		// The third card's name is read from TCGdex for the picker.
-		await page.waitForSelector('#owned-results .pick:has-text("Test Squirtle")');
+		await page.waitForSelector('#owned-results .pick:has-text("Test Squirtle")', {timeout: 30000});
+		net.slow = null;
 		await page.screenshot({path: '/tmp/binders-picker.png'});
 		await page.fill('#owned-search', 'bulba');
 		assert.equal(await page.locator('#owned-results .pick').count(), 1);

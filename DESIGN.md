@@ -3703,6 +3703,27 @@ chosen, for a "Make a binder" button on those screens.
   the list fits it too (the female Meowstic in the new pocket, the male in #678's); the blank goes
   in the same write. An older app does not know the kind and leaves the pocket out of its layout,
   while its merge keeps the entry.
+- **Several lists in one binder** (Eric, decided 2026-11-24, built as r4). The form's list is the
+  first; **Add another list** adds a row under it (a checklist, collection, or goal, with
+  **Remove**; a filter only as the first, since its four choices do not fit a row at 390 px), and
+  the lists keep the order they were added in. Each list stays together, in the rule's order as a
+  one-list binder is, and the next starts in the pocket after the last one's, with no page break
+  (an inserted pocket makes a gap). The order offered is one every list allows, so a checklist
+  among them allows Pokédex number and name only. A Pokémon or card on two lists gets a pocket in
+  each, keyed with its count from the second on (`dex:25~2`, `pocketKey`), so each pocket's pick,
+  skips, and exceptions are its own; which copy fills which is the copy rule above, the earlier
+  pocket first, so with one copy the later pocket shows its placeholder. Add to binder treats the
+  binder as a list's when any list is a checklist (a copy in a language any of its checklists
+  counts), and cards added by hand go after the last list. The binder's line and an unnamed
+  binder's name join the lists with " + ". *Data:* `rule.sources`, the lists in order, only with
+  two or more (at most 10), and `rule.source` always `sources[0]`, so an app before r4 reads a
+  valid one-list rule; a `sources` whose first is not `source` is ignored. No field says how the
+  lists combine: mixing them into one order would be a field of its own. `rule` merges as one
+  field, so two phones' lists never mix (`tests/binder-multi-source.test.mjs`). A deleted list
+  holds the binder as for one list. *Known limit while older phones sync:* an app before r4 lays
+  such a binder out from its first list alone and saves that on opening, and this app lays it out
+  again on its next opening, so the stored layout can change on each opening until both are
+  updated; nothing is lost, since picks and exceptions stay.
 - **Not owned yet:** the faded placeholder look of hand-made binders, with Want. A card offers
   Add to wishlist; a Pokémon links to its cards on the checklist, to choose the card to wish for.
 - **Refresh.** Opening the binder reads its list again and saves only what changed: pockets for
