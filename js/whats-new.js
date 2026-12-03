@@ -21,6 +21,14 @@ import {toast} from './shell.js';
 // Newest first. items are short sentences, three or four per release.
 export const RELEASES = [
 	{
+		date: '2026-12-03',
+		items: [
+			'Opening the Shop no longer shows Waiting for Publish changes on cards already on HOTARU: each card shows its mark once HOTARU has answered, and only new copies wait for Publish changes.',
+			'When HOTARU cannot be reached, the Shop shows no mark rather than a wrong one.',
+		],
+		version: 'v136',
+	},
+	{
 		date: '2026-11-30',
 		items: [
 			'Sheets close only on a real tap outside them: pressing inside and letting go outside, or selecting text, no longer closes them.',
