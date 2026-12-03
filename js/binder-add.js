@@ -10,8 +10,8 @@
 // A hand-made binder keeps its own way: the copy waits in its tray or in the
 // hand until it is placed.
 
-import {cardKey, claimIndex, dexKey, isGenerated} from './binder-rules.js';
-import {sourceEntry} from './binder-sources.js';
+import {baseKey, cardKey, claimIndex, dexKey, isGenerated, sourcesOf} from './binder-rules.js';
+import {sourceEntries} from './binder-sources.js';
 import {copyClaims, saveListAdds} from './binders.js';
 import {cardIndex} from './catalog.js';
 import {isLive, loadDocument} from './collection.js';
@@ -19,9 +19,16 @@ import {cleanListLanguages, namesListLanguages} from './languages.js';
 
 const catalogOf = (entry) => entry.catalog || 'international';
 
+// Whether a binder's lists include a checklist: its Pokémon pockets take
+// any print of the Pokémon. A binder of several lists counts as a list
+// binder here when any of them is one (Eric, 2026-11-24).
+export const hasChecklist = (binder) => Boolean(binder) && sourcesOf(binder.rule).some((source) => source.kind === 'checklist');
+
 // Where a copy of a card goes in a list's binder, without saving it:
 // {kind: 'pick' | 'add', key, page}. card: {catalog, cardId, dexIds,
-// language}; languages: the checklist's, or null when it counts any.
+// language}; languages: the checklists', or null when one counts any. The
+// first pocket for the card, or for one of its Pokémon, takes it; a
+// card added goes after the last list.
 export function listTarget(binder, card, {languages = null} = {}) {
 	const snapshot = (binder && binder.snapshot) || {};
 	const keys = Array.isArray(snapshot.keys) ? snapshot.keys : [];
@@ -30,8 +37,8 @@ export function listTarget(binder, card, {languages = null} = {}) {
 	let at = keys.indexOf(key);
 	const counted = !languages || !card.language || languages.includes(card.language);
 
-	if (at < 0 && binder.rule && binder.rule.source && binder.rule.source.kind === 'checklist' && counted) {
-		at = keys.findIndex((one) => (card.dexIds || []).some((n) => one === dexKey(n)));
+	if (at < 0 && hasChecklist(binder) && counted) {
+		at = keys.findIndex((one) => (card.dexIds || []).some((n) => baseKey(one) === dexKey(n)));
 	}
 
 	return at >= 0
@@ -39,15 +46,20 @@ export function listTarget(binder, card, {languages = null} = {}) {
 		: {key, kind: 'add', page: Math.floor(keys.length / per) + 1};
 }
 
-// The languages a binder's checklist counts, or null.
+// The languages a binder's checklists count, or null when one counts any
+// (or the binder has none): every language one of them names.
 export function listLanguagesOf(binder, doc) {
-	if (!binder || !binder.rule || !binder.rule.source || binder.rule.source.kind !== 'checklist') {
+	if (!hasChecklist(binder)) {
 		return null;
 	}
 
-	const list = sourceEntry(binder.rule, doc);
+	const lists = sourceEntries(binder.rule, doc).filter((one) => one.source.kind === 'checklist').map((one) => one.entry);
 
-	return list && namesListLanguages(list) ? cleanListLanguages(list.languages) : null;
+	if (lists.some((list) => !list || !namesListLanguages(list))) {
+		return null;
+	}
+
+	return [...new Set(lists.flatMap((list) => cleanListLanguages(list.languages)))];
 }
 
 // The words the sheet shows under a list's binder before the tap. name: the

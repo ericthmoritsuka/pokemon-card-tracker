@@ -69,7 +69,7 @@ import {setIdOfCard} from './catalog.js';
 import {isLive, loadDocument, mergeIntoLocal, newId, nowIso} from './collection.js';
 import {nextStamp, restoreEntry, stampEntry} from './merge.js';
 import {byCreated, orderForNew, sortByOrder, withOrders} from './reorder.js';
-import {CLAIM_RANK, addedCount, cardKey, checkBinderRule, checkFits, defaultRank, extraCardEntries, extraPagesOf, isGenerated, listEditEntries, listPageCount, outranks, pagesFor, pickEntry, pickId, picksOf, ruleKey, skipsOf, withExtraCard, withListEdit} from './binder-rules.js';
+import {CLAIM_RANK, addedCount, baseKey, cardKey, checkBinderRule, checkFits, defaultRank, extraCardEntries, extraPagesOf, isGenerated, listEditEntries, listPageCount, outranks, pagesFor, pickEntry, pickId, picksOf, ruleKey, skipsOf, sourcesOf, withExtraCard, withListEdit} from './binder-rules.js';
 
 export {isGenerated};
 
@@ -385,7 +385,7 @@ export function copyClaims(doc) {
 		// the pocket still holds a free copy that fits it, as its next
 		// refresh would show.
 		if (!entryId) {
-			entryId = firstFree(fits.get(pocket.key), {skipped, storedSomewhere, taken});
+			entryId = firstFree(fits.get(baseKey(pocket.key)), {skipped, storedSomewhere, taken});
 		}
 
 		if (entryId) {
@@ -427,11 +427,16 @@ function currentKeys(binder, snapshot, doc, liveCards) {
 	return extra.length ? [...keys, ...extra.sort()] : keys;
 }
 
-// Whether a copy belongs in a binder's list, from the copy alone, or null
-// when the list needs the catalog to tell.
+// Whether a copy belongs in a binder's lists, from the copy alone, or null
+// when no list can tell without the catalog. Of several lists, a copy one
+// of them can tell belongs (a set goal among checklists).
 function ruleTest(rule, doc) {
-	const source = rule && rule.source;
+	const tests = sourcesOf(rule).map((source) => sourceTest(source, doc)).filter(Boolean);
 
+	return tests.length ? (entry) => tests.some((fits) => fits(entry)) : null;
+}
+
+function sourceTest(source, doc) {
 	if (!source) {
 		return null;
 	}
@@ -490,8 +495,8 @@ function pocketCopies(generated, allCards, liveCards) {
 		const shown = binder.snapshot && binder.snapshot.shown && typeof binder.snapshot.shown === 'object' ? binder.snapshot.shown : {};
 
 		for (const [key, id] of Object.entries(shown)) {
-			if (/^dex:\d+$/.test(key) && cardOf.has(id)) {
-				addDex(cardOf.get(id), key);
+			if (/^dex:\d+$/.test(baseKey(key)) && cardOf.has(id)) {
+				addDex(cardOf.get(id), baseKey(key));
 			}
 		}
 	}
@@ -1566,8 +1571,9 @@ function recordLanguages(next, languages) {
 }
 
 // A new binder made from a list: fields as for createBinder (the pages are
-// worked out), rule {source, order}, and the first snapshot. languages: the
-// plan's (planRefresh), recorded as list_languages. picks: hand picks to
+// worked out), rule {source, order, and sources for several lists}, and the
+// first snapshot. languages: the plan's (planRefresh), recorded as
+// list_languages. picks: hand picks to
 // start with, [{key, entryId}] (Make a list binder from this,
 // js/binder-convert.js handPicks), saved in the same write as the binder,
 // so the binder never shows without them.
