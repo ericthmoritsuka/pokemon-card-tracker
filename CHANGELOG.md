@@ -15,6 +15,22 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-03 (v139)
+
+- **v139:** the card shows while it is read, a lens button over the camera, and the camera's numbers. `40e3ccc` `a2c2889` `b7c1849` `89dbde8`
+  - New (Eric: "while the scanner reads a card it shows a blank placeholder instead of the card"): the picture worker
+    sends the capture 240 px wide before it reads the card (`see-worker.js` thumb, `identify.js` onThumb), and the tile
+    shows it under a loading ring (still where motion is reduced) until the straightened card replaces it. Main thread
+    long tasks per shot in `scan-grab-browser` stayed within master's spread.
+  - New (Eric: Lens 2 was much sharper on the A57, and he had not known the lens choice existed): a lens button beside
+    the torch names the lens in use and opens the lens sheet. Each lens is labelled from what it reports (megapixels,
+    closest focus or fixed focus; no guessed names), kept per lens as it opens (`card-tracker:scan-lens-info`), and
+    Check all lenses reads every rear lens on demand (3 s each, a failure skipped). The default lens is unchanged.
+  - New: Scanner settings > This camera lists the open lens's resolution, frame rate, zoom, closest focus, focus mode,
+    and photo size, and the other lenses seen; each scan log entry carries the same as `cameraDetails`.
+  - Suite: 190 files, 2,763 pass, 12 fail at -P 3, all in photos-browser (a load cascade from its first subtest), 21 of
+    21 alone.
+
 ### 2026-12-03 (v138)
 
 - **v138:** the scanner opens the main lens, offers a lens choice, and focuses where you tap. `512f2ed` `f5f7d6e`
