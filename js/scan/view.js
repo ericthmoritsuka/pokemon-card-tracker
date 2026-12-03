@@ -1053,6 +1053,14 @@ export function scanView(root) {
 			const blob = await draft.loadPhoto(id);
 
 			if (blob && alive) {
+				// A capture's small picture shown while this waited (showThumb)
+				// gives way, its URL let go.
+				const shown = photoUrls.get(id);
+
+				if (shown) {
+					URL.revokeObjectURL(shown);
+				}
+
 				photoUrls.set(id, URL.createObjectURL(blob));
 			}
 		}
