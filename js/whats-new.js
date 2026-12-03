@@ -23,6 +23,15 @@ export const RELEASES = [
 	{
 		date: '2026-12-03',
 		items: [
+			'Tap the scanner\'s picture to focus where you tapped: a yellow ring shows the spot. This works in the holder too.',
+			'The scanner opens your phone\'s main rear lens, the one that focuses up close, instead of whichever lens the browser picked.',
+			'If cards still will not come sharp, try another lens in Scanner settings, under Camera lens. Each phone keeps its own choice.',
+		],
+		version: 'v138',
+	},
+	{
+		date: '2026-12-03',
+		items: [
 			'A binder can draw from several lists: under Cards from, Add another list puts a second list after the first, each kept together in the order you added them.',
 			'A card on two of the lists gets a pocket in each.',
 			'The pocket pickers show a card\'s name even when the phone had not read its catalog record yet, instead of its number.',
