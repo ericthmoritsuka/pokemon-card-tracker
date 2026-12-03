@@ -15,6 +15,22 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-03 (v138)
+
+- **v138:** the scanner opens the main lens, offers a lens choice, and focuses where you tap. `512f2ed` `f5f7d6e`
+  - Fixed (Eric: on his Galaxy A57 the scanner's pictures came out soft at 2x and a tap did not focus; the M53 had been
+    fine): the scanner asked only for "a rear camera", so a phone with several lenses let the browser choose, possibly a
+    lens that cannot focus close. It now opens the main rear lens (the lowest `camera2` id on Android, `pickLens` in
+    `js/scan/camera.js`).
+  - New: tap the picture to focus there, with a ring (focus is let go, then continuous focus on the tapped point; the
+    point is turned onto the sensor for a portrait frame). A camera with no focus control says it sets its own focus.
+  - New: Scanner settings > Camera lens, shown when the phone lists more than one rear lens: Main lens, Lens 2, and so
+    on, kept per phone (`card-tracker:scan-lens`).
+  - Removed: holder mode's held focus and white balance. Chrome reports the focus distance and colour temperature it was
+    asked for, not what its automatic modes found, so the hold was skipped or pinned the lens away from the card.
+  - The scan log records `lens` and `lenses`.
+  - Suite: 189 files, 2,766 pass, 0 fail (-P 3); no reruns.
+
 ### 2026-12-03 (v137)
 
 - **v137:** a binder can draw from several lists, and the binder pickers fill in card names. `adde565` `a23891f`
