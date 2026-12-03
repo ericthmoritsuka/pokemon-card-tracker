@@ -23,6 +23,16 @@ export const RELEASES = [
 	{
 		date: '2026-12-03',
 		items: [
+			'While the scanner reads a card, its tile shows the card under a loading ring instead of a blank space.',
+			'The lens button beside the torch shows which lens is in use and lets you switch, when your phone has more than one rear lens.',
+			'Each lens shows what it does, such as its megapixels and how close it focuses, once it has been used. Check all lenses, in Scanner settings under This camera, reads them all at once.',
+			'This camera in Scanner settings shows the camera\'s numbers. If cards come out soft, a screenshot of it helps find why.',
+		],
+		version: 'v139',
+	},
+	{
+		date: '2026-12-03',
+		items: [
 			'Tap the scanner\'s picture to focus where you tapped: a yellow ring shows the spot. This works in the holder too.',
 			'The scanner opens your phone\'s main rear lens, the one that focuses up close, instead of whichever lens the browser picked.',
 			'If cards still will not come sharp, try another lens in Scanner settings, under Camera lens. Each phone keeps its own choice.',

@@ -2264,7 +2264,7 @@ The scan log adds `lens` (the lens's name) and `lenses` (how many rear lenses), 
 be traced to its lens.
 
 **Lenses named by what they do, a lens chip over the camera, and the card while it is read (Eric,
-2026-12-03, v140).** After v138 the A57's cards were "a bit better, but not sharp enough"; with Lens 2
+2026-12-03, v139).** After v138 the A57's cards were "a bit better, but not sharp enough"; with Lens 2
 they were "much better". He had not known the lens choice existed, and its chips said only Main lens
 and Lens 2. Lens 2 made the card look bigger at the same zoom, so it is a narrower lens than camera2 0,
 and the camera is 15 to 16 cm above the card: close to the closest a 50 MP main lens focuses, where its

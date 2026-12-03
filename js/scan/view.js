@@ -1844,7 +1844,7 @@ export function scanView(root) {
 		return {
 			camera: camera && camera.frame.width ? `${camera.frame.width} x ${camera.frame.height}` : null,
 			// The camera's settings and ranges (camera.js describe), from
-			// version 139 or later (Eric, 2026-12-03: the A57's soft cards).
+			// version 139 (Eric, 2026-12-03: the A57's soft cards).
 			cameraDetails: camera && camera.describe ? camera.describe() : null,
 			cores: navigator.hardwareConcurrency || null,
 			memory: navigator.deviceMemory || null,
