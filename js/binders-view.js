@@ -439,6 +439,25 @@ export function recordFrom(catalog, lang, card) {
 	};
 }
 
+// Runs run once the sheet is open. A picker draws while its sheet is being
+// built, before openDialogSheet, so a lookup that stops when the sheet is
+// closed would read nothing and a card with no catalog record yet would keep
+// its id for a name until the sheet was opened again (binders test under
+// load, 2026-12-03). The sheet opens in the same task, so a microtask is late
+// enough.
+function whenOpen(sheet, run) {
+	if (sheet.open) {
+		run();
+	}
+	else {
+		queueMicrotask(() => {
+			if (sheet.open) {
+				run();
+			}
+		});
+	}
+}
+
 // Reads the catalog records the visible tiles have none for, four at a
 // time, cache first. Returns the new index, or null when nothing was added.
 export async function fillRecords(items, index, isAlive) {
@@ -3628,7 +3647,9 @@ function binderScreen(root, source, id, pageParam) {
 
 			// Names and images for the copies shown that the phone has no
 			// catalog record for yet.
-			fillRecords(list.slice(0, shown).map(({items: [item]}) => ({cardId: item.entry.card_id, catalog: item.entry.catalog})), index, () => alive && sheet.open)
+			const wanted = list.slice(0, shown).map(({items: [item]}) => ({cardId: item.entry.card_id, catalog: item.entry.catalog}));
+
+			whenOpen(sheet, () => fillRecords(wanted, index, () => alive && sheet.open)
 				.then((filled) => {
 					if (filled && alive && sheet.open) {
 						index = filled;
@@ -3641,7 +3662,7 @@ function binderScreen(root, source, id, pageParam) {
 						draw();
 					}
 				})
-				.catch(() => {});
+				.catch(() => {}));
 		}
 
 		const restart = () => {
@@ -4919,7 +4940,9 @@ function binderScreen(root, source, id, pageParam) {
 
 			// Names and images for the copies shown that the phone has no
 			// catalog record for yet.
-			fillRecords(groups.slice(0, shown).map(({items: [item]}) => ({cardId: item.entry.card_id, catalog: item.entry.catalog})), index, () => alive && sheet.open)
+			const wanted = groups.slice(0, shown).map(({items: [item]}) => ({cardId: item.entry.card_id, catalog: item.entry.catalog}));
+
+			whenOpen(sheet, () => fillRecords(wanted, index, () => alive && sheet.open)
 				.then((filled) => {
 					if (filled && alive && sheet.open) {
 						index = filled;
@@ -4931,7 +4954,7 @@ function binderScreen(root, source, id, pageParam) {
 						draw();
 					}
 				})
-				.catch(() => {});
+				.catch(() => {}));
 		}
 
 		const restart = () => {
