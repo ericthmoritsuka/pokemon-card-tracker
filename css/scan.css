@@ -1093,6 +1093,46 @@ html.scan-open body {
 /* The scanner's settings and the torch: round icons at the foot of the
    camera on the left (design review, 2026-11-19: the word Settings covered
    the corner where a card's number strip is), the holder switch's twins. */
+/* Tap to focus (Eric, 2026-12-03): a ring where the picture was tapped,
+   drawn in and fading as the camera focuses there. */
+.scan-focus-ring {
+	border: 2px solid #ffd54f;
+	border-radius: 50%;
+	box-sizing: border-box;
+	height: 64px;
+	margin: -32px 0 0 -32px;
+	pointer-events: none;
+	position: absolute;
+	width: 64px;
+}
+
+.scan-focus-ring.is-on {
+	animation: scan-focus-ring 1000ms ease-out forwards;
+}
+
+@keyframes scan-focus-ring {
+	0% {
+		opacity: 1;
+		transform: scale(1.4);
+	}
+
+	30% {
+		opacity: 1;
+		transform: scale(1);
+	}
+
+	100% {
+		opacity: 0;
+		transform: scale(1);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.scan-focus-ring.is-on {
+		animation: none;
+	}
+}
+
 .scan-foot-left {
 	bottom: 8px;
 	display: flex;

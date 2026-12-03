@@ -27,7 +27,7 @@ import {plural} from '../format.js';
 import {euroRates, exchangeRates, formatBrl, savedEuroRates, savedRates} from '../prices.js';
 import {closeOnBackdrop, openSheet} from '../sheet.js';
 import {familyWishlists, refreshFamilyWishlists, spareEntries} from '../wishlist.js';
-import {boxAround, CameraUnavailable, clampZoom, grabBitmap, grabFrame, layoutGuide, startCamera, thumbnailFrame, viewFrame, zoomSteps} from './camera.js';
+import {boxAround, CameraUnavailable, clampZoom, framePoint, grabBitmap, grabFrame, layoutGuide, startCamera, thumbnailFrame, viewFrame, zoomSteps} from './camera.js';
 import * as draft from './draft.js';
 import {asksRepeat, boxOf, captureFocus, contentAt, contentCheck, createDropDetector, disturbedBy, dropCapture, fromView, HAND_BLUR, landedOn, NEW_PRINT, planCapture, planQuads, printDistance, printOf, regionStir, retryUntil, retryVerdict, revealedIn, SAME_PRINT, sameCardThere, sameSpot, SHARP_WAIT_MS, sharpEnough, spotVerdict, takenCard, thumbAt, toView} from './drop.js';
 import {DEFAULT_FINISH, DEFAULT_FINISHES, isDefaultFinish, pickOf} from './finish.js';
@@ -253,6 +253,35 @@ function rememberHolderZoom(value) {
 	}
 	catch {
 		// Not kept; holder mode starts at the camera's default zoom.
+	}
+}
+
+// The rear lens chosen in Scanner settings (Eric, 2026-12-03: the A57's
+// picture would not come sharp, where his M53's had), a deviceId kept on
+// the phone, so each phone keeps its own; none means the main rear lens
+// (camera.js pickLens).
+const LENS_KEY = 'card-tracker:scan-lens';
+
+function storedLens() {
+	try {
+		return localStorage.getItem(LENS_KEY) || null;
+	}
+	catch {
+		return null;
+	}
+}
+
+function rememberLens(deviceId) {
+	try {
+		if (deviceId) {
+			localStorage.setItem(LENS_KEY, deviceId);
+		}
+		else {
+			localStorage.removeItem(LENS_KEY);
+		}
+	}
+	catch {
+		// Not kept; the scanner opens the main lens next time.
 	}
 }
 
@@ -788,6 +817,15 @@ export function scanView(root) {
 		get lastWorth() {
 			return lastWorth;
 		},
+		// The phone's rear lenses and the one open (camera.js backLenses),
+		// for Scanner settings' Camera lens.
+		get lenses() {
+			return camera && camera.lenses ? camera.lenses : [];
+		},
+		get lens() {
+			return camera && camera.lens ? camera.lens.deviceId : null;
+		},
+		setLens: (deviceId) => switchLens(deviceId),
 		get worthSettings() {
 			return worth;
 		},
@@ -4378,6 +4416,11 @@ export function scanView(root) {
 			shutterWaitMs,
 			stage: `${area.stage.width} x ${area.stage.height}`,
 			zoom: camera && typeof camera.zoom === 'number' ? Math.round(camera.zoom * 100) / 100 : null,
+			// The lens the picture came from ("camera2 0, facing back" on
+			// Android) and how many rear lenses the phone lists, from version
+			// 138 (Eric, 2026-12-03: the A57's pictures were soft).
+			lens: camera && camera.lens ? camera.lens.label || null : null,
+			lenses: camera && camera.lenses ? camera.lenses.length : null,
 		};
 	}
 
@@ -4425,7 +4468,7 @@ export function scanView(root) {
 		cameraStart = run;
 
 		try {
-			started = await startCamera(video, {signal: run.signal});
+			started = await startCamera(video, {lens: storedLens(), signal: run.signal});
 		}
 		catch (err) {
 			if (run.signal.aborted) {
@@ -5379,7 +5422,6 @@ export function scanView(root) {
 		const taken = {...takenCard(lastDrop, plan.card), at: performance.now(), flushed: blurred, fresh: false, item: null, over: blurred ? over : null, print: content.print, quad: content.quad, thumb: blurred ? thumb : (plan.fine ? thumbAt(plan.fine, content.quad) : null)};
 
 		lastDrop = taken;
-		dropsTaken++;
 		capturing++;
 
 		let grabbed;
@@ -5429,38 +5471,9 @@ export function scanView(root) {
 		const card = {angle: rect.angle, others: plan.quads.slice(1), quad: plan.card.corners, ratio: Math.round((Math.min(rect.w, rect.h) / Math.max(rect.w, rect.h, 1)) * 1000) / 1000, small: false, upright: rect.h >= rect.w};
 		const geometry = {...geometryReport(area, 'auto', {card, region: plan.region, settleMs: Math.round(step.still)}), drop: dropReport(change, plan, step, content)};
 
-		refocusSoon();
 		readItem(item.id, frame, {askIfSame: overLast, auto: true, captureMs, dropped: true, fullSaved, geometry, quads: plan.quads});
 
 		return item.id;
-	}
-
-	// Focus and white balance are held once the camera has found them, in
-	// holder mode only (camera.js holdFocus: a box under a still phone keeps
-	// its distance and light), and found again every REFOCUS_EVERY cards, as
-	// the pile grows towards the lens, and when the zoom changes.
-	const REFOCUS_EVERY = 10;
-	let dropsTaken = 0;
-	let focusTimer = 0;
-
-	function holdFocusSoon(ms = 1500) {
-		clearTimeout(focusTimer);
-
-		if (!holder || !camera || !camera.holdFocus) {
-			return;
-		}
-
-		focusTimer = setTimeout(() => {
-			if (holder && camera && camera.holdFocus) {
-				camera.holdFocus().catch(() => {});
-			}
-		}, ms);
-	}
-
-	function refocusSoon() {
-		if (dropsTaken % REFOCUS_EVERY === 0 && camera && camera.refocus) {
-			camera.refocus().then(() => holdFocusSoon()).catch(() => {});
-		}
 	}
 
 	// The zoom changed, or the camera restarted: the drop detector starts
@@ -5473,7 +5486,6 @@ export function scanView(root) {
 		pendingDrop = null;
 		lastDrop = null;
 		sharpRecent.length = 0;
-		holdFocusSoon();
 	}
 
 	function startLoop() {
@@ -5666,11 +5678,6 @@ export function scanView(root) {
 		document.getElementById('scan-hint').textContent = on ? 'Drop a card in.' : 'Card inside the frame. Hold still.';
 		drawTip();
 
-		if (!on && camera && camera.releaseFocus) {
-			clearTimeout(focusTimer);
-			camera.releaseFocus().catch(() => {});
-		}
-
 		if (on) {
 			applyHolderZoom();
 		}
@@ -5691,6 +5698,75 @@ export function scanView(root) {
 			openCamera();
 		}
 	}
+
+	// Scanner settings' Camera lens: kept on the phone, and the camera opens
+	// again on it (openCamera reframes holder mode for the new picture).
+	async function switchLens(deviceId) {
+		rememberLens(deviceId);
+		stopCamera();
+		await openCamera();
+		draw();
+	}
+
+	// Tap to focus (Eric, 2026-12-03: "i can't tap to focus"): a tap on the
+	// picture, not on a control over it, focuses there (camera.js focusAt),
+	// with a ring where the tap was. In holder mode the drop detector starts
+	// again as the tap lands and once the focus has had a second to settle,
+	// so the picture going soft and sharp is not taken for a card.
+	const FOCUS_SETTLE_MS = 1000;
+	const focusRing = h('span', {'aria-hidden': 'true', class: 'scan-focus-ring', hidden: true, id: 'scan-focus-ring'});
+	let focusRingTimer = 0;
+
+	stage.append(focusRing);
+	stage.addEventListener('click', (event) => {
+		if (!camera || !(event.target === video || event.target === stage || guide.contains(event.target))) {
+			return;
+		}
+
+		const box = video.getBoundingClientRect();
+		const point = framePoint(camera.frame, {height: box.height, width: box.width}, event.clientX - box.left, event.clientY - box.top);
+
+		if (!point) {
+			return;
+		}
+
+		if (!camera.canFocus) {
+			setNote('This camera sets its own focus.');
+
+			return;
+		}
+
+		const at = stage.getBoundingClientRect();
+
+		focusRing.style.left = `${event.clientX - at.left}px`;
+		focusRing.style.top = `${event.clientY - at.top}px`;
+		focusRing.hidden = false;
+		focusRing.classList.remove('is-on');
+		void focusRing.offsetWidth;
+		focusRing.classList.add('is-on');
+		clearTimeout(focusRingTimer);
+		focusRingTimer = setTimeout(() => {
+			focusRing.hidden = true;
+		}, FOCUS_SETTLE_MS);
+
+		const running = camera;
+
+		if (holder) {
+			dropDetector.reframe();
+		}
+
+		running.focusAt(point).then(() => {
+			setTimeout(() => {
+				if (holder && camera === running) {
+					dropDetector.reframe();
+				}
+			}, FOCUS_SETTLE_MS);
+		}).catch(() => {
+			if (camera === running) {
+				setNote('The camera would not focus there.');
+			}
+		});
+	});
 
 	function onResize() {
 		if (camera) {

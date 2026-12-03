@@ -169,12 +169,99 @@ const supports = (caps, key, value) => {
 	return options === value || (Array.isArray(options) && options.includes(value));
 };
 
+// The phone's rear lenses (Eric, 2026-12-03: on his Galaxy A57 the scanner's
+// picture would not come sharp, at 2x in the holder, where his M53 had
+// been fine). The scanner asked only for "a rear camera", and a phone with
+// several leaves the browser to choose: on some, Chrome opens a wide or an
+// ultra-wide lens that cannot focus close. `devices` is what
+// enumerateDevices lists (labels are empty until the camera is allowed).
+// Android Chrome names each camera "camera2 <id>, facing back", and Android
+// gives the main rear camera the lowest id, so those sort by id; others
+// keep the browser's order. Returns [{deviceId, label}].
+const CAMERA2_ID = /camera2 (\d+)/;
+const REAR = /facing back|\bback\b|\brear\b|environment/i;
+
+export function backLenses(devices) {
+	const idOf = (lens) => {
+		const match = CAMERA2_ID.exec(lens.label);
+
+		return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
+	};
+
+	return (devices || [])
+		.filter((device) => device.kind === 'videoinput' && device.deviceId && REAR.test(device.label || ''))
+		.map((device, order) => ({deviceId: device.deviceId, label: device.label, order}))
+		.sort((a, b) => idOf(a) - idOf(b) || a.order - b.order)
+		.map(({deviceId, label}) => ({deviceId, label}));
+}
+
+// The lens to open: the one chosen on this phone (`chosen`, a deviceId)
+// while it is still listed; else, on Android, the main rear camera (the
+// lowest camera2 id) when there is more than one; else null, which leaves
+// the choice to the browser, as before.
+export function pickLens(lenses, chosen = null) {
+	if (chosen && lenses.some((lens) => lens.deviceId === chosen)) {
+		return chosen;
+	}
+
+	if (lenses.length > 1 && CAMERA2_ID.test(lenses[0].label)) {
+		return lenses[0].deviceId;
+	}
+
+	return null;
+}
+
+// A point on the stage (CSS pixels from its top left; `stage` is the
+// {width, height} of the box the video is drawn in with object-fit: cover)
+// as a share of the camera's frame, {x, y} from 0 to 1, or null outside it.
+export function framePoint(frame, stage, px, py) {
+	if (!frame.width || !frame.height || !stage.width || !stage.height) {
+		return null;
+	}
+
+	const scale = Math.max(stage.width / frame.width, stage.height / frame.height);
+	const x = (px - (stage.width - frame.width * scale) / 2) / scale / frame.width;
+	const y = (py - (stage.height - frame.height * scale) / 2) / scale / frame.height;
+
+	return x < 0 || x > 1 || y < 0 || y > 1 ? null : {x, y};
+}
+
+// The point of interest Chrome is to focus on, for a point of the upright
+// picture. Chrome on Android hands the point to the camera sensor as it is
+// (media/capture/video/android VideoCaptureCamera2.java), and a phone's
+// rear sensor lies a quarter turn from the upright picture (90 degrees, as
+// on Samsung's), so a portrait frame's point is turned: the picture's
+// top-left is the sensor's top-right. A landscape frame is the sensor's own.
+export function sensorPoint(frame, point) {
+	const clamp = (value) => Math.min(1, Math.max(0, value));
+
+	return frame.height > frame.width ? {x: clamp(point.y), y: clamp(1 - point.x)} : {x: clamp(point.x), y: clamp(point.y)};
+}
+
+// The rear lenses the browser lists now, [] when it will not say.
+async function listBackLenses() {
+	try {
+		return backLenses(await navigator.mediaDevices.enumerateDevices());
+	}
+	catch {
+		return [];
+	}
+}
+
+// How long the lens is let go before a tap's focus search starts: two or
+// three frames.
+const FOCUS_RESTART_MS = 120;
+
+const deviceOf = (track) => (track && typeof track.getSettings === 'function' ? track.getSettings().deviceId || null : null);
+
 // Starts the rear camera into `video`. Throws CameraUnavailable with a
-// reason a person can act on. signal (an AbortSignal) cancels the start:
+// reason a person can act on. lens: the deviceId chosen on this phone, or
+// null for the main rear lens (pickLens); a chosen lens that will not open
+// falls back to the main one. signal (an AbortSignal) cancels the start:
 // the stream is stopped, even one that arrives after the cancel, and it
 // throws an AbortError. A start that fails after the camera opened stops
 // it too.
-export async function startCamera(video, {signal = null} = {}) {
+export async function startCamera(video, {lens = null, signal = null} = {}) {
 	if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
 		throw new CameraUnavailable('This browser gives no camera access here.');
 	}
@@ -183,32 +270,83 @@ export async function startCamera(video, {signal = null} = {}) {
 		throw cancelled();
 	}
 
-	let stream;
-
-	try {
-		stream = await navigator.mediaDevices.getUserMedia({
-			audio: false,
-			video: {facingMode: {ideal: 'environment'}, height: {ideal: 2160}, width: {ideal: 3840}},
-		});
-	}
-	catch (err) {
-		const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
-
-		throw new CameraUnavailable(denied ? 'Camera access is turned off for this app.' : 'The camera could not start.', err);
-	}
+	const size = {height: {ideal: 2160}, width: {ideal: 3840}};
+	const open = (deviceId) => navigator.mediaDevices.getUserMedia({
+		audio: false,
+		video: deviceId ? {deviceId: {exact: deviceId}, ...size} : {facingMode: {ideal: 'environment'}, ...size},
+	});
+	const denied = (err) => Boolean(err && (err.name === 'NotAllowedError' || err.name === 'SecurityError'));
+	const unavailable = (err) => new CameraUnavailable(denied(err) ? 'Camera access is turned off for this app.' : 'The camera could not start.', err);
+	let stream = null;
 
 	const stillWanted = () => {
 		if (signal && signal.aborted) {
-			stopStream(stream);
+			if (stream) {
+				stopStream(stream);
+			}
 
 			throw cancelled();
 		}
 	};
 
+	// The lenses are named once the camera has been allowed, so a phone that
+	// allowed it before opens the right lens at the first ask.
+	let lenses = await listBackLenses();
+	let opened = pickLens(lenses, lens);
+
+	try {
+		stream = await open(opened);
+	}
+	catch (err) {
+		if (!opened || denied(err)) {
+			throw unavailable(err);
+		}
+
+		// The chosen lens is gone or busy: the browser's rear camera.
+		opened = null;
+
+		try {
+			stream = await open(null);
+		}
+		catch (again) {
+			throw unavailable(again);
+		}
+	}
+
 	stillWanted();
+
+	// The first start on this phone: the lenses are named only now, and
+	// the browser may have opened another rear lens than the main one.
+	if (!opened) {
+		lenses = await listBackLenses();
+		stillWanted();
+
+		const main = pickLens(lenses, lens);
+
+		if (main && main !== deviceOf(stream.getVideoTracks()[0])) {
+			stopStream(stream);
+			stream = null;
+
+			try {
+				stream = await open(main);
+			}
+			catch {
+				try {
+					stream = await open(null);
+				}
+				catch (again) {
+					throw unavailable(again);
+				}
+			}
+
+			stillWanted();
+		}
+	}
 
 	const track = stream.getVideoTracks()[0];
 	const caps = typeof track.getCapabilities === 'function' ? track.getCapabilities() : null;
+	const supported = typeof navigator.mediaDevices.getSupportedConstraints === 'function' ? navigator.mediaDevices.getSupportedConstraints() : {};
+	const openedLens = deviceOf(track);
 
 	// The highest resolution offered, when it is above what the first ask got.
 	if (caps && caps.width && caps.height && caps.width.max && caps.height.max) {
@@ -263,56 +401,52 @@ export async function startCamera(video, {signal = null} = {}) {
 			await track.applyConstraints({advanced: [{zoom: value}]});
 			zoom = value;
 		},
-		// Holder mode (Eric, 2026-10-09): the phone still over a box, so the
-		// focus and white balance the camera has found are held, where the
-		// camera lets them be (Android Chrome; iOS offers neither), and a card
-		// landing cannot set it hunting or turn the picture bluer. Exposure
-		// stays continuous: a manual exposure gave black frames on some
-		// phones. Resolves true when something was held.
-		async holdFocus() {
-			const settings = track.getSettings ? track.getSettings() : {};
-			const hold = {};
-
-			if (supports(caps, 'focusMode', 'manual') && caps.focusDistance && typeof settings.focusDistance === 'number') {
-				hold.focusMode = 'manual';
-				hold.focusDistance = settings.focusDistance;
-			}
-			else if (supports(caps, 'focusMode', 'single-shot')) {
-				hold.focusMode = 'single-shot';
-			}
-
-			if (supports(caps, 'whiteBalanceMode', 'manual') && caps.colorTemperature && typeof settings.colorTemperature === 'number') {
-				hold.whiteBalanceMode = 'manual';
-				hold.colorTemperature = settings.colorTemperature;
-			}
-
-			if (!Object.keys(hold).length) {
+		// The lens open, {deviceId, label}, and the phone's rear lenses
+		// (backLenses), for the lens chip and the scan log.
+		lens: {deviceId: openedLens, label: track.label || ''},
+		lenses,
+		// The focus modes the camera offers, for the scan log.
+		focusModes: caps && Array.isArray(caps.focusMode) ? caps.focusMode.slice() : [],
+		// Tap to focus (Eric, 2026-12-03: "i can't tap to focus"), where the
+		// camera focuses by itself (Android Chrome; iOS offers no focus
+		// control, and focuses by itself). point: where on the upright picture,
+		// {x, y} as shares of the frame. Chrome's preview has one way to focus
+		// on demand: continuous focus, on a point of interest where it takes
+		// one (it reads single-shot only when a photo is taken). A focus that
+		// has settled may not search again for a new point, so where the camera
+		// also offers manual focus it is let go first and found again from the
+		// start, as a camera app does on a tap.
+		//
+		// This replaces holder mode's held focus and white balance (2026-10-09),
+		// which never held what the camera had found in Chrome: Chrome reports
+		// the focus distance and colour temperature it was asked for, not the
+		// ones its automatic modes reached, so the hold either asked for 0 and
+		// was ignored, or pinned the lens at a distance that was not the card.
+		canFocus: supports(caps, 'focusMode', 'continuous'),
+		async focusAt(point) {
+			if (!supports(caps, 'focusMode', 'continuous')) {
 				return false;
 			}
 
-			await track.applyConstraints({advanced: [hold]});
+			if (supports(caps, 'focusMode', 'manual')) {
+				try {
+					await track.applyConstraints({advanced: [{focusMode: 'manual'}]});
+					await new Promise((resolve) => setTimeout(resolve, FOCUS_RESTART_MS));
+				}
+				catch {
+					// Continuous focus below starts the search on its own.
+				}
+			}
+
+			const set = {focusMode: 'continuous'};
+
+			if (point && supported.pointsOfInterest) {
+				set.pointsOfInterest = [sensorPoint({height: video.videoHeight, width: video.videoWidth}, point)];
+			}
+
+			await track.applyConstraints({advanced: [set]});
 
 			return true;
-		},
-		// Lets the camera find its focus (and white balance) again; holdFocus
-		// holds them once more after it.
-		async refocus() {
-			const free = {};
-
-			if (supports(caps, 'focusMode', 'continuous')) {
-				free.focusMode = 'continuous';
-			}
-
-			if (supports(caps, 'whiteBalanceMode', 'continuous')) {
-				free.whiteBalanceMode = 'continuous';
-			}
-
-			if (Object.keys(free).length) {
-				await track.applyConstraints({advanced: [free]});
-			}
-		},
-		async releaseFocus() {
-			await this.refocus();
 		},
 	};
 }

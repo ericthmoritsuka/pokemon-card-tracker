@@ -1,0 +1,116 @@
+// The scanner's lens choice and tap to focus (Eric, 2026-12-03: on his
+// Galaxy A57 the picture would not come sharp, and a tap did not focus):
+// which rear lens opens (camera.js backLenses, pickLens), and where a tap
+// on the picture lands on the frame and on the sensor (framePoint,
+// sensorPoint).
+//
+// Run: node --test tests/scan-lens.test.mjs
+
+import assert from 'node:assert/strict';
+import test, {describe} from 'node:test';
+
+import {backLenses, framePoint, pickLens, sensorPoint} from '../js/scan/camera.js';
+
+// What Android Chrome lists on a Samsung phone once the camera is allowed,
+// in the order a phone may list them: an ultra-wide ahead of the main lens.
+const SAMSUNG = [
+	{deviceId: 'uw', kind: 'videoinput', label: 'camera2 2, facing back'},
+	{deviceId: 'front', kind: 'videoinput', label: 'camera2 1, facing front'},
+	{deviceId: 'main', kind: 'videoinput', label: 'camera2 0, facing back'},
+	{deviceId: 'mic', kind: 'audioinput', label: 'Microphone'},
+];
+
+describe('backLenses', () => {
+	test('keeps the rear lenses, the main (lowest camera2 id) first', () => {
+		assert.deepEqual(backLenses(SAMSUNG).map((lens) => lens.deviceId), ['main', 'uw']);
+	});
+
+	test('lists nothing before the camera is allowed (no labels)', () => {
+		assert.deepEqual(backLenses(SAMSUNG.map((device) => ({...device, label: ''}))), []);
+	});
+
+	test('keeps the browser order for names without a camera2 id', () => {
+		const iphone = [
+			{deviceId: 'a', kind: 'videoinput', label: 'Back Camera'},
+			{deviceId: 'b', kind: 'videoinput', label: 'Back Ultra Wide Camera'},
+			{deviceId: 'c', kind: 'videoinput', label: 'Front Camera'},
+		];
+
+		assert.deepEqual(backLenses(iphone).map((lens) => lens.deviceId), ['a', 'b']);
+	});
+
+	test('takes no list', () => {
+		assert.deepEqual(backLenses(undefined), []);
+	});
+});
+
+describe('pickLens', () => {
+	const lenses = backLenses(SAMSUNG);
+
+	test('opens the main lens on Android when there are several', () => {
+		assert.equal(pickLens(lenses), 'main');
+	});
+
+	test('opens the lens chosen on this phone while it is listed', () => {
+		assert.equal(pickLens(lenses, 'uw'), 'uw');
+	});
+
+	test('a chosen lens no longer listed falls back to the main one', () => {
+		assert.equal(pickLens(lenses, 'gone'), 'main');
+	});
+
+	test('leaves the choice to the browser with one lens or no camera2 names', () => {
+		assert.equal(pickLens(lenses.slice(0, 1)), null);
+		assert.equal(pickLens([{deviceId: 'a', label: 'Back Camera'}, {deviceId: 'b', label: 'Back Ultra Wide Camera'}]), null);
+		assert.equal(pickLens([]), null);
+	});
+});
+
+describe('framePoint', () => {
+	// Eric's phone (2026-10-03): a 2160 x 3840 portrait frame drawn with
+	// object-fit: cover into a 384 x 600 stage: scaled to 384 x 682.67, so
+	// 41.33 px are cut above and below.
+	const frame = {height: 3840, width: 2160};
+	const stage = {height: 600, width: 384};
+
+	test('the middle of the stage is the middle of the frame', () => {
+		const point = framePoint(frame, stage, 192, 300);
+
+		assert.ok(Math.abs(point.x - 0.5) < 1e-9);
+		assert.ok(Math.abs(point.y - 0.5) < 1e-9);
+	});
+
+	test('the top of the stage is below the top of the frame, which is cut', () => {
+		const point = framePoint(frame, stage, 0, 0);
+
+		assert.equal(point.x, 0);
+		assert.ok(Math.abs(point.y - 41.333 / 682.667) < 1e-3);
+	});
+
+	test('no point before the camera has a picture', () => {
+		assert.equal(framePoint({height: 0, width: 0}, stage, 10, 10), null);
+	});
+
+	test('no point outside the frame', () => {
+		assert.equal(framePoint(frame, {height: 900, width: 384}, 192, -5), null);
+	});
+});
+
+describe('sensorPoint', () => {
+	test('a portrait frame turns a quarter turn onto the sensor', () => {
+		const portrait = {height: 3840, width: 2160};
+
+		// The picture's top-left is the sensor's top-right.
+		assert.deepEqual(sensorPoint(portrait, {x: 0, y: 0}), {x: 0, y: 1});
+		assert.deepEqual(sensorPoint(portrait, {x: 0.25, y: 0.75}), {x: 0.75, y: 0.75});
+		assert.deepEqual(sensorPoint(portrait, {x: 0.5, y: 0.5}), {x: 0.5, y: 0.5});
+	});
+
+	test('a landscape frame is the sensor\'s own', () => {
+		assert.deepEqual(sensorPoint({height: 1080, width: 1920}, {x: 0.2, y: 0.7}), {x: 0.2, y: 0.7});
+	});
+
+	test('stays inside 0 to 1', () => {
+		assert.deepEqual(sensorPoint({height: 1080, width: 1920}, {x: -0.1, y: 1.2}), {x: 0, y: 1});
+	});
+});

@@ -1071,6 +1071,32 @@ export function settingsSheet(ctx) {
 		return h('div', {class: 'scan-field scan-setting-number'}, h('label', {class: 'scan-label', for: id}, label), input);
 	}
 
+	// Camera lens (Eric, 2026-12-03: the A57's picture would not come sharp):
+	// shown when the phone lists more than one rear lens. The first is the
+	// main one on Android (camera.js backLenses). The choice is kept on this
+	// phone; Main lens forgets it.
+	function lensField() {
+		const lenses = ctx.lenses || [];
+
+		if (lenses.length < 2) {
+			return '';
+		}
+
+		const chosen = lenses.some((lens) => lens.deviceId === ctx.lens) ? ctx.lens : null;
+		const main = /camera2 \d+/.test(lenses[0].label);
+
+		return h('div', {class: 'scan-field'},
+			h('p', {class: 'scan-label', id: 'scan-lens-label'}, 'Camera lens'),
+			h('p', {class: 'scan-muted', id: 'scan-lens-help'}, `This phone has ${lenses.length} rear lenses. If cards will not come sharp, try another; this phone keeps the one you pick. Tap the picture to focus.`),
+			h('div', {'aria-describedby': 'scan-lens-help', 'aria-labelledby': 'scan-lens-label', class: 'scan-chips', id: 'scan-lens-values', role: 'group'},
+				...lenses.map((lens, index) => chip({
+					id: `scan-lens-${index + 1}`,
+					label: index === 0 && main ? 'Main lens' : `Lens ${index + 1}`,
+					onclick: () => ctx.setLens(index === 0 && main ? null : lens.deviceId),
+					pressed: chosen === lens.deviceId,
+				}))));
+	}
+
 	function refresh() {
 		const current = ctx.defaultFinish;
 		const worth = ctx.worthSettings;
@@ -1078,6 +1104,7 @@ export function settingsSheet(ctx) {
 		const lastRise = ctx.lastWorth.rise;
 
 		body.replaceChildren(
+			lensField(),
 			h('div', {class: 'scan-field'},
 				h('p', {class: 'scan-label', id: 'scan-finish-default-label'}, 'Default finish'),
 				h('p', {class: 'scan-muted', id: 'scan-finish-default-help'}, 'Each card you scan starts on this finish when it has it; a card without it starts on its plain print. Ask leaves a card with more than one finish for you to pick. A card\'s sheet still changes it.'),

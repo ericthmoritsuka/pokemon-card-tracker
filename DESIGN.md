@@ -1788,9 +1788,9 @@ frame with four clean edges. Decided:
   a lead of 15 within distance 55 is sure (it was 20): no wrong first place led by more than 6.
 - **A soft frame waits**: a drop whose card is less than 0.45 as sharp as the last few waits up to
   400 ms for a sharper frame.
-- **Focus and white balance are held** in holder mode once the camera has found them (where
-  Android Chrome offers it), found again every ten cards and when the zoom changes; exposure stays
-  continuous.
+- **Focus stays continuous** in holder mode as in hand-held (v138). The hold this line used to
+  describe never held what the camera had found in Chrome (see the lens and tap to focus paragraph
+  below); a tap on the picture focuses there instead.
 - **Review starts from any card that needs a look**: its tile (the run goes round the tray from it,
   newest first), the "N to check" count over the camera, Done's Review, and Save while cards need
   a look; after the last card the camera comes back. The open sheet is redrawn only when its card
@@ -2232,6 +2232,36 @@ mode comes on; Hand-held starts at the camera's default, as before. Recognition 
 phone's optical range its zoom is digital, so the crop may come out softer than the same card at a lower
 zoom. The scan log's `zoom` field records the zoom of every entry, so the soft-crop rate and the
 matches can be compared by zoom once Eric has scanned at 3x and 4x.
+
+**The main lens, a lens choice, and tap to focus (Eric, 2026-12-03, v138).** On the A57 the picture
+would not come sharp, at 2x in the holder, and a tap did not focus; the M53 had been fine. Three causes,
+from the code and Chrome's source (`media/capture/video/android/.../VideoCaptureCamera2.java`), since
+no capability report from the A57 was at hand:
+
+- *Which lens.* The scanner asked only for "a rear camera", and a phone with several leaves the choice
+  to the browser, which may open a wide or ultra-wide lens that cannot focus close (and makes a card
+  look far even zoomed). Android Chrome names each camera `camera2 <id>, facing back`, and Android gives
+  the main rear camera the lowest id, so the scanner now opens that one (`pickLens`), at the first ask
+  once the camera has been allowed, or by reopening on the very first start. Scanner settings gains
+  **Camera lens** when the phone lists more than one rear lens: Main lens, Lens 2, and so on; a pick
+  reopens the camera and is kept on that phone (`card-tracker:scan-lens`), so the A57 and the M53 each
+  keep their own. A kept lens the phone no longer lists falls back to the main one.
+- *No tap to focus.* A tap on the picture (not on a control) now focuses there, with a ring. Chrome's
+  preview focuses on demand only in continuous mode, on a point of interest (single-shot is read only
+  when a photo is taken), and a settled continuous focus may not search again for a new point, so a tap
+  lets the focus go (manual) for about 120 ms and asks for continuous focus on the point. Chrome hands
+  the point to the sensor unturned, and a phone's rear sensor lies a quarter turn from the upright
+  picture, so a portrait frame's point is turned (`sensorPoint`). In holder mode the drop detector starts
+  again at the tap and a second later, so the picture going soft and sharp is not taken for a card. A
+  camera with no focus modes (iOS) says it sets its own focus.
+- *The holder's held focus never held the found focus.* Chrome reports the focus distance and colour
+  temperature it was *asked* for, not those its automatic modes reached: 0 while they run. The hold
+  asked for 0, outside the range, and Chrome skipped the whole set, or, on a phone whose camera
+  template carries another distance, pinned the lens there, which is not the card. It is gone; focus
+  and white balance stay automatic.
+
+The scan log adds `lens` (the lens's name) and `lenses` (how many rear lenses), so a soft capture can
+be traced to its lens.
 
 **Known hard parts:**
 
