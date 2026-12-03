@@ -185,6 +185,8 @@ let jobSeq = 0;
 const jobs = new Map();
 // The jobs still owed their full capture's JPEG: id -> onFull.
 const fulls = new Map();
+// The jobs still owed their small picture for the tray: id -> onThumb.
+const thumbs = new Map();
 
 // A worker that stops answering would hold its picture, and the card, at
 // "Reading" for good. It is let go once it has said nothing for `job` ms
@@ -242,6 +244,7 @@ function dropWorker(why) {
 
 	jobs.clear();
 	fulls.clear();
+	thumbs.clear();
 
 	for (const job of held) {
 		job.resolve(fallback(job, why));
@@ -282,6 +285,20 @@ function startWorker() {
 			if (job && job.spare) {
 				closeBitmap(job.spare);
 				job.spare = null;
+			}
+
+			return;
+		}
+
+		// The capture's small picture for the tray (options.onThumb), sent
+		// by the worker before it reads the card.
+		if (data.thumb !== undefined) {
+			const onThumb = thumbs.get(data.id);
+
+			thumbs.delete(data.id);
+
+			if (onThumb) {
+				onThumb(data.thumb);
 			}
 
 			return;
@@ -480,9 +497,13 @@ export async function identifyPictureAway(image, options = {}) {
 			fulls.set(id, options.onFull);
 		}
 
+		if (image.bitmap && options.onThumb) {
+			thumbs.set(id, options.onThumb);
+		}
+
 		try {
 			if (image.bitmap) {
-				away.postMessage({full: Boolean(options.onFull), id, image: {bitmap: image.bitmap, crop: image.crop || null, height: image.height, width: image.width}, options: {guide, photo, pictureFirst, quads}}, [image.bitmap]);
+				away.postMessage({full: Boolean(options.onFull), id, image: {bitmap: image.bitmap, crop: image.crop || null, height: image.height, width: image.width}, options: {guide, photo, pictureFirst, quads}, thumb: Boolean(options.onThumb)}, [image.bitmap]);
 			}
 			else {
 				away.postMessage({id, image: {data: image.data, height: image.height, width: image.width}, options: {guide, photo, pictureFirst, quads}});
@@ -493,6 +514,7 @@ export async function identifyPictureAway(image, options = {}) {
 
 			jobs.delete(id);
 			fulls.delete(id);
+			thumbs.delete(id);
 			fallback(job, 'worker error').then(resolve, reject);
 
 			return;

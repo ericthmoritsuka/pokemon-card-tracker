@@ -1061,6 +1061,20 @@ export function scanView(root) {
 		}
 	}
 
+	// A card still being read shows its capture, small (Eric, 2026-12-03:
+	// "it shows a blank placeholder instead of the card"), from the picture
+	// worker before it reads the card (identify.js onThumb), until the
+	// straightened card replaces it (dropPhoto, then loadPhotoUrl). Only a
+	// card with no picture yet takes it.
+	function showThumb(id, blob) {
+		if (!blob || !alive || photoUrls.has(id) || !S.findItem(session, id)) {
+			return;
+		}
+
+		photoUrls.set(id, URL.createObjectURL(blob));
+		draw();
+	}
+
 	function dropPhoto(id) {
 		const url = photoUrls.get(id);
 
@@ -3282,7 +3296,7 @@ export function scanView(root) {
 					draw();
 				}
 			}};
-			const options = {guide: guideIn, onFull: frame.onFull || null, photo, quads, readOptions, straight};
+			const options = {guide: guideIn, onFull: frame.onFull || null, onThumb: frame.bitmap ? (blob) => showThumb(id, blob) : null, photo, quads, readOptions, straight};
 
 			if (textFirst()) {
 				result = await identify(frame, {...options, pictureFirst: false});

@@ -2263,6 +2263,33 @@ no capability report from the A57 was at hand:
 The scan log adds `lens` (the lens's name) and `lenses` (how many rear lenses), so a soft capture can
 be traced to its lens.
 
+**Lenses named by what they do, a lens chip over the camera, and the card while it is read (Eric,
+2026-12-03, v140).** After v138 the A57's cards were "a bit better, but not sharp enough"; with Lens 2
+they were "much better". He had not known the lens choice existed, and its chips said only Main lens
+and Lens 2. Lens 2 made the card look bigger at the same zoom, so it is a narrower lens than camera2 0,
+and the camera is 15 to 16 cm above the card: close to the closest a 50 MP main lens focuses, where its
+2x is also a digital crop. So:
+
+- *What each lens does.* Chrome reports a lens's numbers only while it is open, so each is kept on the
+  phone as it opens (`card-tracker:scan-lens-info`, `lensInfo`): autofocus or not, the closest it
+  focuses (`focusDistance.min`, in metres per the Image Capture spec; Chrome turns Android's diopters
+  into metres, and a fixed-focus lens reports 0), the largest video, zoom, and still photo. Scanner
+  settings > This camera has **Check all lenses**, which turns the camera off, opens each rear lens for
+  at most 3 seconds (one that will not answer is skipped), and turns it back on. Not at the first
+  start: that would hold up the first scan and flash the preview.
+- *Named by what they do.* A chip reads Main or Lens 2, with what is known under it: "50 MP · from
+  10 cm", "12 MP · fixed focus". No lens is called wide or close-up: Chrome gives no field of view.
+- *A lens chip over the camera*, beside the torch, when the phone has more than one rear lens: it names
+  the lens open and opens the lens sheet (Camera lens and This camera).
+- *The default stays the lowest camera2 id* until the A57's and the M53's numbers show which rule
+  picks Lens 2 on one and keeps the M53 as it was.
+- *The card while it is read.* The tile showed a blank card until the read was done. The picture worker
+  now sends the capture 240 px wide as a JPEG before it reads the card (`thumb`, identify.js
+  `onThumb`), and the tile shows it under the pulsing veil with a loading ring (still where motion is
+  reduced), until the straightened card replaces it. The main thread only makes the picture's URL: in
+  `tests/scan-grab-browser.test.mjs` the long tasks per shot stayed within the run-to-run spread of
+  master's.
+
 **Known hard parts:**
 
 - Holo glare wrecks OCR.

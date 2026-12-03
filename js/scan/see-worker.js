@@ -15,13 +15,19 @@
 // the index is in; for a bitmap, {id, decoded: true} once its pixels are
 // read (the page then lets go of its spare copy); with full set, {id, full} with the capture
 // as a JPEG (quality 0.92, null when it could not be made), for the draft
-// tray; {id, result} with identifyPicture's answer, its trace's capture
+// tray; with thumb set, {id, thumb} first, the capture 240 px wide as a
+// JPEG for the tray's tile while the card is read (null when it could not
+// be made); {id, result} with identifyPicture's answer, its trace's capture
 // left out when it is the image sent (the page has it); or {id, error}. A
 // bitmap's pixels go back with the answer or the error as capture,
 // transferred, not copied, as does the straightened card's.
 
 import {identifyPicture} from './identify.js';
 import {loadFingerprints, setPhotoPrints} from './picture.js';
+
+// The tray's picture of a card still being read, this many pixels wide:
+// about twice a tile's width on a phone.
+const THUMB_WIDTH = 240;
 
 self.addEventListener('message', async ({data}) => {
 	// The family's photo prints (js/scan/photo-prints.js), matched beside
@@ -44,7 +50,7 @@ self.addEventListener('message', async ({data}) => {
 		return;
 	}
 
-	const {full = false, id, options} = data || {};
+	const {full = false, id, options, thumb = false} = data || {};
 	let image = data ? data.image : null;
 	let decoded = false;
 
@@ -68,6 +74,16 @@ self.addEventListener('message', async ({data}) => {
 			// The page keeps a spare of the bitmap until this, in case the
 			// worker dies first (identify.js fallback).
 			self.postMessage({decoded: true, id});
+
+			// A small picture of the capture for the tray first (Eric,
+			// 2026-12-03: the tile was blank while the card was read).
+			if (thumb) {
+				const small = new OffscreenCanvas(THUMB_WIDTH, Math.max(1, Math.round(image.height * THUMB_WIDTH / image.width)));
+
+				small.getContext('2d').drawImage(canvas, 0, 0, small.width, small.height);
+				small.convertToBlob({quality: 0.8, type: 'image/jpeg'})
+					.then((blob) => self.postMessage({id, thumb: blob}), () => self.postMessage({id, thumb: null}));
+			}
 
 			if (full) {
 				canvas.convertToBlob({quality: 0.92, type: 'image/jpeg'})

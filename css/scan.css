@@ -943,6 +943,30 @@ html.scan-open body {
 	}
 }
 
+/* A loading ring over the card's picture while it is read (Eric,
+   2026-12-03: "show the card with a loading symbol"); still where motion
+   is reduced. */
+.scan-tile-busy::after {
+	animation: scan-spin 0.9s linear infinite;
+	border: 3px solid rgba(255, 255, 255, 0.35);
+	border-radius: 50%;
+	border-top-color: #ffffff;
+	box-sizing: border-box;
+	content: "";
+	height: 28px;
+	left: 50%;
+	margin: -14px 0 0 -14px;
+	position: absolute;
+	top: 50%;
+	width: 28px;
+}
+
+@keyframes scan-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
 /* How far the read has got: a bar along the foot of the art. */
 .scan-tile-progress {
 	background: rgba(255, 255, 255, 0.25);
@@ -1875,7 +1899,8 @@ html.scan-open body {
 		animation: scan-fade 100ms linear;
 	}
 
-	.scan-tile-busy {
+	.scan-tile-busy,
+	.scan-tile-busy::after {
 		animation: none;
 	}
 
