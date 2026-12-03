@@ -15,6 +15,16 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-03
+
+- **v136:** Shop marks wait for HOTARU's answer. `a59a12a`
+  - Fixed (Eric, 2026-12-01): opening the Shop showed Waiting for Publish changes on every priced card, live ones
+    too, until `store_sync` answered, and kept it when a publish stopped early (open orders or card index unread).
+    Rows now show no mark until `listing_status` answers, mark from it, then from `store_sync`.
+  - Tests: load flakes hardened in shop-publish-browser (reserved mark, listing guard calls) and scan-grab-browser
+    (draft read after the tray settles). `1c0a814`
+  - Suite: 185 files, 183 pass under load; binders and scan-retry-browser failed under load and pass alone.
+
 ### 2026-12-01
 
 - **v135:** sheets close only on a real outside tap, and kit descriptions hold 2000 characters. `860ce7d`
