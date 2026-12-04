@@ -23,7 +23,7 @@
 // asks (and keeps): the Pokédex numbers of owned cards, Pokémon names, a
 // goal's card list, and card details for a rule.
 
-import {cardIndex, catalogLanguage, catalogFor, changedDetailRecords, detailRecords, indexKey, priceRecords, saveToCardIndex, setDetails, setIdOfCard, setsNeedingDetails, viewingLanguage} from './catalog.js';
+import {cardIndex, cardKnownMissing, catalogLanguage, catalogFor, changedDetailRecords, detailRecords, indexKey, priceRecords, saveToCardIndex, setDetails, setIdOfCard, setsNeedingDetails, viewingLanguage} from './catalog.js';
 import {checklistDex, dexLabel, isChecklist, listByDex, nameOf, pokemonNames, resolveOwned, sortChecklists, speciesNames, spriteUrl, validDex} from './checklists.js';
 import {collectionEntries, fillDetails, itemFor, ruleMatches, sortCollections} from './collections.js';
 import {isLive, placeFold, storedPlaces} from './collection.js';
@@ -273,6 +273,15 @@ export function untoldFormCopies(items, index = new Map()) {
 		.flatMap((item) => item.copies.filter((entry) => toldForm(entry, index, item.dex) === undefined));
 }
 
+// The Pokédex numbers that have a form pocket (dex:N:<form>) among a
+// binder's stored keys: the only Pokémon for which a copy not told yet
+// must wait (withFormPockets formDex).
+export function storedFormDex(keys) {
+	return new Set((Array.isArray(keys) ? keys : []).map((key) => (typeof key === 'string' ? parseKey(key) : null))
+		.filter((parsed) => parsed && parsed.kind === 'pokemon' && parsed.form && FORM_ORDER.includes(parsed.form))
+		.map((parsed) => parsed.dex));
+}
+
 // Checklist items with one pocket per form (rule forms, Eric, 2026-11-24):
 // a Pokémon whose copies come in two or more forms (pocketForms) gets its
 // first pocket, holding the male copies and those of no form, then one per
@@ -285,13 +294,23 @@ export function untoldFormCopies(items, index = new Map()) {
 // items carry untold, the list is partial (loadListItems), and a refresh
 // keeps the form pockets the stored layout has and the copies they showed
 // (js/binder-rules.js planRefresh) rather than drop one another phone made.
-export function withFormPockets(items, index = new Map()) {
+// That wait matters only where the binder stores a form pocket for the
+// Pokémon (formDex, storedFormDex), and never for a copy whose card TCGdex
+// has answered as missing (missing, copy ids): those copies count as of no
+// form and go in the first pocket, as before v145, so a card the index
+// never gets cannot hold a binder partial for good. formDex null: every
+// copy not told waits.
+export function withFormPockets(items, index = new Map(), {formDex = null, missing = null} = {}) {
 	return items.flatMap((item) => {
 		if (item.kind !== 'pokemon') {
 			return [item];
 		}
 
-		const raw = item.copies.map((entry) => toldForm(entry, index, item.dex));
+		const raw = item.copies.map((entry) => {
+			const form = toldForm(entry, index, item.dex);
+
+			return form === undefined && ((formDex && !formDex.has(item.dex)) || (missing && missing.has(entry.id))) ? null : form;
+		});
 		const formOf = new Map(item.copies.map((entry, i) => [entry, raw[i] === undefined ? undefined : pocketForm(raw[i])]));
 		const forms = pocketForms(item.dex, raw);
 		const untold = raw.some((form) => form === undefined);
@@ -541,7 +560,7 @@ export async function loadRuleItems(rule, doc, options = {}) {
 }
 
 // One list's items, as loadRuleItems: clean is a rule of one source.
-async function loadListItems(clean, doc, {dexRetryMs = null, dexWaitMs = DEX_WAIT_MS, fillNames = null, force = false, index = null, isAlive = () => true, onReading = () => {}, readDex = false} = {}) {
+async function loadListItems(clean, doc, {dexRetryMs = null, dexWaitMs = DEX_WAIT_MS, fillNames = null, force = false, index = null, isAlive = () => true, onReading = () => {}, readDex = false, storedKeys = null} = {}) {
 	const cards = (doc.cards || []).filter((entry) => entry && isLive(entry));
 	let known = index || await cardIndex();
 	const {kind} = clean.source;
@@ -585,10 +604,33 @@ async function loadListItems(clean, doc, {dexRetryMs = null, dexWaitMs = DEX_WAI
 			const untold = untoldFormCopies(items, known);
 
 			if (untold.length && fillNames) {
-				known = (await fillNames(untold.map((entry) => ({cardId: entry.card_id, catalog: entry.catalog || 'international'})), known).catch(() => null)) || known;
+				// At most dexWaitMs, as readDexNumbers: the reads go on and
+				// save to the card index for the next look.
+				let timer = null;
+				const late = new Promise((resolve) => {
+					timer = setTimeout(() => resolve(null), dexWaitMs);
+				});
+				const filling = Promise.resolve().then(() => fillNames(untold.map((entry) => ({cardId: entry.card_id, catalog: entry.catalog || 'international'})), known)).catch(() => null);
+
+				known = (await Promise.race([filling, late])) || known;
+				clearTimeout(timer);
 			}
 
-			items = withFormPockets(items, known);
+			// storedKeys: the binder's stored layout; without it every
+			// copy not told waits (withFormPockets formDex).
+			const formDex = storedKeys ? storedFormDex(storedKeys) : null;
+			const waiting = untoldFormCopies(items, known).filter((entry) => !formDex || items.some((item) => item.dex !== undefined && formDex.has(item.dex) && item.copies.includes(entry)));
+			const missing = new Set();
+
+			for (const entry of waiting) {
+				const catalog = entry.catalog || 'international';
+
+				if (await cardKnownMissing(catalogLanguage(catalog), entry.card_id).catch(() => false)) {
+					missing.add(entry.id);
+				}
+			}
+
+			items = withFormPockets(items, known, {formDex, missing});
 			partial = partial || items.some((item) => item.untold);
 		}
 	}

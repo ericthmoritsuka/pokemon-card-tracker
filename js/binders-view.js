@@ -2232,7 +2232,7 @@ function binderScreen(root, source, id, pageParam) {
 
 		try {
 			const doc = await loadDocument();
-			let loaded = await loadRuleItems(binder.rule, doc, {fillNames: (cards, from) => fillRecords(cards, from, () => alive), force, index, isAlive: () => alive, readDex: true});
+			let loaded = await loadRuleItems(binder.rule, doc, {fillNames: (cards, from) => fillRecords(cards, from, () => alive), force, index, isAlive: () => alive, readDex: true, storedKeys: (binder.snapshot && binder.snapshot.keys) || []});
 
 			if (!alive || !binder || binder.id !== binderId) {
 				return;

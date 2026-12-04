@@ -481,6 +481,15 @@ async function readOnce(key, path) {
 	}
 }
 
+// Whether TCGdex answered a card's read in lang with a 404 within the last
+// MISSING_FOR_MS (readOnce), so fetchOnce resolves null without asking:
+// the card will not reach the card index from that language today.
+export async function cardKnownMissing(lang, cardId) {
+	const missing = await cacheGet(`missing:card:${lang}:${cardId}`);
+
+	return Boolean(missing && Date.now() - missing.at < MISSING_FOR_MS);
+}
+
 // The TCGdex calls the monprice matcher needs (js/monprice.js).
 export const importApi = {
 	cardDetail: (lang, cardId) => fetchOnce(`card:${lang}:${cardId}`, `${lang}/cards/${encodeURIComponent(cardId)}`),

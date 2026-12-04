@@ -20,7 +20,8 @@ globalThis.fetch = async () => {
 
 const {cardForm, formName, pocketForms} = await import('../js/forms.js');
 const {cleanBinderRule, dexKey, parseKey, planRefresh, ruleKey, sortRuleItems, withoutForms} = await import('../js/binder-rules.js');
-const {copyForm, pokemonItem, withFormPockets} = await import('../js/binder-sources.js');
+const {copyForm, pokemonItem, storedFormDex, withFormPockets} = await import('../js/binder-sources.js');
+const {cardKnownMissing, importApi} = await import('../js/catalog.js');
 
 const AT = '2026-12-01T00:00:00.000Z';
 const copy = (id, cardId, fields = {}) => ({card_id: cardId, catalog: 'international', created_at: AT, deleted_at: null, id, language: 'en', updated_at: AT, ...fields});
@@ -229,6 +230,60 @@ describe('a copy whose card this phone has not read yet', () => {
 		const later = planRefresh(binder, sortRuleItems(withFormPockets(vulpix(), phoneA), 'dex'), {at: AT, rankOf});
 
 		assert.equal(later.changed, false);
+	});
+
+	test('no stored form pocket: a copy not told fills the first pocket, and the list is whole', () => {
+		// A Brazilian promo only TCGdex pt has: the en card index never gets it.
+		const items = [pokemonItem(25, NAMES, [copy('promo', 'bwp-BR01', {language: 'pt', name_local: 'Pikachu'})])];
+		const out = withFormPockets(items, new Map(), {formDex: storedFormDex(['dex:25', 'dex:37'])});
+
+		assert.deepEqual(out.map((item) => [item.key, item.copies.map((entry) => entry.id)]), [['dex:25', ['promo']]]);
+		assert.equal(out.some((item) => item.untold), false);
+
+		const plan = planRefresh({cols: 3, created_at: AT, id: 'b1', page_count: 1, rows: 3, rule, snapshot: null}, sortRuleItems(out, 'dex'), {at: AT, rankOf});
+
+		assert.deepEqual(plan.snapshot.shown, {'dex:25': 'promo'});
+	});
+
+	test('a stored form pocket and a card TCGdex answered 404: of no form, and the layout settles', async () => {
+		const fetchBefore = globalThis.fetch;
+
+		globalThis.fetch = async () => new Response('{}', {status: 404});
+
+		try {
+			assert.equal(await importApi.cardDetail('en', 'zz-404'), null);
+		}
+		finally {
+			globalThis.fetch = fetchBefore;
+		}
+
+		assert.equal(await cardKnownMissing('en', 'zz-404'), true);
+		assert.equal(await cardKnownMissing('en', 'sm12-29'), false);
+
+		const fromA = sortRuleItems(withFormPockets(vulpix(), phoneA), 'dex');
+		const a = planRefresh({cols: 3, created_at: AT, id: 'b1', page_count: 1, rows: 3, rule, snapshot: null}, fromA, {at: AT, rankOf});
+		const binder = {cols: 3, created_at: AT, id: 'b1', page_count: a.page_count, rows: 3, rule, snapshot: a.snapshot};
+		const items = [pokemonItem(37, NAMES, [copy('v-alola', 'sm12-29'), copy('v-base', 'base1-68'), copy('v-gone', 'zz-404')])];
+		const missing = new Set((await cardKnownMissing('en', 'zz-404')) ? ['v-gone'] : []);
+		const out = withFormPockets(items, phoneA, {formDex: storedFormDex(a.snapshot.keys), missing});
+
+		assert.equal(out.some((item) => item.untold), false);
+		assert.deepEqual(out.map((item) => [item.key, item.copies.map((entry) => entry.id)]), [['dex:37', ['v-base', 'v-gone']], ['dex:37:alola', ['v-alola']]]);
+
+		const b = planRefresh(binder, sortRuleItems(out, 'dex'), {at: AT, rankOf});
+
+		assert.deepEqual(b.snapshot.keys, ['dex:37', 'dex:37:alola']);
+
+		const again = planRefresh({...binder, page_count: b.page_count, snapshot: b.snapshot}, sortRuleItems(withFormPockets(items, phoneA, {formDex: storedFormDex(b.snapshot.keys), missing}), 'dex'), {at: AT, rankOf});
+
+		assert.equal(again.changed, false);
+	});
+
+	test('phone B, given the stored layout, still waits on the Alolan pocket', () => {
+		const formDex = storedFormDex(['dex:37', 'dex:37:alola']);
+		const fromB = withFormPockets(vulpix(), phoneB, {formDex, missing: new Set()});
+
+		assert.equal(fromB.every((item) => item.untold), true);
 	});
 
 	test('a copy not told goes in no pocket and splits nothing', () => {
