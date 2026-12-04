@@ -15,6 +15,22 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-03 (v141)
+
+- **v141:** delivery by bairro in Shop orders, for HOTARU's local delivery (`plans/hotaru-delivery-plan.md`). `748200f`
+  `afa10e4` `80de307` `7b2eb0f` `565d329` `2d5210e`
+  - New: an address order shows "Delivery · <bairro> (<zone>) · R$ <fee>", the address lines, and Open route (Google
+    Maps directions with no origin, so it starts from the phone). Totals, the Payment received prompt, and order alerts
+    include the fee; the sale logged in Trades is the cards' price without it. A hand-off at work looks as before.
+  - New: Delete address on a delivered order nulls the address and keeps the bairro, zone, and fee
+    (`forget_order_address`).
+  - SQL: `store-hardening.sql` version 7 adds `store_delivery_zones`, the delivery note and free-above amount on
+    `store_settings`, the delivery columns on `store_orders`, owner-only zone and settings calls, the public
+    `store_delivery()` (active zones only, never addresses), and `place_order`'s `delivery jsonb` argument; the server
+    works out the fee. Optional `supabase/oneoff/delivery-zones-suggested.sql` adds 33 Recife bairros in 3 zones, all off.
+    **Waiting on Eric to run version 7.** Until then the Shop shows no delivery block and HOTARU offers no delivery.
+  - Suite: 192 files, 191 pass at -P 3; shop-star-browser failed under load and passes alone.
+
 ### 2026-12-03 (v140)
 
 - **v140:** brightness beside the torch. `68d70aa` `83aac0c`
