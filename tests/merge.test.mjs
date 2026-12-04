@@ -1201,3 +1201,51 @@ test('settings with the same stamp and different content merge the same on both 
 	assert.equal(stableJson(mergeDocuments(onA, b).settings), stableJson(onA.settings), 'merging again changes nothing');
 	assert.equal(stableJson(mergeDocuments(a, onB).settings), stableJson(onA.settings));
 });
+
+test('settings tied with a v143 phone: stamped after both, so both settle', () => {
+	const stamp = '2026-12-05T10:00:00.001Z';
+	// v143's rule: the newer wins, and on a tie each phone keeps its own.
+	const mergeV143 = (local, remote) => {
+		const diff = Date.parse(remote.settings.updated_at) - Date.parse(local.settings.updated_at);
+
+		return {...local, settings: diff > 0 ? {...local.settings, ...remote.settings} : {...remote.settings, ...local.settings}};
+	};
+	// 'water' sorts after 'fire', so the new phone keeps its own on the tie.
+	const pairs = [['old', mergeV143], ['new', mergeDocuments]];
+
+	for (const [kind, mergeOther] of pairs) {
+		let other = doc([], {settings: {theme: 'fire', updated_at: stamp}});
+		let mine = doc([], {settings: {theme: 'water', updated_at: stamp}});
+		let server = mine;
+		let pushes = 0;
+
+		for (let round = 0; round < 4; round++) {
+			other = mergeOther(other, server);
+
+			if (stableJson(other.settings) !== stableJson(server.settings)) {
+				server = other;
+				pushes++;
+			}
+
+			mine = mergeDocuments(mine, server);
+
+			if (stableJson(mine.settings) !== stableJson(server.settings)) {
+				server = mine;
+				pushes++;
+			}
+		}
+
+		assert.ok(pushes <= 2, `${kind} + new settle (${pushes} pushes)`);
+		assert.equal(stableJson(other.settings), stableJson(mine.settings), kind);
+		assert.equal(mine.settings.theme, 'water');
+		assert.equal(mine.settings.updated_at, '2026-12-05T10:00:00.002Z');
+	}
+
+	const a = doc([], {settings: {theme: 'fire', updated_at: stamp}});
+	const b = doc([], {settings: {theme: 'water', updated_at: stamp}});
+	const ab = mergeDocuments(a, b);
+
+	assert.deepEqual(ab.settings, mergeDocuments(b, a).settings);
+	assert.deepEqual(mergeDocuments(ab, ab).settings, ab.settings, 'equal contents are not bumped again');
+	assert.deepEqual(mergeDocuments(ab, mergeDocuments(b, a)).settings, ab.settings);
+});

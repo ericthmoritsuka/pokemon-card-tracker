@@ -1166,10 +1166,19 @@ export function mergeDocuments(local, remote) {
 		// nextStamp gives two phones after one whose clock ran ahead) the
 		// same rule as newerEntry picks one by content, so every phone
 		// agrees instead of each keeping its own and writing it back.
+		// That choice is then stamped just after both (the bump rule), so a
+		// phone on v143, which keeps its own on a tie, sees it as newer and
+		// takes it too (v145 review). Merged again, the stamps match and
+		// the contents agree, so nothing is bumped twice.
 		const diff = time(theirs.updated_at) - time(mine.updated_at);
-		const newest = diff > 0 || (diff === 0 && stableJson(theirs) > stableJson(mine)) ? theirs : mine;
+		const tie = diff === 0 && stableJson(theirs) !== stableJson(mine);
+		const newest = diff > 0 || (tie && stableJson(theirs) > stableJson(mine)) ? theirs : mine;
 
 		out.settings = {...(newest === mine ? theirs : mine), ...newest};
+
+		if (tie) {
+			out.settings.updated_at = stampAfter(mine, theirs);
+		}
 	}
 
 	if (local.updated_at || remote.updated_at) {
