@@ -23,6 +23,16 @@ export const RELEASES = [
 	{
 		date: '2026-12-03',
 		items: [
+			'Shop orders can now come with delivery: an order to an address shows the bairro, its zone and fee, the address, and an Open route button for Google Maps.',
+			'Totals and order alerts include the delivery fee. A hand-off at work looks the same as before.',
+			'Delete address on a delivered order removes the buyer\'s address and keeps the bairro and fee.',
+			'Delivery shows up on HOTARU only after the store script version 7 runs and a bairro is turned on in the admin Entrega tab.',
+		],
+		version: 'v141',
+	},
+	{
+		date: '2026-12-03',
+		items: [
 			'The sun button beside the torch makes the scanner\'s picture darker or brighter, for when the light washes a card out or leaves it too dark.',
 			'Each lens remembers its own brightness. Set it back to 0 and it starts at 0 again.',
 			'On a phone whose camera cannot change its brightness there is no sun button, and This camera in Scanner settings says why.',
