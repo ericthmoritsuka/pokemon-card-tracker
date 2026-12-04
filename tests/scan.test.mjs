@@ -2592,12 +2592,17 @@ describe('a picture match shown at once from what the phone has (Eric, 2026-10-0
 	const picture = {gap: 30, groups: [{cards: [card('me04-058', 29)], score: 29}, {cards: [card('sv01-001', 59)], score: 59}]};
 
 	test('a set record that is slow to come is not waited for: the card index names the card', async () => {
-		const slow = {setDetail: () => new Promise((resolve) => setTimeout(() => resolve({cardCount: {official: 86}, cards: [{id: 'me04-058', localId: '058', name: 'Slowking'}], name: 'Chaos Rising'}), 400))};
+		// The set record comes only when the test lets it, after the match is
+		// back: a match that waited for it would never come, and the race
+		// below fails it, rather than a clock that machine load can stretch.
+		const pending = [];
+		const slow = {setDetail: () => new Promise((resolve) => pending.push(() => resolve({cardCount: {official: 86}, cards: [{id: 'me04-058', localId: '058', name: 'Slowking'}], name: 'Chaos Rising'})))};
+		const release = () => pending.splice(0).forEach((resolve) => resolve());
+		const notWaited = (promise) => Promise.race([promise, new Promise((resolve, reject) => setTimeout(() => reject(new Error('the match waited for the set record')), 10000).unref())]);
 		const index = new Map([['international|me04-058', {catalog: 'international', id: 'me04-058', localizations: {en: {image: 'https://img/me04-058', lang: 'en', name: 'Slowking', set_name: 'Chaos Rising'}}, official: 86}]]);
-		const started = Date.now();
-		const quick = await pictureMatch(picture, null, 'pt', {api: slow, known: knownFrom(index), wait: 50});
+		const quick = await notWaited(pictureMatch(picture, null, 'pt', {api: slow, known: knownFrom(index), wait: 50}));
 
-		assert.ok(Date.now() - started < 300, `${Date.now() - started} ms`);
+		assert.ok(pending.length > 0, 'the set record was asked for, and is still on its way');
 		assert.equal(quick.card.name, 'Slowking');
 		assert.equal(quick.card.setName, 'Chaos Rising');
 		assert.equal(quick.card.official, 86);
@@ -2606,7 +2611,9 @@ describe('a picture match shown at once from what the phone has (Eric, 2026-10-0
 
 		// Not in the card index either: named by its id for now, with the
 		// index's own picture.
-		const bare = await pictureMatch(picture, null, 'pt', {api: slow, known: knownFrom(new Map()), wait: 50});
+		const bare = await notWaited(pictureMatch(picture, null, 'pt', {api: slow, known: knownFrom(new Map()), wait: 50}));
+
+		release();
 
 		assert.equal(bare.card.id, 'me04-058');
 		assert.equal(bare.card.image, 'https://assets/me04-058');
