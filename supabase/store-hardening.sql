@@ -77,7 +77,9 @@ $$;
 -- replaces store_orders_open (store-bundles.sql) and store_orders_delivered
 -- (store-order-stages.sql) to say each order's delivery_fee_cents. It also
 -- lets a retried request_id whose order expired or was cancelled place a new
--- order (the old one gives up the id) instead of returning the dead order.
+-- order (the old one gives up the id) instead of returning the dead order,
+-- and order_status names each item's listing_id, so the shop page can take
+-- exactly a recovered order's cards out of the cart.
 create or replace function private.store_hardening_version()
 returns int
 language sql
@@ -757,6 +759,7 @@ begin
 				'image_path', l.image_path,
 				'kind', l.kind,
 				'language', l.language,
+				'listing_id', i.listing_id,
 				'name', l.name,
 				'number', l.number,
 				'price_brl', i.price_brl,
@@ -1991,7 +1994,7 @@ begin
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.order_status(uuid[])'));
-	if body is null or body not like '%bundle_name%' or body not like '%delivery_fee%' then
+	if body is null or body not like '%bundle_name%' or body not like '%delivery_fee%' or body not like '%''listing_id'', i.listing_id%' then
 		missing := array_append(missing, 'order_status (store-bundles.sql, then store-hardening.sql)');
 	end if;
 
