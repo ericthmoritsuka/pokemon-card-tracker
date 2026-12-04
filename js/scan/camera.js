@@ -168,7 +168,7 @@ export function cameraLines(details) {
 	const fps = settings.frameRate ? ` at ${settings.frameRate} fps` : '';
 	const zoom = caps && caps.zoom ? `${settings.zoom || caps.zoom.min}x (${caps.zoom.min}x to ${caps.zoom.max}x)` : 'none';
 	const closest = caps && caps.focusDistance && caps.focusDistance.min > 0 ? `${Math.round(caps.focusDistance.min * 100)} cm` : 'not reported';
-	const modes = caps && caps.focusModes.length ? caps.focusModes.join(', ') : 'none';
+	const modes = caps && caps.focusModes && caps.focusModes.length ? caps.focusModes.join(', ') : 'none';
 
 	return [
 		`Lens: ${label || 'no name'}`,
@@ -177,7 +177,47 @@ export function cameraLines(details) {
 		`Closest focus: ${closest}`,
 		`Focus: ${settings.focusMode || 'not reported'} (offers ${modes})`,
 		`Photo: ${photo ? size(photo.width, photo.height) : 'not reported'}`,
+		exposureRange(caps)
+			? `Brightness: ${exposureText(settings.exposureCompensation)} EV (${exposureText(caps.exposureCompensation.min)} to ${exposureText(caps.exposureCompensation.max)})`
+			: 'Brightness: no control (this camera reports no exposure compensation)',
 	];
+}
+
+// Brightness (Eric, 2026-12-03: he asked for a torch dimmer; a web page can
+// only turn the torch on or off): the camera's exposure compensation, in
+// EV, where it offers a range (caps.exposureCompensation, min under max).
+// Exposure itself stays automatic: a manual exposure gave black frames on
+// some phones (holder mode, 2026-10-09: holdFocus's comment, removed with it
+// in 512f2ed; see 2e92173:js/scan/camera.js). {min, max, step} or null.
+export function exposureRange(caps) {
+	const range = caps && caps.exposureCompensation;
+
+	return range && typeof range.min === 'number' && typeof range.max === 'number' && range.min < range.max
+		? {max: range.max, min: range.min, step: range.step > 0 ? range.step : 0}
+		: null;
+}
+
+// `value` on the camera's own steps from its minimum, rounded to three
+// decimals (Android's steps are thirds or sixths of an EV, which a float
+// carries as 0.3333...), then kept inside the range: Chrome gives the range
+// as Android's whole steps times the step, so its top may be 1.9999998, and
+// Blink skips a set with a value past it without a word. 0 with no range.
+export function snapExposure(range, value) {
+	if (!range) {
+		return 0;
+	}
+
+	const inside = Math.min(range.max, Math.max(range.min, Number(value) || 0));
+	const stepped = range.step ? range.min + Math.round((inside - range.min) / range.step) * range.step : inside;
+
+	return Math.min(range.max, Math.max(range.min, Math.round(stepped * 1000) / 1000));
+}
+
+// Brightness as the control and This camera say it: +0.7, 0, -1.3.
+export function exposureText(value) {
+	const rounded = Math.round((Number(value) || 0) * 10) / 10;
+
+	return rounded > 0 ? `+${rounded}` : String(rounded);
 }
 
 export class CameraUnavailable extends Error {
@@ -544,6 +584,8 @@ export async function startCamera(video, {lens = null, signal = null} = {}) {
 
 	let torchOn = false;
 	let zoom = caps && caps.zoom ? (track.getSettings().zoom || caps.zoom.min) : null;
+	const brightness = exposureRange(caps);
+	let exposure = brightness ? snapExposure(brightness, track.getSettings().exposureCompensation || 0) : 0;
 	// The largest still photo the camera takes (ImageCapture), read once the
 	// stream runs, for describe(): null until known or where not offered.
 	// The open lens's numbers are kept as it opens, and again with the photo
@@ -582,6 +624,24 @@ export async function startCamera(video, {lens = null, signal = null} = {}) {
 			await track.applyConstraints({advanced: [{zoom: value}]});
 			zoom = value;
 		},
+		// Brightness (exposureRange): null where the camera offers none.
+		exposureRange: brightness,
+		get exposure() {
+			return exposure;
+		},
+		// Sets the brightness, on the camera's steps; resolves the value set.
+		async setExposure(value) {
+			const next = snapExposure(brightness, value);
+
+			if (!brightness) {
+				return 0;
+			}
+
+			await track.applyConstraints({advanced: [{exposureCompensation: next}]});
+			exposure = next;
+
+			return next;
+		},
 		// What the camera is doing and can do (Eric, 2026-12-03: after v138
 		// the A57's cards were "a bit better, but not sharp enough"), for
 		// Scanner settings' This camera and the scan log: the lens's name,
@@ -591,12 +651,13 @@ export async function startCamera(video, {lens = null, signal = null} = {}) {
 		// and the largest still photo.
 		describe() {
 			const now = typeof track.getSettings === 'function' ? track.getSettings() : {};
-			const range = (value) => (value && typeof value.max === 'number' ? {max: value.max, min: value.min} : null);
+			const range = (value) => (value && typeof value.max === 'number' ? {max: value.max, min: value.min, step: typeof value.step === 'number' ? value.step : null} : null);
 			const list = (value) => (Array.isArray(value) ? value.slice() : []);
 			const plain = (key) => (now[key] === undefined ? null : now[key]);
 
 			return {
 				caps: caps ? {
+					exposureCompensation: range(caps.exposureCompensation),
 					exposureModes: list(caps.exposureMode),
 					exposureTime: range(caps.exposureTime),
 					focusDistance: range(caps.focusDistance),
@@ -609,6 +670,7 @@ export async function startCamera(video, {lens = null, signal = null} = {}) {
 				label: track.label || '',
 				photo,
 				settings: {
+					exposureCompensation: brightness ? exposure : plain('exposureCompensation'),
 					exposureMode: plain('exposureMode'),
 					exposureTime: plain('exposureTime'),
 					focusDistance: plain('focusDistance'),
@@ -658,7 +720,9 @@ export async function startCamera(video, {lens = null, signal = null} = {}) {
 				}
 			}
 
-			const set = {focusMode: 'continuous'};
+			// The brightness chosen is asked for again with the focus, so a tap
+			// never resets it on a browser that would.
+			const set = brightness ? {exposureCompensation: exposure, focusMode: 'continuous'} : {focusMode: 'continuous'};
 
 			if (point && supported.pointsOfInterest) {
 				set.pointsOfInterest = [sensorPoint({height: video.videoHeight, width: video.videoWidth}, point)];

@@ -2290,6 +2290,29 @@ and the camera is 15 to 16 cm above the card: close to the closest a 50 MP main 
   `tests/scan-grab-browser.test.mjs` the long tasks per shot stayed within the run-to-run spread of
   master's.
 
+**Brightness beside the torch (Eric, 2026-12-03, v140).** A web page can only turn the torch on or
+off, so a card under it may be washed out, and without it too dark. Where the camera offers exposure
+compensation (`caps.exposureCompensation` with min under max, `exposureRange`), a sun beside the
+torch opens a strip over the camera's foot: a slider in the camera's own steps (`snapExposure`), a
+step either side of it, and the value in EV.
+
+- *Exposure stays automatic.* Only the compensation moves; `exposureMode` stays continuous, because a
+  manual exposure gave black frames on some phones (holder mode, 2026-10-09; the note was holdFocus's
+  comment, `2e92173:js/scan/camera.js` lines 268 to 271, removed with holdFocus in 512f2ed).
+- *0 each session, kept per lens.* A lens opens at 0 unless a brightness was set for it on this phone
+  (`card-tracker:scan-brightness`, `{deviceId: EV}`); back to 0 forgets it.
+- *One ask at a time.* A dragged slider asks the camera again with the latest value once the ask
+  before is done, and quick taps on a step add up. In holder mode a change starts the drop detector
+  again, so the picture growing lighter is not taken for a card.
+- *Tap to focus keeps it.* `focusAt`'s return to continuous focus carries the brightness, so a tap
+  does not reset it.
+- *No control, said why.* A camera without the range shows no sun, and This camera reads "Brightness:
+  no control (this camera reports no exposure compensation)"; otherwise "Brightness: +0.5 EV (-2 to
+  +2)". The scan log's `cameraDetails` carries the range, its step, and the setting.
+- *The foot row wraps.* The chips at the camera's foot keep 8 px clear of the holder chip: on a narrow
+  phone the last of them (the lens chip) go up a row, and the strip sits above them
+  (`tests/scan-brightness-browser.test.mjs` at 324, 360, 384, and 412 px).
+
 **Known hard parts:**
 
 - Holo glare wrecks OCR.
