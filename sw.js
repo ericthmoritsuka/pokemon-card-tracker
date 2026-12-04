@@ -307,6 +307,8 @@ const SHELL = [
 	'js/pix.js',
 	'vendor/qrcode-generator-1.4.4.min.js',
 	'js/order-alerts.js',
+	'js/order-delivery.js',
+	'js/shop-delivery.js',
 	'js/shop-owner.js',
 	'js/set-picker.js',
 	'js/store-publish.js',
