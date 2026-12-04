@@ -430,7 +430,7 @@ describe('filters and sorts', () => {
 		// The sheet opens on the filters reached for most: set, language,
 		// rarity, then type and category before region and Pokédex number.
 		await openFilters(page);
-		assert.deepEqual(await page.locator('#cards-sheet [data-filter]').evaluateAll((nodes) => nodes.map((node) => node.dataset.filter)), ['set', 'language', 'rarity', 'type', 'category', 'region', 'dex', 'artist', 'price', 'picture', 'storage', 'unplaced', 'favorite']);
+		assert.deepEqual(await page.locator('#cards-sheet [data-filter]').evaluateAll((nodes) => nodes.map((node) => node.dataset.filter)), ['set', 'language', 'rarity', 'type', 'category', 'region', 'dex', 'artist', 'price', 'picture', 'storage', 'condition', 'unplaced', 'favorite']);
 		await closeFilters(page);
 		// Clear all is a text button at the end of the count's line, not a
 		// chip (design review 2, 2026-11-20).

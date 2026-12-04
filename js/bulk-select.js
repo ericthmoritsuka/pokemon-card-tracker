@@ -39,6 +39,7 @@ import {
 	UNDO_MS,
 } from './copy-sheet.js';
 import {BASE, errorText, h, keepFocus} from './dom.js';
+import {conditionEntries} from './filter-bar.js';
 import {formatCount, plural} from './format.js';
 import {languageLabel} from './languages.js';
 import {addToBinder, undoAddToBinder} from './placeholder-fill.js';
@@ -75,9 +76,11 @@ const selectedCards = (n) => (n === 1 ? 'the selected card' : `the ${formatCount
 //                      for its finishes, or null
 //   recordsReady()     resolves once fullRecord has every record My Cards
 //                      reads after its first screen
+//   conditionFilter()  the Condition filter's values (js/filter-bar.js), so
+//                      Condition changes only the copies it shows
 // Returns {bar, button, destroy, mark, shown}: mark(element, key) dresses a
 // tile as it is drawn, and shown(visible) follows each draw.
-export function bulkSelect({fullRecord, grid, groups, recordsReady = () => Promise.resolve(), tiles, visible}) {
+export function bulkSelect({conditionFilter = () => [], fullRecord, grid, groups, recordsReady = () => Promise.resolve(), tiles, visible}) {
 	let selecting = false;
 	const selected = new Set();
 	// Keys a save is about to give a ticked tile (a new language): kept
@@ -646,15 +649,23 @@ export function bulkSelect({fullRecord, grid, groups, recordsReady = () => Promi
 		}));
 	}
 
+	// Filtered by condition, only the copies the filter shows change (Eric,
+	// 2026-12-04): "Not set", Select all, Near Mint must not also rewrite a
+	// card's Lightly Played copy beside its unset one.
+	const conditionCopies = (tiles) => conditionEntries(copiesOf(tiles), conditionFilter());
+
 	function conditionStep() {
 		const chosen = chosenTiles();
 		const options = conditionOptions();
+		const narrowed = conditionCopies(chosen).length < copiesOf(chosen).length;
 
-		step(head('Condition'), selectForm({
+		step(head('Condition'), narrowed
+			? h('p', {class: 'muted copy-sub', id: 'bulk-condition-sub'}, `Only the ${plural(conditionCopies(chosen).length, 'copy', 'copies')} the Condition filter shows change.`)
+			: null, selectForm({
 			id: 'bulk-condition-select',
 			label: 'Condition',
 			onSave: async (value) => {
-				const patches = fieldPatches(copiesOf(chosenTiles()), {condition: value || null});
+				const patches = fieldPatches(conditionCopies(chosenTiles()), {condition: value || null});
 
 				if (!patches.length) {
 					toast(value ? `Every copy is already ${value}.` : 'No copy had a condition to clear.');
@@ -667,7 +678,7 @@ export function bulkSelect({fullRecord, grid, groups, recordsReady = () => Promi
 					: `Condition cleared on ${plural(patches.length, 'copy', 'copies')}.`);
 			},
 			options,
-			value: shared(copiesOf(chosen), (entry) => (options.some((option) => option.value === entry.condition) ? entry.condition : ''), ''),
+			value: shared(conditionCopies(chosen), (entry) => (options.some((option) => option.value === entry.condition) ? entry.condition : ''), ''),
 		}));
 	}
 

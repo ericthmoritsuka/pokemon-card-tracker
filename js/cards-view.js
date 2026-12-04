@@ -38,7 +38,7 @@ import {cardInfoList, isLive, listCards, listPlaces, loadDocument, onChange, sou
 import {openStoreSheet} from './copy-sheet.js';
 import {BASE, errorText, fromHistory, h, rememberInHistory} from './dom.js';
 import {whenMemberName} from './family.js';
-import {activeFilters, applyFilters, FILTERS, filterBar, filterOn, MY_CARDS_CHOICE, searchTextOf, sortItems, storageOf, storedEntries} from './filter-bar.js';
+import {activeFilters, applyFilters, conditionEntries, conditionsOf, FILTERS, filterBar, filterOn, MY_CARDS_CHOICE, searchTextOf, sortItems, storageOf, storedEntries} from './filter-bar.js';
 import {flagBadge} from './flags.js';
 import {formatCount, freeText, plural} from './format.js';
 import {languageChip, languageLabel} from './languages.js';
@@ -553,6 +553,7 @@ export function cardsScreen(root, {
 	let lastVisible = [];
 	const bulk = selectable && !readOnly
 		? bulkSelect({
+			conditionFilter: () => bar.state.filters.condition,
 			fullRecord: (group) => saved.get(group.recordKey) || null,
 			grid,
 			recordsReady: () => whenAllSaved(),
@@ -873,6 +874,7 @@ export function cardsScreen(root, {
 			types: (record && record.types) || [],
 			unplaced: group.entries.some((entry) => !placed.has(entry.id)),
 			...storageOf(group.entries),
+			...conditionsOf(group.entries),
 		});
 	}
 
@@ -1429,7 +1431,7 @@ export function cardsScreen(root, {
 		// Filtered by place, a tile's copies elsewhere are not counted; with
 		// Not in a binder, nor its copies in a binder, so the count matches
 		// the binders' "N owned cards not in any binder".
-		const shownCopies = visible.flatMap((group) => storedEntries(group.entries, filters.storage))
+		const shownCopies = visible.flatMap((group) => conditionEntries(storedEntries(group.entries, filters.storage), filters.condition))
 			.filter((entry) => !filters.unplaced || !placed.has(entry.id));
 		const copies = shownCopies.length;
 		const narrowed = Boolean(query.trim()) || activeFilters(filters).length > 0;

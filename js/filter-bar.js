@@ -26,6 +26,8 @@
 //   stored       Map folded place name -> {name, count}: where the copies
 //                are stored (js/collection.js placeFold)
 //   unstored     how many copies are stored nowhere
+//   conditions   Map condition (or NO_CONDITION) -> how many copies have it
+//                (conditionsOf builds it)
 //   favorite     true when a copy is a favorite
 //   priced       false when a copy has no price
 //   catalogPicture  false when the catalog has no picture of the card
@@ -44,6 +46,7 @@ import {htmlLang, isAsian, languageLabel} from './languages.js';
 import {searchKey} from './names.js';
 import {closest, makeMatcher} from './search-match.js';
 import {closeOnBackdrop} from './sheet.js';
+import {CONDITIONS} from './stats.js';
 import {ENERGIES} from './themes.js';
 
 // ------------------------------------------------------------- choices
@@ -93,7 +96,7 @@ const DEFAULT_SORTS = SORTS.map((option) => option.value).filter((value) => valu
 // reached for most first, set and language (design review 2, 2026-11-20:
 // the sheet opened on region and Pokédex number). dex is a Pokédex number
 // range, kept as "<from>-<to>" ("25-25" for one number).
-export const FILTERS = ['set', 'language', 'rarity', 'type', 'category', 'region', 'dex', 'artist', 'price', 'picture', 'storage', 'unplaced', 'favorite'];
+export const FILTERS = ['set', 'language', 'rarity', 'type', 'category', 'region', 'dex', 'artist', 'price', 'picture', 'storage', 'condition', 'unplaced', 'favorite'];
 
 // The filters that are a checkbox, not a choice.
 export const BOOLEAN_FILTERS = ['unplaced', 'favorite'];
@@ -105,9 +108,9 @@ export const BOOLEAN_FILTERS = ['unplaced', 'favorite'];
 // The sheet's note while card details download (detailsPending).
 export const DETAILS_NOTE = 'Regions, Pokédex numbers, types, categories, rarities, and artists fill in as card details download. Cards without them do not match those filters yet.';
 
-export const MULTI_FILTERS = ['set', 'language', 'rarity', 'type', 'category', 'region', 'artist', 'storage'];
+export const MULTI_FILTERS = ['set', 'language', 'rarity', 'type', 'category', 'region', 'artist', 'storage', 'condition'];
 
-export const emptyFilters = () => ({artist: [], category: [], dex: '', favorite: false, language: [], picture: '', price: '', rarity: [], region: [], set: [], storage: [], type: [], unplaced: false});
+export const emptyFilters = () => ({artist: [], category: [], condition: [], dex: '', favorite: false, language: [], picture: '', price: '', rarity: [], region: [], set: [], storage: [], type: [], unplaced: false});
 
 // A filter's values as a list: a multi filter's own, or one value as a list
 // of one ("" is none), so a collection rule can still pass a single value.
@@ -138,6 +141,35 @@ export function storedEntries(entries, value) {
 	const folds = new Set(values.filter((one) => one !== NOT_STORED).map((one) => placeFold(placeOfValue(one))));
 
 	return entries.filter((entry) => (cleanPlace(entry.storage) ? folds.has(placeFold(entry.storage)) : nowhere));
+}
+
+// The Condition filter (Eric, 2026-12-04): the five conditions of the copy
+// sheet, and NO_CONDITION for copies with none, so the older copies v143
+// left unset can be found, selected, and set in one go. Like Stored in, it
+// counts copies, not tiles.
+export const NO_CONDITION = 'none';
+
+const conditionValue = (entry) => (CONDITIONS.includes(entry.condition) ? entry.condition : NO_CONDITION);
+
+// An item's conditions, from its copies.
+export function conditionsOf(entries) {
+	const conditions = new Map();
+
+	for (const entry of entries) {
+		const value = conditionValue(entry);
+
+		conditions.set(value, (conditions.get(value) || 0) + 1);
+	}
+
+	return {conditions};
+}
+
+// The copies of a tile the Condition filter means: all of them with no
+// filter, else those in one of its conditions. value is one or a list.
+export function conditionEntries(entries, value) {
+	const values = filterValues(value);
+
+	return values.length ? entries.filter((entry) => values.includes(conditionValue(entry))) : entries;
 }
 
 // An item's stored and unstored, from its copies.
@@ -311,6 +343,7 @@ const queryEdits = (item, {dex, printed = []}, matcher) => (dex.every((range) =>
 const matchers = {
 	artist: (item, value) => item.artist === value,
 	category: (item, value) => item.category === value,
+	condition: (item, value) => Boolean(item.conditions) && (item.conditions.get(value) || 0) > 0,
 	favorite: (item, value) => !value || item.favorite === true,
 	dex: (item, value) => {
 		const range = dexRange(value);
@@ -424,6 +457,7 @@ export function filterOptions(items, {places = []} = {}) {
 	const maps = {artist: new Map(), category: new Map(), language: new Map(), rarity: new Map(), region: new Map(), set: new Map(), type: new Map()};
 	const stored = new Map(places.map((name) => [placeFold(name), {count: 0, name: cleanPlace(name)}]));
 	let unstored = 0;
+	const conditions = new Map();
 	let unplaced = 0;
 	let favorite = 0;
 	let unpriced = 0;
@@ -453,6 +487,11 @@ export function filterOptions(items, {places = []} = {}) {
 		}
 
 		unstored += item.unstored || 0;
+
+		for (const [value, n] of item.conditions || []) {
+			conditions.set(value, (conditions.get(value) || 0) + n);
+		}
+
 		unplaced += item.unplaced === true ? 1 : 0;
 		favorite += item.favorite === true ? 1 : 0;
 		unpriced += item.priced === false ? 1 : 0;
@@ -484,6 +523,9 @@ export function filterOptions(items, {places = []} = {}) {
 				.map((place) => ({count: place.count, label: place.name, value: placeValue(place.name)})),
 			...(unstored ? [{count: unstored, label: 'Not set', value: NOT_STORED}] : []),
 		],
+		// Best first, then Not set: the copies still to review.
+		condition: [...CONDITIONS, NO_CONDITION].filter((value) => conditions.get(value))
+			.map((value) => ({count: conditions.get(value), label: value === NO_CONDITION ? 'Not set' : value, value})),
 		type: inOrder(maps.type, ENERGIES.map((energy) => ({label: energy.name, value: energy.name}))),
 		favorite,
 		unplaced,
@@ -613,8 +655,9 @@ export function filterBar({
 	detailsPending = null,
 	extra = [],
 	// Pictures needs items that say whether they have a photo and a catalog
-	// picture (js/cards-view.js does), so a screen asks for it by name.
-	filters: offered = FILTERS.filter((kind) => kind !== 'picture'),
+	// picture (js/cards-view.js does), so a screen asks for it by name, and
+	// Condition needs items carrying conditionsOf (2026-12-04).
+	filters: offered = FILTERS.filter((kind) => kind !== 'picture' && kind !== 'condition'),
 	id = `fb${++barCount}`,
 	legacy = null,
 	narrowed: outsideNarrowed = () => false,
@@ -751,6 +794,10 @@ export function filterBar({
 
 		if (kind === 'storage') {
 			return value === NOT_STORED ? 'Stored in: not set' : `Stored in ${placeOfValue(value) || value}`;
+		}
+
+		if (kind === 'condition') {
+			return value === NO_CONDITION ? 'Condition: not set' : value;
 		}
 
 		if (kind === 'set') {
@@ -1045,6 +1092,10 @@ export function filterBar({
 
 		if (kind === 'storage') {
 			return multiSelect('storage', 'Stored in (copies)', 'Anywhere', 'Add another place', options.storage);
+		}
+
+		if (kind === 'condition') {
+			return multiSelect('condition', 'Condition (copies)', 'Any condition', 'Add another condition', options.condition);
 		}
 
 		// The label holds the box, so the whole 48 px row is the target, not

@@ -98,7 +98,7 @@ describe('the filters', () => {
 		assert.deepEqual(fb.activeFilters({...fb.emptyFilters(), set: [], language: ['ja']}), ['language']);
 		assert.equal(fb.filterOn([]), false);
 		assert.equal(fb.filterOn(['ja']), true);
-		assert.deepEqual(fb.MULTI_FILTERS, ['set', 'language', 'rarity', 'type', 'category', 'region', 'artist', 'storage']);
+		assert.deepEqual(fb.MULTI_FILTERS, ['set', 'language', 'rarity', 'type', 'category', 'region', 'artist', 'storage', 'condition']);
 	});
 
 	test('a choice saved with one value per filter loads as a list of one', () => {
@@ -193,6 +193,34 @@ describe('Stored in', () => {
 		assert.equal(fb.storedEntries(list, ''), list);
 		assert.equal(fb.storedEntries(list, []), list);
 		assert.deepEqual(fb.storedEntries(list, [fb.placeValue('drawer'), fb.NOT_STORED]).map((entry) => entry.id), ['c2', 'c3'], 'the copies in any of its places');
+	});
+});
+
+describe('Condition (Eric, 2026-12-04)', () => {
+	const copies = (...conditions) => conditions.map((condition, i) => ({condition, id: `c${i}`}));
+	const items = () => [
+		item({name: 'Pikachu', ...fb.conditionsOf(copies('Near Mint', null))}),
+		item({name: 'Charizard', ...fb.conditionsOf(copies('Damaged'))}),
+		item({name: 'Test Ball', ...fb.conditionsOf(copies(undefined, 'Mint-ish'))}),
+	];
+	const only = (value) => names(fb.applyFilters(items(), {filters: {...fb.emptyFilters(), condition: value}}));
+
+	test('a condition, or Not set for none or one the copy sheet does not offer', () => {
+		assert.deepEqual(only([fb.NO_CONDITION]), ['Pikachu', 'Test Ball']);
+		assert.deepEqual(only(['Near Mint']), ['Pikachu']);
+		assert.deepEqual(only(['Damaged', 'Near Mint']), ['Pikachu', 'Charizard']);
+		assert.deepEqual(only([]), ['Pikachu', 'Charizard', 'Test Ball']);
+	});
+
+	test('options count copies, best first, Not set last', () => {
+		assert.deepEqual(fb.filterOptions(items()).condition.map((option) => [option.label, option.count]), [['Near Mint', 1], ['Damaged', 1], ['Not set', 3]]);
+	});
+
+	test('the copies a condition filter means', () => {
+		const list = copies('Near Mint', null, 'Damaged');
+
+		assert.deepEqual(fb.conditionEntries(list, [fb.NO_CONDITION]).map((entry) => entry.id), ['c1']);
+		assert.equal(fb.conditionEntries(list, []), list);
 	});
 });
 
