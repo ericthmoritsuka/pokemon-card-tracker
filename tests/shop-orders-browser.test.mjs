@@ -68,7 +68,10 @@ function openOrders() {
 // The order functions as supabase/store-orders.sql answers them, and the
 // ticks and delivered orders as supabase/store-order-stages.sql does (stages
 // false: that script not run yet).
-async function attachOrders(page, {orders = openOrders(), setUp = true, owner = true, stages = true, delivered = []} = {}) {
+// deliveries: {order code: delivery} as store_order_deliveries answers it
+// (store-hardening.sql version 7, local delivery by bairro); null, that
+// script not run yet.
+async function attachOrders(page, {orders = openOrders(), setUp = true, owner = true, stages = true, delivered = [], deliveries = null} = {}) {
 	const calls = [];
 	const ticks = new Map();
 	const isOpen = (one) => Boolean(one) && orders.includes(one);
@@ -154,6 +157,26 @@ async function attachOrders(page, {orders = openOrders(), setUp = true, owner = 
 		ticks.set(order.code, set);
 
 		return route.fulfill({body: JSON.stringify({checked: Boolean(args.checked), code: order.code, listing_id: args.listing}), contentType: 'application/json', status: 200});
+	});
+	await page.route(/\/rest\/v1\/rpc\/(store_order_deliveries|forget_order_address)$/, (route) => {
+		const name = route.request().url().split('/rpc/')[1];
+		const args = route.request().postDataJSON() || {};
+
+		calls.push([name, args.order_code || (args.codes || []).join(',')]);
+
+		if (!deliveries) {
+			return fail(route, 404, 'PGRST202', `Could not find the function public.${name} in the schema cache`);
+		}
+
+		if (name === 'store_order_deliveries') {
+			return route.fulfill({body: JSON.stringify(Object.fromEntries(Object.entries(deliveries).filter(([code]) => args.codes.includes(code)))), contentType: 'application/json', status: 200});
+		}
+
+		const one = deliveries[args.order_code];
+
+		Object.assign(one, {address_deleted_at: new Date().toISOString(), complement: null, number: null, reference: null, street: null});
+
+		return route.fulfill({body: JSON.stringify({address_deleted_at: one.address_deleted_at, code: args.order_code}), contentType: 'application/json', status: 200});
 	});
 	await page.route('**/storage/v1/object/sign/store-receipts/**', (route) => route.fulfill({body: JSON.stringify({signedURL: '/object/sign/store-receipts/receipt.png?token=t'}), contentType: 'application/json', status: 200}));
 
@@ -999,6 +1022,81 @@ describe('Shop orders', () => {
 		await page.clock.runFor(61000);
 		await page.waitForTimeout(500);
 		assert.equal(reads(), offBefore);
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	// Local delivery by bairro (plans/hotaru-delivery-plan.md).
+	const boaVista = () => ({address_deleted_at: null, bairro: 'Boa Vista', complement: 'apto 2', fee_cents: 800, method: 'address', number: '100', reference: 'perto da ponte', street: 'Rua da Aurora & Cia', zone: 'Zona 1'});
+
+	test('an address order shows its bairro, zone, fee, address, and route, with the fee in the total; a hand-off order looks as before', async () => {
+		const orders = openOrders();
+
+		// HTR-0007's two cards come to R$ 5,00; the server added R$ 8,00.
+		orders[1].total = 13;
+
+		const {context, errors, page, store} = await ownerPhone({deliveries: {'HTR-0007': boaVista()}, init: recordAlerts, orders});
+
+		await openShop(page);
+		await order(page, 'HTR-0007').locator('.shop-order-delivery').waitFor(TIMEOUT);
+		assert.equal(await text(order(page, 'HTR-0007').locator('.shop-order-delivery-line')), 'Delivery · Boa Vista (Zona 1) · R$ 8,00');
+		assert.deepEqual((await order(page, 'HTR-0007').locator('.shop-order-address').allTextContents()).map(plain), ['Rua da Aurora & Cia, 100 · apto 2', 'Reference: perto da ponte']);
+		assert.equal(await order(page, 'HTR-0007').locator('.shop-order-route').getAttribute('href'),
+			'https://www.google.com/maps/dir/?api=1&destination=Rua%20da%20Aurora%20%26%20Cia%2C%20100%2C%20Boa%20Vista%2C%20Recife%20-%20PE');
+		assert.equal(await text(order(page, 'HTR-0007').locator('.shop-order-route')), 'Open route');
+		assert.equal(await text(order(page, 'HTR-0007').locator('.shop-order-total')), 'Total R$ 13,00');
+		assert.equal(await order(page, 'HTR-0007').locator('.shop-order-forget').count(), 0, 'an open order offers no Delete address');
+
+		// The hand-off order: no delivery block, the total as before.
+		assert.equal(await order(page, 'HTR-0008').locator('.shop-order-delivery').count(), 0);
+		assert.equal(await text(order(page, 'HTR-0008').locator('.shop-order-total')), 'Total R$ 150,00');
+		assert.deepEqual(store.calls.filter(([name]) => name === 'store_order_deliveries').length > 0, true);
+
+		// Payment received asks for the total with the fee.
+		await order(page, 'HTR-0007').locator('button:has-text("Payment received")').click();
+		assert.equal(await text(order(page, 'HTR-0007').locator('.shop-order-ask')), 'R$ 13,00 from Ana is in your account?');
+		await order(page, 'HTR-0007').locator('button:has-text("Back")').click();
+
+		// A new address order rings with its total, fee included.
+		store.orders.push({...store.orders[1], code: 'HTR-0011', id: '00000000-0000-4000-8000-000000000011', name: 'Caio', receipt_path: null, total: 13});
+		await backInFront(page);
+		await toastText(page).waitFor(TIMEOUT);
+		assert.equal(await text(toastText(page)), 'New order HTR-0011 from Caio: 2 items, R$ 13,00');
+		await page.screenshot({fullPage: true, path: `${SHOTS}/shop-orders-delivery.png`});
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	test('without the delivery script the orders show as before', async () => {
+		const {context, errors, page} = await ownerPhone();
+
+		await openShop(page);
+		await order(page, 'HTR-0007').waitFor(TIMEOUT);
+		assert.equal(await page.locator('.shop-order-delivery').count(), 0);
+		assert.equal(await text(order(page, 'HTR-0007').locator('.shop-order-total')), 'Total R$ 5,00');
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	test('a delivered address order offers Delete address, asks once more, and then shows the address deleted', async () => {
+		const done = {...openOrders()[0], code: 'HTR-0005', delivered_at: hours(-3), id: '00000000-0000-4000-8000-000000000005', total: 17};
+		const deliveries = {'HTR-0005': boaVista()};
+		const {context, errors, page, store} = await ownerPhone({delivered: [done], deliveries});
+
+		await openShop(page);
+		await showStage(page, 'delivered');
+		await order(page, 'HTR-0005').locator('.shop-order-forget').waitFor(TIMEOUT);
+		assert.equal(await text(order(page, 'HTR-0005').locator('.shop-order-total')), 'Total R$ 17,00');
+		await order(page, 'HTR-0005').locator('.shop-order-forget').click();
+		assert.equal(await text(order(page, 'HTR-0005').locator('.shop-order-delivery .shop-order-ask')), 'Delete this address for good?');
+		assert.equal(store.calls.filter(([name]) => name === 'forget_order_address').length, 0, 'nothing is sent before the answer');
+		await order(page, 'HTR-0005').locator('.shop-order-delivery button:has-text("Delete")').click();
+		await order(page, 'HTR-0005').locator('.shop-order-address:has-text("Address deleted")').waitFor(TIMEOUT);
+		assert.deepEqual(store.calls.filter(([name]) => name === 'forget_order_address'), [['forget_order_address', 'HTR-0005']]);
+		assert.equal(await text(order(page, 'HTR-0005').locator('.shop-order-delivery-line')), 'Delivery · Boa Vista (Zona 1) · R$ 8,00', 'the bairro and fee stay');
+		assert.equal(await order(page, 'HTR-0005').locator('.shop-order-route').count(), 0);
+		assert.equal(await order(page, 'HTR-0005').locator('.shop-order-forget').count(), 0);
+		assert.equal(deliveries['HTR-0005'].street, null);
 		assert.deepEqual(errors, []);
 		await context.close();
 	});

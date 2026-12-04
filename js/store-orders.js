@@ -34,8 +34,40 @@ async function call(name, args = {}) {
 export async function openOrders() {
 	const data = await call('store_orders_open');
 
-	return Array.isArray(data) ? data : [];
+	return withDeliveries(Array.isArray(data) ? data : []);
 }
+
+// Local delivery by bairro (plans/hotaru-delivery-plan.md): each address
+// order gains order.delivery, {method, bairro, zone, fee_cents, street,
+// number, complement, reference, address_deleted_at}, from the owner-only
+// store_order_deliveries (store-hardening.sql version 7). A hand-off order
+// gets none. When the call fails (the script not run yet, offline), the
+// orders show as before: their totals, which include any fee, still come
+// from the server.
+export async function withDeliveries(orders) {
+	const codes = orders.map((order) => order && order.code).filter(Boolean);
+
+	if (!codes.length) {
+		return orders;
+	}
+
+	let found = {};
+
+	try {
+		const data = await call('store_order_deliveries', {codes});
+
+		found = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+	}
+	catch {
+		return orders;
+	}
+
+	return orders.map((order) => (found[order.code] ? {...order, delivery: found[order.code]} : order));
+}
+
+// "Delete address" on a delivered order (LGPD): the server nulls the
+// address lines and keeps the bairro, zone, and fee.
+export const forgetAddress = (code) => call('forget_order_address', {order_code: code});
 
 export const markPaid = (code) => call('mark_paid', {order_code: code});
 
@@ -64,7 +96,7 @@ export const DELIVERED_DAYS = 30;
 export async function deliveredOrders(days = DELIVERED_DAYS) {
 	const data = await call('store_orders_delivered', {days});
 
-	return Array.isArray(data) ? data : [];
+	return withDeliveries(Array.isArray(data) ? data : []);
 }
 
 // The cards ticked off while putting an order together (Eric, 2026-11-26:
