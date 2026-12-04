@@ -1,5 +1,7 @@
 -- Checks that a delivered order's address is deleted by itself 30 days
--- after delivery (store-hardening.sql version 8,
+-- after delivery, and an expired or cancelled order's right away; that a
+-- retried checkout gets its order back after its bairro is switched off;
+-- and that the owner's order lists say each fee (store-hardening.sql version 8,
 -- plans/hotaru-delivery-plan.md) against plain Postgres: every store
 -- script, then version 7, then orders in each state, then version 8 over
 -- it. The stand-in for Supabase's auth and storage is the one in
@@ -125,6 +127,22 @@ update public.store_orders set delivered_at = now() - interval '29 days' where c
 update public.store_orders set created_at = now() - interval '60 days', paid_at = now() - interval '60 days' where code = t.code('paid');
 update public.store_orders set created_at = now() - interval '60 days' where code = t.code('pend');
 
+-- exp7 and canc7: an address order that expired, and one the owner
+-- cancelled, under version 7, which kept their addresses.
+set role anon;
+insert into t.v select 'exp7', public.place_order(t.cards(7, 7), 'Ana', 'pexp7', delivery => '{"method": "address", "bairro": "Boa Vista", "street": "Rua E7", "number": "7", "complement": "c", "reference": "r"}');
+insert into t.v select 'canc7', public.place_order(t.cards(8, 8), 'Ana', 'pcanc7', delivery => '{"method": "address", "bairro": "Boa Vista", "street": "Rua C7", "number": "8"}');
+reset role;
+update public.store_orders set reserved_until = now() - interval '1 minute' where code = t.code('exp7');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.cancel_order(t.code('canc7'));
+reset role;
+reset request.jwt.claim.sub;
+select private.release_expired();
+select t.ok((select o.status = 'expired' and o.delivery_street = 'Rua E7' from t.o('exp7') o), 'UPGRADE: version 7 expires an order and keeps its address');
+select t.ok((select o.status = 'cancelled' and o.delivery_street = 'Rua C7' from t.o('canc7') o), 'UPGRADE: version 7 cancels an order and keeps its address');
+
 -- ============================================== version 8 over version 7
 
 \ir ../supabase/store-hardening.sql
@@ -145,6 +163,55 @@ select t.ok((select o.delivery_street = 'Rua 29' and o.delivery_address_deleted_
 select t.ok((select o.delivery_street = 'Rua P' and o.delivery_address_deleted_at is null from t.o('paid') o), 'KEEP: paid 60 days ago, not delivered, the address stays');
 select t.ok((select o.delivery_street = 'Rua Q' and o.delivery_address_deleted_at is null and o.status = 'pending' from t.o('pend') o), 'KEEP: pending, placed 60 days ago, the address stays');
 select t.ok((t.o('hand')).delivery_address_deleted_at is null, 'KEEP: a hand-off order is not touched');
+select t.ok((select o.delivery_street is null and o.delivery_number is null and o.delivery_complement is null and o.delivery_reference is null
+	and o.delivery_address_deleted_at is not null and o.delivery_address_deleted_auto and o.delivery_fee_cents = 800 from t.o('exp7') o), 'ENDED: an order expired under version 7 loses its address on the next call');
+select t.ok((select o.delivery_street is null and o.delivery_address_deleted_auto from t.o('canc7') o), 'ENDED: an order cancelled under version 7 loses its address on the next call');
+
+-- Under version 8, release_expired deletes the address of the order it
+-- expires, at once.
+set role anon;
+insert into t.v select 'exp8', public.place_order(t.cards(11, 11), 'Ana', 'pexp8', delivery => '{"method": "address", "bairro": "Boa Vista", "street": "Rua E8", "number": "11"}');
+reset role;
+update public.store_orders set reserved_until = now() - interval '1 minute' where code = t.code('exp8');
+select private.release_expired();
+select t.ok((select o.status = 'expired' and o.delivery_street is null and o.delivery_number is null and o.delivery_address_deleted_auto from t.o('exp8') o), 'ENDED: release_expired deletes the address of the order it expires');
+
+-- cancel_order deletes the address of the order it cancels, with no other
+-- call after it.
+set role anon;
+insert into t.v select 'canc8', public.place_order(t.cards(12, 12), 'Ana', 'pcanc8', delivery => '{"method": "address", "bairro": "Boa Vista", "street": "Rua C8", "number": "12", "reference": "r"}');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.cancel_order(t.code('canc8'));
+reset role;
+reset request.jwt.claim.sub;
+select t.ok((select o.status = 'cancelled' and o.delivery_street is null and o.delivery_reference is null and o.delivery_address_deleted_at is not null and o.delivery_address_deleted_auto from t.o('canc8') o), 'ENDED: cancel_order deletes the address of the order it cancels');
+
+-- A checkout retried after its bairro is switched off gets its order back
+-- instead of "We do not deliver to this bairro yet."
+set role anon;
+insert into t.v select 'req1', public.place_order(t.cards(13, 13), 'Ana', 'preq', request_id => '20000000-0000-0000-0000-000000000001', delivery => '{"method": "address", "bairro": "Boa Vista", "street": "Rua R", "number": "13"}');
+reset role;
+update public.store_delivery_zones set active = false where bairro = 'Boa Vista';
+set role anon;
+insert into t.v select 'req2', public.place_order(t.cards(13, 13), 'Ana', 'preq', request_id => '20000000-0000-0000-0000-000000000001', delivery => '{"method": "address", "bairro": "Boa Vista", "street": "Rua R", "number": "13"}');
+select t.err($$select public.place_order(t.cards(14, 14), 'Ana', 'preq2', request_id => '20000000-0000-0000-0000-000000000002', delivery => '{"method": "address", "bairro": "Boa Vista", "street": "Rua R", "number": "14"}')$$, '22023', 'RETRY: a new checkout to a switched-off bairro is still refused');
+reset role;
+update public.store_delivery_zones set active = true where bairro = 'Boa Vista';
+select t.ok((select a.j ->> 'code' = b.j ->> 'code' and (b.j ->> 'delivery_fee')::numeric = 8 from t.v a, t.v b where a.k = 'req1' and b.k = 'req2'), 'RETRY: a retry after the bairro is switched off returns the order already placed');
+select t.ok((select count(*) = 1 from public.store_orders o where o.request_id = '20000000-0000-0000-0000-000000000001'), 'RETRY: still one order');
+
+-- The owner's order lists say each order's delivery fee.
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into t.v select 'open', public.store_orders_open();
+insert into t.v select 'delivered', public.store_orders_delivered(30);
+reset role;
+reset request.jwt.claim.sub;
+select t.ok((select (e ->> 'delivery_fee_cents')::int = 800 from t.v, jsonb_array_elements(j) e where k = 'open' and e ->> 'code' = t.code('req1')), 'FEE: store_orders_open says an address order''s delivery_fee_cents');
+select t.ok((select bool_and(e ? 'delivery_fee_cents') from t.v, jsonb_array_elements(j) e where k = 'open'), 'FEE: store_orders_open says delivery_fee_cents on every order');
+select t.ok((select (e ->> 'delivery_fee_cents')::int = 800 from t.v, jsonb_array_elements(j) e where k = 'delivered' and e ->> 'code' = t.code('d29')), 'FEE: store_orders_delivered says an address order''s delivery_fee_cents');
 
 -- Idempotent: a second pass changes nothing.
 insert into t.v select 'at31', to_jsonb((t.o('d31')).delivery_address_deleted_at);
@@ -174,6 +241,13 @@ reset role;
 -- Running version 8 again is safe.
 \ir ../supabase/store-hardening.sql
 select t.ok(private.store_verify() = 'store ok', 'VERIFY: version 8 runs again cleanly');
+
+-- store-order-stages.sql run again (the M6 marker does not refuse it)
+-- drops delivery_fee_cents from store_orders_delivered, and is named.
+\ir ../supabase/store-order-stages.sql
+select t.err($$select private.store_verify()$$, 'P0001', 'VERIFY: store_verify names a store_orders_delivered without the fee');
+\ir ../supabase/store-hardening.sql
+select t.ok(private.store_verify() = 'store ok', 'VERIFY: version 8 puts the fee back');
 
 -- An older store-orders.sql run on purpose drops the lazy call, and is named.
 set store.allow_rerun = on;

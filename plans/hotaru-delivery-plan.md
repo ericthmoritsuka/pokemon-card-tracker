@@ -39,21 +39,24 @@ limits, kits); `store_settings` (`store-consignment.sql`, one row); `order_statu
    not the buyer's Meus pedidos, which shows neither name nor phone today and so shows no address
    either (it shows the method and the fee). The browser does not keep the address after the order
    closes. The Shop has **Delete address** on an order that is over, and the server deletes a
-   delivered order's address by itself 30 days after delivery (decision 1a). No delivery origin is stored
+   delivered order's address by itself 30 days after delivery, and an expired or cancelled order's
+   right away (decision 1a). No delivery origin is stored
    anywhere: the route link lets Maps start from the phone's own location, and Eric's home address
    appears nowhere in code, SQL, plans, tests, or commits.
 1. **1a. Automatic deletion (Eric, 2026-12-04; store-hardening.sql version 8).** 30 days after an
    order is Delivered, `private.forget_delivered_addresses()` nulls exactly what Delete address
    nulls (street, number, complement, reference), sets `delivery_address_deleted_at`, and sets
    `delivery_address_deleted_auto = true`. Bairro, zone, and fee stay. The clock is
-   `store_orders.delivered_at`, which `mark_delivered` sets once and nothing clears. Only paid,
-   delivered orders are touched; pending, paid-but-undelivered, cancelled, and expired orders are
-   not. No pg_cron: it runs lazily, like expiry, from `private.release_expired()` (every public
-   call: `place_order`, `order_status`, and the others that already call it) and from
-   `store_order_deliveries` (the Shop's Orders tab), over a partial index of the addresses still
-   kept. The Shop reads "Address kept until <date>" under a delivered address and "Address deleted
+   `store_orders.delivered_at`, which `mark_delivered` sets once and nothing clears. An order that
+   expires or is cancelled will never be delivered, so its address goes at once, the same way (Eric,
+   2026-12-04, review of version 8). Pending and paid-but-undelivered orders keep theirs. No
+   pg_cron: it runs lazily, like expiry, from `private.release_expired()` (every public call:
+   `place_order`, `order_status`, and the others that already call it; it also covers the orders it
+   expires), from `cancel_order`, and from `store_order_deliveries` (the Shop's Orders tab), over a
+   partial index of the addresses still kept. The Shop reads "Address kept until <date>" under a delivered address and "Address deleted
    automatically 30 days after delivery" once the server has deleted it ("Address deleted" after
-   a manual delete).
+   a manual delete). An expired or cancelled order is on neither of the Shop's lists, so that label
+   is never shown for one.
 1. **Where zones are edited: HOTARU's `admin.html`, a new Entrega tab.** That is where Eric already
    manages what the store shows (sealed products, featured, blog); the tracker's Shop handles cards,
    kits, consignment, and orders. The Shop reads deliveries but does not edit zones.
@@ -86,6 +89,7 @@ owner-only with it.
 | `save_delivery_settings(settings jsonb)` | owner | `{note, free_above_cents}` |
 | `store_order_deliveries(codes text[])` | owner | `{code: {method, bairro, zone, fee_cents, street, number, complement, reference, address_deleted_at}}` for the address orders named. Its own call rather than fields on `store_orders_open` and `store_orders_delivered`, which older scripts write again (the reason `store-order-stages.sql` gives) |
 | `forget_order_address(order_code text)` | owner | Delete address: nulls street, number, complement, and reference, keeps bairro, zone, and fee; refused while the order is open (pending, or paid and not delivered) |
+| `store_orders_open()`, `store_orders_delivered(days)` | owner | Replaced in version 8 to add `delivery_fee_cents` per order, so the logged sale leaves the fee out even when `store_order_deliveries` fails; older clients ignore it |
 | `order_status(tokens uuid[])` | anyone with a token | Replaced to add `delivery_method` and `delivery_fee`; no address |
 
 ### place_order
@@ -207,8 +211,8 @@ quintas, depois das 18h". Empty shows nothing.
 **3. Free delivery from what amount?** On the items' subtotal, fee excluded. Example: R$ 100,00.
 Empty means never free.
 
-**4. Address retention.** Decided 2026-12-04: deleted automatically 30 days after Delivered
-(decision 1a, version 8). Tested by `tests/store-address-autodelete-sql-check.sh`, which also
+**4. Address retention.** Decided 2026-12-04: deleted automatically 30 days after Delivered, and
+at once when the order expires or is cancelled (decision 1a, version 8). Tested by `tests/store-address-autodelete-sql-check.sh`, which also
 upgrades a version 7 database.
 
 **Steps for Eric:** run `store-hardening.sql`; optionally run the suggested seed; edit the zones,

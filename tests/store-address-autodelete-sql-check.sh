@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks that a delivered order's address is deleted by itself 30 days after
-# delivery (store-hardening.sql version 8, plans/hotaru-delivery-plan.md):
+# delivery, and an expired or cancelled order's at once, (store-hardening.sql version 8, plans/hotaru-delivery-plan.md):
 # every store script, then version 7 of store-hardening.sql (from git), then
 # orders delivered 31 and 29 days ago, paid, and pending, then version 8 over
 # it (tests/store-address-autodelete-sql-check.sql). Then it moves the 30-day
@@ -89,3 +89,6 @@ mutation_check KEEP "s|o.delivered_at < now() - interval '30 days'|o.delivered_a
 
 # 32 days: the order delivered 31 days ago keeps its address too long.
 mutation_check WIPE "s|o.delivered_at < now() - interval '30 days'|o.delivered_at < now() - interval '32 days'|"
+
+# Without the ended orders: an expired or cancelled order keeps its address.
+mutation_check ENDED "s|or o.status in ('expired', 'cancelled'));|or (o.status in ('expired', 'cancelled') and false));|"
