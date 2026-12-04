@@ -15,6 +15,23 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-04 (v143)
+
+- **v143:** Near Mint and Portuguese for new copies. `108c19e` `dd40ebe` `eff01da` `c134c0e` `a880ef7` `41d9b57` `2271f8f`
+  - New (Eric: most of his cards are Near Mint and Brazilian Portuguese, the rest are exceptions he changes): a copy added
+    on a card page, by hand, from a trade, or from the scanner starts in Near Mint and Portuguese (`js/copy-defaults.js`).
+    A catalog with no Portuguese print keeps its own language; an imported row keeps what it carries (monprice rows get
+    Near Mint; the app's own CSV restore adds nothing, as a backup should).
+  - Changed: in the scanner, a language picked carries to later cards of that tray only, until it is saved or
+    discarded; the next tray starts in Portuguese (Korean for a card whose label reads no Latin text). The old
+    remembered picks in localStorage are removed.
+  - New: once per account, copies with no condition from the silver-border era (series sv, me, SV, M, or any series
+    released on or after 2023-01-20; not TCG Pocket or hand-made cards) are set to Near Mint, with one toast giving the
+    count. Older cards are untouched. It runs only after a sync, records `settings.condition_backfill`, never runs
+    again (so a copy set back to Not set stays), records nothing for an account with no copies, and stops without
+    writing if its person signs out or changes mid-run. Changed ids are kept in `card-tracker:condition-backfill`.
+  - Suite: 194 files, 193 pass at -P 3; photo-adjust-browser failed under load and passes alone.
+
 ### 2026-12-04 (v142)
 
 - **v142:** Shop order lines name a copy's finish every time. `69d7a77` `4815b17` `e592779`
