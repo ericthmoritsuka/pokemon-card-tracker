@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import {changedDetailRecords} from '../js/catalog.js';
 import {mergeDocuments, mergeEntries, restoreEntry, validVersion} from '../js/merge.js';
 
 // js/dom.js (reached through the filter bar) listens for errors on window.
@@ -328,4 +329,16 @@ test('collections follow their order; ones with none go last, by name', () => {
 	];
 
 	assert.deepEqual(sortCollections(list).map((item) => item.id), ['m', 'z', 'a', 'b']);
+});
+
+test('changedDetailRecords leaves out the details the index already holds as they are', () => {
+	const pending = {catalog: 'international', category: 'Pokemon', dex_ids: [], id: 'tsa1-201', illustrator: null, rarity: 'Rare', types: ['Psychic']};
+	const index = new Map([['international|tsa1-201', {...pending, localizations: {en: {name: 'Mew'}}, set_id: 'tsa1'}]]);
+
+	// A Pokémon still waiting on its number, read again from the saved
+	// answer: nothing new, so nothing to save and no redraw.
+	assert.deepEqual(changedDetailRecords([pending], index), []);
+	assert.deepEqual(changedDetailRecords([{...pending, dex_ids: [151]}], index), [{...pending, dex_ids: [151]}]);
+	assert.equal(changedDetailRecords([{...pending, id: 'tsa1-202'}], index).length, 1);
+	assert.equal(changedDetailRecords([pending], new Map([['international|tsa1-201', {catalog: 'international', id: 'tsa1-201'}]])).length, 1);
 });

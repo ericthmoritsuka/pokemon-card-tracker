@@ -277,6 +277,48 @@ describe('Collections', () => {
 		await context.close();
 	});
 
+	test('a favorites rule holding a Pokémon with no Pokédex number yet stays still once drawn', async () => {
+		// Eric, 2026-12-04: the tiles of his "star cards" collection blinked.
+		// A Pokémon TCGdex lists with no dexId stays pending (js/catalog.js
+		// dexPending), so every look asked for its set's details again; the
+		// saved answer came back as a "new" index, and the screen read again,
+		// redrew, and asked again, without end.
+		const cards = [...STAR_CARDS, {catalog: 'international', category: 'Pokemon', dexId: [], id: 'tsa1-201', market: 3, names: {en: 'Mew new'}, rarity: 'Rare', set: CARDS[0].set, types: ['Psychic']}];
+		const copies = [...COPIES_PLUS, star('c-14', 'tsa1-201', {is_favorite: true})];
+		const {context, errors, page} = await phone({cards, copies});
+
+		await openCollections(page);
+		await page.click('#collections-new');
+		await page.locator('#collection-editor[open]').waitFor(TIMEOUT);
+		await page.fill('#col-name', 'star cards');
+		await page.check('#col-kind-rule');
+		await page.check('#col-favorite');
+		await page.waitForFunction(() => /2 cards match now/.test(document.getElementById('col-preview').textContent), null, TIMEOUT);
+		await page.click('#col-save');
+		await page.waitForFunction(() => document.querySelectorAll('.card-grid .tile').length === 2, null, TIMEOUT);
+		await page.waitForTimeout(1500);
+		await page.evaluate(() => {
+			window.__added = 0;
+			new MutationObserver((list) => {
+				for (const record of list) {
+					for (const node of record.addedNodes) {
+						if (node.nodeType === 1 && (node.matches('.tile, img') || node.querySelector('.tile, img'))) {
+							window.__added++;
+						}
+					}
+				}
+			}).observe(document.querySelector('.card-grid').parentNode, {childList: true, subtree: true});
+		});
+		await page.waitForTimeout(5000);
+
+		const added = await page.evaluate(() => window.__added);
+
+		console.log(`    tiles or images added while idle: ${added}`);
+		assert.equal(added, 0, 'the grid redrew while nothing changed');
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
 	test('counts say cards where they mean cards and copies where they mean copies, as My Cards does', async () => {
 		// A second English copy of the Special illustration rare Charizard: two
 		// cards fit the Star rule, held as three copies.
@@ -653,6 +695,77 @@ async function familyDevice(memberDoc) {
 
 	return {context, errors, member, page};
 }
+
+describe('A collection with sync running', () => {
+	test('signed in, a favorites rule stays still and the sync settles', async () => {
+		const fake = new FakeSupabase();
+		const owner = fake.addUser('owner@example.test');
+		const context = await browser.newContext({serviceWorkers: 'block', viewport: {height: 844, width: 390}});
+		const cards = [...STAR_CARDS, {catalog: 'international', category: 'Pokemon', dexId: [], id: 'tsa1-201', market: 3, names: {en: 'Mew new'}, rarity: 'Rare', set: CARDS[0].set, types: ['Psychic']}];
+		const collection = {created_at: at(1), deleted_at: null, entry_ids: {}, id: 'sc-1', kind: 'rule', name: 'star cards', rule: {favorite: true}, updated_at: at(1)};
+		const copies = [...COPIES_PLUS, star('c-14', 'tsa1-201', {is_favorite: true})];
+
+		await fakeServices(context, {cards});
+		await fakePokeApi(context);
+		await fake.attach(context, 'owner');
+		await wireCollections(context);
+
+		const page = await context.newPage();
+		const errors = [];
+
+		page.on('pageerror', (err) => errors.push(err.message));
+		// A set list in the Scarlet & Violet era, so the one-time condition
+		// backfill (js/condition-backfill.js) runs and records itself after
+		// the first sync rather than waiting for one.
+		const series = () => [{id: 'sv', name: 'Scarlet & Violet', releaseDate: '2023-03-31', sets: [CARDS[0].set, CARDS[5].set].map((set) => ({cardCount: {}, code: null, id: set.id, logo: null, name: set.name, releaseRank: null, symbol: null}))}];
+		const records = Object.fromEntries(['en', 'ja', 'ko'].map((lang) => [`setlist4:${lang}`, {at: Date.now(), data: series()}]));
+
+		await seed(page, server.origin, {binders: [], copies, index: indexRecords(cards), records});
+		await page.evaluate(async (entry) => {
+			const {mergeIntoLocal} = await import(`${location.origin}/pokemon-card-tracker/js/collection.js`);
+
+			await mergeIntoLocal({collections: [entry]});
+		}, collection);
+		await page.goto(url('signin'));
+		await page.fill('#signin-email', owner.email);
+		await page.click('button:has-text("Send link")');
+		await page.waitForSelector('#check-email');
+		await page.goto(`${server.origin}${BASE}?code=${fake.issueCode(owner.email)}`);
+		await page.waitForSelector('#account.avatar');
+		await page.goto(url('collections/sc-1'));
+		await page.waitForFunction(() => document.querySelectorAll('.card-grid .tile').length === 2, null, TIMEOUT);
+		await page.waitForFunction(() => document.getElementById('sync-status')?.textContent === 'Synced', null, TIMEOUT);
+		await page.waitForTimeout(3000);
+		await page.evaluate(() => {
+			window.__added = 0;
+			window.__status = [];
+			new MutationObserver((list) => {
+				for (const record of list) {
+					for (const node of record.addedNodes) {
+						if (node.nodeType === 1 && (node.matches('.tile, img') || node.querySelector('.tile, img'))) {
+							window.__added++;
+						}
+					}
+				}
+			}).observe(document.querySelector('.card-grid').parentNode, {childList: true, subtree: true});
+			new MutationObserver(() => window.__status.push(document.getElementById('sync-status').textContent))
+				.observe(document.getElementById('sync-status'), {characterData: true, childList: true, subtree: true});
+		});
+
+		const before = fake.log.length;
+
+		await page.waitForTimeout(8000);
+
+		const {added, status} = await page.evaluate(() => ({added: window.__added, status: window.__status}));
+
+		console.log(`    backfill record: ${JSON.stringify([...fake.documents.values()].map((row) => row.doc && row.doc.settings && row.doc.settings.condition_backfill))}`);
+		console.log(`    signed in, idle: ${added} tiles or images added, ${status.length} sync status changes, ${fake.log.length - before} requests to Supabase`);
+		assert.equal(added, 0, 'the grid redrew while nothing changed');
+		assert.ok(status.length <= 2, `the sync status flipped: ${status.join(', ')}`);
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+});
 
 describe('A family member\'s collections', () => {
 	test('read only: the list, a hand-picked one, and no way to change them', async () => {
