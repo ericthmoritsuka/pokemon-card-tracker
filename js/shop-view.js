@@ -2004,6 +2004,24 @@ export function shopView(root) {
 
 		return copy ? finishName(copy, {card_id: copy.card_id, catalog: copy.catalog || 'international'}) : null;
 	};
+	// A card's record read after the orders were drawn (fillRecords) can
+	// name the finish of a copy listed without one (itemFinish): the orders
+	// are drawn again when one of their lines is such a copy of that card,
+	// so a line does not name its finish on one visit and not the next
+	// (2026-12-04).
+	function refreshOrderFinishes(cardId) {
+		if (ordersBox.hidden || !orderDoc) {
+			return;
+		}
+
+		const copies = new Set((orderDoc.cards || []).filter((copy) => copy && copy.card_id === cardId).map((copy) => copy.id));
+		const names = (order) => (order.items || []).some((entry) => !entry.finish && copies.has(entry.listing_id));
+
+		if (copies.size && (orders.some(names) || deliveredList.some(names))) {
+			drawOrders();
+		}
+	}
+
 	const itemLine = (item) => (item.kind === 'sealed'
 		? [item.name, item.set_name, item.language ? languageLabel(item.language) : null, 'Sealed'].filter(Boolean).join(' · ')
 		: [item.name, item.number ? `#${item.number}` : null, itemFinish(item), item.set_name, item.language ? languageLabel(item.language) : null, item.condition,
@@ -2898,6 +2916,7 @@ export function shopView(root) {
 
 					patchSuggestions(read.map((group) => group.key));
 					refreshFinishes(read);
+					refreshOrderFinishes(item.cardId);
 				}
 			}
 			catch {

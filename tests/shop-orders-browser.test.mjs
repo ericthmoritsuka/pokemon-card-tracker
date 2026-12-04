@@ -189,7 +189,7 @@ async function ownerPhone(options) {
 	const user = fake.addUser('owner@example.test');
 	const context = await browser.newContext({serviceWorkers: 'block', viewport: {height: 844, width: 390}});
 
-	await fakeServices(context);
+	await fakeServices(context, {delayMs: (options && options.tcgdexDelayMs) || 0});
 	await fakePokeApi(context);
 	await fake.attach(context, 'owner');
 	fake.documents.set(user.id, {
@@ -322,12 +322,23 @@ describe('Shop orders', () => {
 		assert.equal(await text(order(page, 'HTR-0007').locator('.shop-order-total')), 'Total R$ 5,00');
 
 		// Each card names its finish: the listing's, or on a listing
-		// published without one, the copy's (c-03 is a Reverse Holofoil;
-		// c-04 has none set, so its line names none).
-		assert.deepEqual((await order(page, 'HTR-0007').locator('.shop-order-items > li').allTextContents()).map(plain), [
+		// published without one, the copy's as the Shop names it (c-03 is a
+		// Reverse Holofoil; c-04 has none set, and the Shop names it by the
+		// card's only priced finish, Normal, once it has read the card's
+		// record). The record is read in the background (shop-view.js
+		// fillRecords), so the line is waited for: read at once, it named no
+		// finish on a busy machine and Normal on an idle one (2026-12-04).
+		const lines = async () => (await order(page, 'HTR-0007').locator('.shop-order-items > li').allTextContents()).map(plain);
+		const expected = [
 			'Charmander · #004 · Reverse Holofoil · Test Alpha · English · Near Mint · R$ 2,50',
-			'Charmander · #004 · Test Alpha · English · Near Mint · R$ 2,50',
-		]);
+			'Charmander · #004 · Normal · Test Alpha · English · Near Mint · R$ 2,50',
+		];
+
+		for (const end = Date.now() + TIMEOUT.timeout; JSON.stringify(await lines()) !== JSON.stringify(expected) && Date.now() < end;) {
+			await page.waitForTimeout(100);
+		}
+
+		assert.deepEqual(await lines(), expected);
 		await page.screenshot({fullPage: true, path: `${SHOTS}/shop-orders-list.png`});
 
 		// The receipt opens in a new tab through a signed link.
@@ -341,6 +352,29 @@ describe('Shop orders', () => {
 		assert.deepEqual(await shownCodes(page), ['HTR-0006']);
 		assert.equal(await text(order(page, 'HTR-0006').locator('.shop-order-state')), 'Paid · separating');
 		assert.equal(await order(page, 'HTR-0006').locator('button:has-text("Log the sale")').count(), 1);
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	// The card's record read after the orders were drawn (shop-view.js
+	// fillRecords, refreshOrderFinishes): the line of a copy listed without a
+	// finish comes to name the card's only priced finish, as it does when
+	// the record was read first (2026-12-04: it stayed without one).
+	test('a copy listed without a finish is named once the card\'s record arrives after the orders are shown', async () => {
+		const {context, errors, page} = await ownerPhone({tcgdexDelayMs: 6000});
+
+		await openShop(page);
+		await order(page, 'HTR-0007').waitFor(TIMEOUT);
+
+		// TCGdex answers 6 s late, so the orders are drawn first.
+		const line = () => order(page, 'HTR-0007').locator('.shop-order-items > li').nth(1);
+
+		await page.waitForFunction(() => {
+			const item = document.querySelectorAll('#order-HTR-0007 .shop-order-items > li')[1];
+
+			return item && /· Normal ·/.test(item.textContent);
+		}, null, TIMEOUT);
+		assert.equal(await text(line()), 'Charmander · #004 · Normal · Test Alpha · English · Near Mint · R$ 2,50');
 		assert.deepEqual(errors, []);
 		await context.close();
 	});
