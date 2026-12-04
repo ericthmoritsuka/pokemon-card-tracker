@@ -773,11 +773,10 @@ describe('a session the server stops accepting', () => {
 		const owner = fake.addUser('owner@example.test');
 		const {context, errors, page} = await device(fake, 'owner');
 
-		// With a condition, so the one-time Near Mint backfill
-		// (js/condition-backfill.js) has nothing to write: the fake series is
-		// dated 2026, which it counts as Scarlet & Violet on, and its write
-		// would be a second change waiting.
-		await seedLocal(page, documentWith([entry('o-1', {card_id: 'tst1-001', condition: 'Near Mint'})]));
+		// The one-time Near Mint backfill (js/condition-backfill.js) already
+		// recorded, so it writes nothing: its write would be a second change
+		// waiting.
+		await seedLocal(page, documentWith([entry('o-1', {card_id: 'tst1-001'})], {settings: {condition_backfill: {at: AT, count: 0}, updated_at: AT}}));
 		await signIn(page, fake, owner.email);
 		await waitForSynced(page);
 
