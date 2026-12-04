@@ -23,6 +23,16 @@ export const RELEASES = [
 	{
 		date: '2026-12-04',
 		items: [
+			'My Cards can filter by condition, Not set included, and Select all can set a condition on many copies at once. Only the copies your filters show change.',
+			'A collection made from a rule, such as your favourites, no longer blinks when it holds a card still waiting on its Pokédex number.',
+			'Adding a card to a binder made from a list now opens that binder every time.',
+			'In the Shop, a buyer\'s address is deleted 30 days after delivery, or right away when the order expires or is cancelled, and a sale logged in Trades leaves the delivery fee out.',
+		],
+		version: 'v144',
+	},
+	{
+		date: '2026-12-04',
+		items: [
 			'New copies start in Near Mint and Portuguese, in the scanner, on a card page, and by hand. Change the few that are not.',
 			'In the scanner, a language you pick carries to the next cards of that scan only. The next scan starts in Portuguese again.',
 			'Once, your copies from Scarlet & Violet on that had no condition are set to Near Mint. Older cards are left as they were for you to check.',
