@@ -23,10 +23,14 @@ export function addressDelivery(order) {
 	return delivery && delivery.method === 'address' ? delivery : null;
 }
 
-// The fee in reais (0 for a hand-off).
+// The fee in reais (0 for a hand-off). order.delivery comes from a separate
+// call that the Shop skips when it fails, so without it the fee is read
+// from the order list's own delivery_fee_cents (store_orders_open and
+// store_orders_delivered, store-hardening.sql v8); else a fee would be
+// logged as part of the sale.
 export function deliveryFee(order) {
 	const delivery = addressDelivery(order);
-	const cents = delivery ? Number(delivery.fee_cents) : 0;
+	const cents = delivery ? Number(delivery.fee_cents) : order && !order.delivery ? Number(order.delivery_fee_cents) : 0;
 
 	return Number.isFinite(cents) && cents > 0 ? cents / 100 : 0;
 }
