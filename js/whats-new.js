@@ -23,6 +23,15 @@ export const RELEASES = [
 	{
 		date: '2026-12-03',
 		items: [
+			'The sun button beside the torch makes the scanner\'s picture darker or brighter, for when the light washes a card out or leaves it too dark.',
+			'Each lens remembers its own brightness. Set it back to 0 and it starts at 0 again.',
+			'On a phone whose camera cannot change its brightness there is no sun button, and This camera in Scanner settings says why.',
+		],
+		version: 'v140',
+	},
+	{
+		date: '2026-12-03',
+		items: [
 			'While the scanner reads a card, its tile shows the card under a loading ring instead of a blank space.',
 			'The lens button beside the torch shows which lens is in use and lets you switch, when your phone has more than one rear lens.',
 			'Each lens shows what it does, such as its megapixels and how close it focuses, once it has been used. Check all lenses, in Scanner settings under This camera, reads them all at once.',

@@ -187,7 +187,8 @@ export function cameraLines(details) {
 // only turn the torch on or off): the camera's exposure compensation, in
 // EV, where it offers a range (caps.exposureCompensation, min under max).
 // Exposure itself stays automatic: a manual exposure gave black frames on
-// some phones (2026-10-09). {min, max, step} or null.
+// some phones (holder mode, 2026-10-09: holdFocus's comment, removed with it
+// in 512f2ed; see 2e92173:js/scan/camera.js). {min, max, step} or null.
 export function exposureRange(caps) {
 	const range = caps && caps.exposureCompensation;
 
