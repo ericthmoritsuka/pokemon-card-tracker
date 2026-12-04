@@ -343,6 +343,7 @@ export function copyClaims(doc) {
 		const picks = picksOf(doc && doc.binder_picks, binder.id);
 		const skips = skipsOf(doc && doc.binder_picks, binder.id);
 		const keys = currentKeys(binder, snapshot, doc, liveCards);
+		const forms = Boolean(binder.rule && binder.rule.forms);
 
 		keys.forEach((key, index) => {
 			if (!key) {
@@ -367,13 +368,13 @@ export function copyClaims(doc) {
 				storedSomewhere.add(usable);
 			}
 
-			defaults.push({pocket: {...pocket, rank: defaultRank(key)}, skipped, stored: usable});
+			defaults.push({forms, pocket: {...pocket, rank: defaultRank(key)}, skipped, stored: usable});
 		});
 	}
 
 	defaults.sort((a, b) => (outranks(a.pocket, b.pocket) ? -1 : outranks(b.pocket, a.pocket) ? 1 : 0));
 
-	for (const {pocket, skipped, stored} of defaults) {
+	for (const {forms, pocket, skipped, stored} of defaults) {
 		let entryId = null;
 
 		if (stored) {
@@ -385,7 +386,7 @@ export function copyClaims(doc) {
 		// the pocket still holds a free copy that fits it, as its next
 		// refresh would show.
 		if (!entryId) {
-			entryId = firstFree(fits.get(baseKey(pocket.key)), {skipped, storedSomewhere, taken});
+			entryId = firstFree(fits.get(fitKey(pocket.key, forms)), {skipped, storedSomewhere, taken});
 		}
 
 		if (entryId) {
@@ -479,6 +480,12 @@ function sourceTest(source, doc) {
 // card in one language) some list pocket stored for that Pokémon (sold copies count), or of a
 // hand-made card picked as it. Map key -> copies, newest first, then the
 // larger id, so every phone picks the same one. Worked out once per call.
+//
+// One pocket per form (js/forms.js): a print a form pocket stored
+// ("dex:678:female") fits that pocket, and the Pokémon's own ("dex:678")
+// in a binder without the switch, which holds every form. A binder with
+// the switch on reads its first pocket as "dex:678#first" (fitKey): the
+// Pokémon's prints less those some form pocket stored, as it draws them.
 function pocketCopies(generated, allCards, liveCards) {
 	// A Pokémon's pocket knows a print in one language, as its list reads it.
 	const cardOf = new Map(allCards.map((entry) => [entry.id, printKey(entry)]));
@@ -491,12 +498,22 @@ function pocketCopies(generated, allCards, liveCards) {
 		dexOf.get(print).add(key);
 	};
 
+	// "dex:678|print" for each print some form pocket of dex:678 stored.
+	const ofForm = new Set();
+
 	for (const binder of generated) {
 		const shown = binder.snapshot && binder.snapshot.shown && typeof binder.snapshot.shown === 'object' ? binder.snapshot.shown : {};
 
 		for (const [key, id] of Object.entries(shown)) {
-			if (/^dex:\d+$/.test(baseKey(key)) && cardOf.has(id)) {
-				addDex(cardOf.get(id), baseKey(key));
+			const dex = /^(dex:\d+)(?::([a-z]+))?$/.exec(baseKey(key));
+
+			if (dex && cardOf.has(id)) {
+				addDex(cardOf.get(id), dex[1]);
+
+				if (dex[2]) {
+					addDex(cardOf.get(id), dex[0]);
+					ofForm.add(`${dex[1]}|${cardOf.get(id)}`);
+				}
 			}
 		}
 	}
@@ -526,10 +543,22 @@ function pocketCopies(generated, allCards, liveCards) {
 
 		for (const key of dexOf.get(printKey(entry)) || []) {
 			add(key, entry);
+
+			if (/^dex:\d+$/.test(key) && !ofForm.has(`${key}|${printKey(entry)}`)) {
+				add(`${key}#first`, entry);
+			}
 		}
 	}
 
 	return out;
+}
+
+// The key of pocketCopies' map for a pocket: its own, but a Pokémon's first
+// pocket in a binder with one pocket per form takes no copy of its forms.
+function fitKey(pocketKey, forms) {
+	const key = baseKey(pocketKey);
+
+	return forms && /^dex:\d+$/.test(key) ? `${key}#first` : key;
 }
 
 // The first copy free for a pocket: one no pocket stored first, then any.

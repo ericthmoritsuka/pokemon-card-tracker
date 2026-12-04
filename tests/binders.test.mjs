@@ -569,6 +569,32 @@ describe('copies in use in a binder (Eric, 2026-11-24)', () => {
 	});
 });
 
+describe('one pocket per form in the claims (v145 review)', () => {
+	// Female Meowstic swsh12-082: f1 and f2 are copies of that print.
+	const meowstic = (id, fields = {}) => card(id, {card_id: 'swsh12-082', ...fields});
+	const formsBinder = (id, created, shown, fields = {}) => binderOf(id, {created_at: at(created), name: id, rule: {forms: true, order: 'dex', source: {id: 'cats', kind: 'checklist'}}, snapshot: {at: at(created), keys: ['dex:678', 'dex:678:female'], rule_key: 'x', shown}, ...fields});
+	const plainBinder = (id, created, shown) => binderOf(id, {created_at: at(created), name: id, rule: {order: 'dex', source: {id: 'cats', kind: 'checklist'}}, snapshot: {at: at(created), keys: ['dex:678'], rule_key: 'x', shown}});
+	const where = (doc) => copyClaims(doc).map((claim) => [claim.binderName, claim.key, claim.entryId]).sort();
+
+	test('a form pocket claims a copy of a print another form pocket stored', () => {
+		const doc = {binder_picks: [], binders: [formsBinder('older', 1, {'dex:678:female': 'f1'}), formsBinder('newer', 2, {})], cards: [meowstic('f1'), meowstic('f2')]};
+
+		assert.deepEqual(where(doc), [['newer', 'dex:678:female', 'f2'], ['older', 'dex:678:female', 'f1']]);
+	});
+
+	test('the first pocket of a binder with forms on claims no copy of a form', () => {
+		const doc = {binder_picks: [], binders: [formsBinder('forms', 1, {'dex:678:female': 'f1'}), plainBinder('plain', 3, {'dex:678': 'f2'})], cards: [meowstic('f1'), meowstic('f2')]};
+
+		assert.deepEqual(where(doc), [['forms', 'dex:678:female', 'f1'], ['plain', 'dex:678', 'f2']], 'the plain binder keeps the female copy it showed');
+	});
+
+	test('a binder with forms off still takes a female copy in its one pocket', () => {
+		const doc = {binder_picks: [], binders: [formsBinder('forms', 1, {'dex:678:female': 'f1'}), plainBinder('plain', 3, {})], cards: [meowstic('f1'), meowstic('f2')]};
+
+		assert.deepEqual(where(doc), [['forms', 'dex:678:female', 'f1'], ['plain', 'dex:678', 'f2']]);
+	});
+});
+
 describe('one copy, one pocket: list binders share out the copies (Eric, 2026-11-26)', () => {
 	// Two Illumise from the 30th set: 30 anos has a pocket for the card, Hoenn
 	// (older) one for the Pokémon, and each binder's last refresh stored i1.
