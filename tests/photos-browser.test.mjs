@@ -68,6 +68,10 @@ async function device(fake, user, {offline}) {
 
 	await fake.attach(context, 'phone');
 	await routeHarness(context, harness.origin, {offline});
+	// TCGdex itself is never asked: what it answers, and whether its
+	// answer carries CORS headers, changes from minute to minute, and a
+	// refused fetch logs an error the steps check for.
+	await context.route('https://api.tcgdex.net/**', (route) => route.fulfill({body: '{}', contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, status: 404}));
 	await context.route('https://assets.tcgdex.net/**', (route) => {
 		const size = route.request().url().endsWith('/low.webp') ? 'low' : 'high';
 
@@ -186,6 +190,25 @@ describe('own photos and the carousel', () => {
 	let offline = false;
 	let phone;
 	let firstPhoto;
+	let failed = null;
+
+	// The steps tell one story, each building on the last, so once one
+	// fails the rest are skipped with its name rather than timing out.
+	const step = (name, body) => test(name, async (t) => {
+		if (failed) {
+			t.skip(`an earlier step failed: ${failed}`);
+
+			return;
+		}
+
+		try {
+			await body(t);
+		}
+		catch (error) {
+			failed = name;
+			throw error;
+		}
+	});
 
 	before(async () => {
 		phone = await device(fake, owner, {offline: () => offline});
@@ -195,7 +218,7 @@ describe('own photos and the carousel', () => {
 		await phone.context.close();
 	});
 
-	test('signed in, a card with an official image shows it and Add photo; the Korean card shows the card back', async () => {
+	step('signed in, a card with an official image shows it and Add photo; the Korean card shows the card back', async () => {
 		const {page} = phone;
 
 		await open(page);
@@ -215,7 +238,7 @@ describe('own photos and the carousel', () => {
 		await shot(page, '1-detail-official');
 	});
 
-	test('picking a photo of the card on a dark table finds its four corners', async () => {
+	step('picking a photo of the card on a dark table finds its four corners', async () => {
 		const {page} = phone;
 
 		await pickPhoto(page, QUAD);
@@ -239,7 +262,7 @@ describe('own photos and the carousel', () => {
 		}
 	});
 
-	test('dragging a corner moves it and re-warps the preview live', async () => {
+	step('dragging a corner moves it and re-warps the preview live', async () => {
 		const {page} = phone;
 		const before = await corners(page);
 		const version = Number(await page.$eval('.ph-preview', (el) => el.dataset.version));
@@ -277,7 +300,7 @@ describe('own photos and the carousel', () => {
 		assert.deepEqual(await corners(page), before);
 	});
 
-	test('Save stores a 600 x 840 WebP of about 80 KB, on the phone and in the bucket', async () => {
+	step('Save stores a 600 x 840 WebP of about 80 KB, on the phone and in the bucket', async () => {
 		const {page} = phone;
 
 		await save(page);
@@ -309,7 +332,7 @@ describe('own photos and the carousel', () => {
 		assert.equal(object.owner, owner.id);
 	});
 
-	test('the carousel shows the official image, then the photo, with dots, labels, and full screen', async () => {
+	step('the carousel shows the official image, then the photo, with dots, labels, and full screen', async () => {
 		const {page} = phone;
 
 		await page.waitForFunction(() => document.querySelectorAll('.ph-carousel .ph-slide').length === 2);
@@ -333,7 +356,7 @@ describe('own photos and the carousel', () => {
 		await page.waitForSelector('.ph-full', {state: 'detached'});
 	});
 
-	test('swiping the carousel changes the image and never reaches the page\'s own swipe', async () => {
+	step('swiping the carousel changes the image and never reaches the page\'s own swipe', async () => {
 		const {page} = phone;
 		const box = await page.locator('.ph-viewport').boundingBox();
 		const y = box.y + box.height / 2;
@@ -364,7 +387,7 @@ describe('own photos and the carousel', () => {
 		assert.equal(await page.evaluate(() => window.H.counts.pageSwipes), 1);
 	});
 
-	test('"Use as main image" pins the photo, and the tile draws it', async () => {
+	step('"Use as main image" pins the photo, and the tile draws it', async () => {
 		const {page} = phone;
 
 		assert.equal(await page.locator('.ph-use-main').textContent(), 'Use as main image');
@@ -380,7 +403,7 @@ describe('own photos and the carousel', () => {
 		await shot(page, '6-main-image');
 	});
 
-	test('the Korean card with no official image shows its photo on the tile by default', async () => {
+	step('the Korean card with no official image shows its photo on the tile by default', async () => {
 		const {page} = phone;
 
 		await page.evaluate(() => window.H.openDetail('k1'));
@@ -401,7 +424,7 @@ describe('own photos and the carousel', () => {
 		await shot(page, '7-korean-tile');
 	});
 
-	test('after a reload the main image and the photos are still there', async () => {
+	step('after a reload the main image and the photos are still there', async () => {
 		const {page} = phone;
 
 		await open(page);
@@ -412,7 +435,7 @@ describe('own photos and the carousel', () => {
 		assert.equal(await page.locator('.ph-card').getAttribute('data-main'), firstPhoto.id);
 	});
 
-	test('offline, the app reopens and shows the photos from the phone, asking the server for nothing', async () => {
+	step('offline, the app reopens and shows the photos from the phone, asking the server for nothing', async () => {
 		const {context, page} = phone;
 		const downloads = fake.storageLog('download').length;
 
@@ -430,7 +453,7 @@ describe('own photos and the carousel', () => {
 		await shot(page, '8-offline');
 	});
 
-	test('a photo taken offline waits on the phone and uploads when the signal comes back', async () => {
+	step('a photo taken offline waits on the phone and uploads when the signal comes back', async () => {
 		const {context, page} = phone;
 		const objects = fake.objects.size;
 
@@ -462,7 +485,7 @@ describe('own photos and the carousel', () => {
 		assert.equal(await page.locator('.ph-pending:visible').count(), 0);
 	});
 
-	test('a photo not on this phone is fetched from the bucket once, then kept', async () => {
+	step('a photo not on this phone is fetched from the bucket once, then kept', async () => {
 		const {page} = phone;
 		const downloads = fake.storageLog('download').length;
 
@@ -473,7 +496,7 @@ describe('own photos and the carousel', () => {
 		assert.ok(await page.evaluate((id) => window.H.store.localPhoto(id).then(Boolean), firstPhoto.id), 'kept on the phone');
 	});
 
-	test('removing a photo tombstones it, clears the pin, and deletes it from the bucket after the grace period', async () => {
+	step('removing a photo tombstones it, clears the pin, and deletes it from the bucket after the grace period', async () => {
 		const {page} = phone;
 
 		await page.evaluate(() => window.H.openDetail('e1'));

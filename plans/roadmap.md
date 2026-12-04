@@ -452,7 +452,10 @@ v35 was never tried on the phone (Eric's second session ran v34). v36 rebuilt ho
   where Eric wants the female and the male side by side. Until then, Insert a pocket after (built
   in r3b, a blank list edit) and Add a card here give the second form its own pocket by hand. A
   later build would read the form from the card (TCGdex names it, or the Pokémon's form list from
-  PokeAPI) and add a "One pocket per form" switch to the binder's rule. Medium; not started.
+  PokeAPI) and add a "One pocket per form" switch to the binder's rule. **Built on branch
+  `pocket-per-form` (2026-12-04)**, not released: the switch, forms from the card's names (♂/♀
+  and the four regional forms) plus an artwork table for Meowstic and Pyroar, whose TCGdex names
+  carry no gender (DESIGN.md, "One pocket per form").
 - **The order checklist's ticks on every device (Eric, 2026-11-26): live in v123.** The ticks are on the server (`store_order_items.checked_at`, through
   `store_order_checks` and `set_order_check` in `supabase/store-order-stages.sql`, its own script
   because `store_orders_open` is written again by `store-sealed.sql` and `store-bundles.sql`).

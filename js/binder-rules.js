@@ -19,6 +19,10 @@
 //             far, and a mix of them would be a field of its own
 //     order   'dex' (Pokédex number), 'set' (set and number, oldest set
 //             first), 'name', or 'release' (newest set first)
+//     forms   true: one pocket per form on its checklists (Eric,
+//             2026-11-24; js/forms.js), the second form's pocket keyed
+//             "dex:678:female" (dexKey). Absent when off, so a binder
+//             made before it keeps its rule and layout
 //   snapshot  {at, rule_key, keys, shown}: the layout of the last refresh
 //     keys    the pockets in order, one key per Pokémon ("dex:25") or card
 //             ("international|sv01-001"), so every phone and the family view
@@ -170,7 +174,9 @@ export function cleanBinderRule(rule) {
 	const orders = ordersForKinds((sources || [source]).map((one) => one.kind)).map((order) => order.value);
 	const order = orders.includes(rule.order) ? rule.order : orders[0];
 
-	return sources ? {order, source, sources} : {order, source};
+	const forms = rule.forms === true && (sources || [source]).some((one) => one.kind === 'checklist');
+
+	return {order, source, ...(sources ? {sources} : {}), ...(forms ? {forms: true} : {})};
 }
 
 // The lists a rule draws from, in the order added: [source] for a one-list
@@ -227,12 +233,24 @@ export function ruleKey(rule) {
 		return '';
 	}
 
-	return `${(clean.sources || [clean.source]).map(sourcePart).join(' + ')}|${clean.order}`;
+	return `${(clean.sources || [clean.source]).map(sourcePart).join(' + ')}|${clean.order}${clean.forms ? '|forms' : ''}`;
+}
+
+// The rule as an app before one pocket per form reads it: without forms.
+export function withoutForms(rule) {
+	if (!isObject(rule) || !('forms' in rule)) {
+		return rule;
+	}
+
+	const {forms, ...rest} = rule;
+
+	return rest;
 }
 
 // ------------------------------------------------------------- pockets
 
-export const dexKey = (n) => `dex:${n}`;
+// A Pokémon's pocket; a form's own pocket (js/forms.js) adds the form.
+export const dexKey = (n, form = null) => (form ? `dex:${n}:${form}` : `dex:${n}`);
 
 export const cardKey = (catalog, cardId) => `${catalog || 'international'}|${cardId}`;
 
@@ -248,14 +266,16 @@ export const pocketKey = (key, n) => (n > 1 ? `${key}~${n}` : key);
 // The Pokémon's or card's own key, without a pocket's count.
 export const baseKey = (key) => String(key || '').replace(COPY_MARK, '');
 
-// {kind: 'pokemon', dex} or {kind: 'card', catalog, cardId}, or null. A
-// pocket's count (pocketKey) is not part of what it names.
+// {kind: 'pokemon', dex, form} or {kind: 'card', catalog, cardId}, or
+// null. A pocket's count (pocketKey) is not part of what it names; form is
+// present only on a form's own pocket ("dex:678:female"), which an app before
+// one pocket per form reads as no Pokémon, as it reads a count.
 export function parseKey(key) {
 	const text = baseKey(key);
-	const dex = /^dex:(\d+)$/.exec(text);
+	const dex = /^dex:(\d+)(?::([a-z]+))?$/.exec(text);
 
 	if (dex) {
-		return {dex: Number(dex[1]), kind: 'pokemon'};
+		return dex[2] ? {dex: Number(dex[1]), form: dex[2], kind: 'pokemon'} : {dex: Number(dex[1]), kind: 'pokemon'};
 	}
 
 	const cut = text.indexOf('|');
@@ -365,6 +385,10 @@ const text = (value) => String(value ?? '');
 const firstDex = (item) => (Number.isInteger(item.dex) ? item.dex : (item.dexIds && item.dexIds.length ? Math.min(...item.dexIds) : Infinity));
 const byNumber = (a, b) => collator.compare(text(a.number), text(b.number));
 const byKey = (a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+// A Pokémon's form pockets (js/forms.js) follow its first one, in their
+// order, under the Pokémon's own name, so they stay side by side.
+const byForm = (a, b) => (a.formRank || 0) - (b.formRank || 0);
+const sortName = (item) => text(item.sortName ?? item.name);
 // Unknown dates last, in either direction.
 const byDate = (a, b, newest) => {
 	if (text(a.releaseDate) === text(b.releaseDate)) {
@@ -384,8 +408,8 @@ const byDate = (a, b, newest) => {
 const bySet = (newest) => (a, b) => byDate(a, b, newest) || collator.compare(text(a.setId), text(b.setId)) || byNumber(a, b);
 
 const SORTERS = {
-	dex: (a, b) => (firstDex(a) - firstDex(b)) || bySet(false)(a, b) || byKey(a, b),
-	name: (a, b) => collator.compare(text(a.name), text(b.name)) || (firstDex(a) - firstDex(b)) || bySet(false)(a, b) || byKey(a, b),
+	dex: (a, b) => (firstDex(a) - firstDex(b)) || byForm(a, b) || bySet(false)(a, b) || byKey(a, b),
+	name: (a, b) => collator.compare(sortName(a), sortName(b)) || (firstDex(a) - firstDex(b)) || byForm(a, b) || bySet(false)(a, b) || byKey(a, b),
 	release: (a, b) => bySet(true)(a, b) || byKey(a, b),
 	set: (a, b) => bySet(false)(a, b) || byKey(a, b),
 };
@@ -966,8 +990,13 @@ export function shownCopy(item, {pick = null, rankOf, skipped = NO_SKIPS, stored
 //                   binder's list_edits, as a phone on v64 or older saves
 //                   it: the screen leaves it alone on opening, as for
 //                   languageOnly (DESIGN.md, "Left out and moved")
+//   formsOnly       the rule has one pocket per form, and the stored layout
+//                   is what an app before it saves (plainItems: the items
+//                   with one pocket per Pokémon, rule_key without forms):
+//                   the screen leaves it alone on opening, as for
+//                   languageOnly, so the two never save it back and forth
 //   languages       as given, for saveRefresh to record on the binder
-export function planRefresh(binder, items, {anyItems = null, at, claims = [], edits = listEditsOf(binder), keepOrder = false, languages = undefined, liveIds = null, partial = false, picks = new Map(), rankOf, skips = new Map()} = {}) {
+export function planRefresh(binder, items, {anyItems = null, at, claims = [], edits = listEditsOf(binder), keepOrder = false, languages = undefined, liveIds = null, partial = false, picks = new Map(), plainItems = null, rankOf, skips = new Map()} = {}) {
 	const before = isObject(binder.snapshot) ? binder.snapshot : {};
 	const oldKeys = Array.isArray(before.keys) ? before.keys : [];
 	const oldShown = isObject(before.shown) ? before.shown : {};
@@ -1068,10 +1097,18 @@ export function planRefresh(binder, items, {anyItems = null, at, claims = [], ed
 		languageOnly = !planRefresh(binder, anyItems, {at, claims, edits: [], liveIds, partial, picks, rankOf, skips}).changed;
 	}
 
+	let formsOnly = false;
+	const plainRule = withoutForms(binder.rule);
+
+	if (changed && Array.isArray(plainItems) && plainRule !== binder.rule && before.rule_key === ruleKey(plainRule)) {
+		formsOnly = !planRefresh({...binder, rule: plainRule}, plainItems, {at, claims, edits, keepOrder, liveIds, partial, picks, rankOf, skips}).changed;
+	}
+
 	return {
 		added,
 		changed,
 		editsOnly,
+		formsOnly,
 		emptied,
 		filled,
 		inUse,

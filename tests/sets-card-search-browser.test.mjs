@@ -166,6 +166,32 @@ async function phone(records = {}, copies = COPIES) {
 	return {context, errors, page, searches};
 }
 
+// Waits for the card search's final answer to the box. A search with a name
+// runs again once the species names are in (js/catalog-views.js findCards,
+// loadedSpeciesNames), and the rerun clears the tiles to "Searching
+// cards..." for its typing pause: on a busy machine the names arrive after
+// the first answer is drawn, and tiles read then were none. This joins the
+// view's own species load: its callbacks run together once the load
+// settles, loaded or failed, so after ours any rerun has already begun,
+// and the next answer drawn is the last.
+async function searched(page) {
+	await page.evaluate(async () => {
+		const {loadedSpeciesNames} = await import('/pokemon-card-tracker/js/catalog-views.js');
+
+		await new Promise((resolve) => {
+			if (loadedSpeciesNames(resolve)) {
+				resolve();
+			}
+		});
+		await new Promise((resolve) => setTimeout(resolve));
+	});
+	await page.waitForFunction(() => {
+		const status = document.getElementById('sets-card-status');
+
+		return Boolean(status) && !/^Searching/.test(status.textContent);
+	}, null, TIMEOUT);
+}
+
 const cardTiles = (page) => page.locator('#sets-card-results .tile .tile-name').allTextContents();
 
 // Whether the set list comes before the card results on the page.
@@ -176,7 +202,7 @@ describe('card search in the Sets tab', () => {
 		const {context, errors, page, searches} = await phone();
 
 		await page.fill('.toolbar input.search', 'test');
-		await page.locator('#sets-card-results .tile').first().waitFor(TIMEOUT);
+		await searched(page);
 
 		// Both test sets still match by name, above the cards.
 		assert.deepEqual(await page.locator('.set-list .set-name').allTextContents(), ['Test Alpha', 'Test Beta']);

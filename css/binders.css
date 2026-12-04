@@ -935,6 +935,21 @@ button.bt-fill {
 	gap: 2px;
 }
 
+/* One pocket per form: the switch (the Pokémon list's, which the form's
+   label styles would otherwise make a block), then its hint, wrapping. */
+.rule-forms .pc-switch {
+	display: flex;
+}
+
+.rule-forms .pc-switch-track {
+	display: block;
+}
+
+.rule-forms p {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
 /* The lists added after the first: each a select and Remove on one row,
    the select taking what Remove leaves, so a long name fits at 390 px. */
 .rule-more {
