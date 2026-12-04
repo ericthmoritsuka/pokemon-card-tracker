@@ -430,6 +430,48 @@ insert into t.v select 'm3f', public.place_order(array[t.m3(4)], 'Rui', 'r3');
 select t.ok((select count(distinct j ->> 'code') = 2 from t.v where k in ('m3e', 'm3f')) and t.reserved() = 4, 'M3: without a request_id, every call is a new order');
 rollback;
 
+-- ============================================= STALE (v8 stale request)
+
+-- A buyer whose response was lost comes back after the hold ran out: the
+-- expired order gives up its request_id and a new order is placed under it.
+-- A pending order's request_id still returns that order. Rolled back.
+begin;
+update public.store_listings set status = 'available', order_id = null where status = 'reserved';
+update public.store_orders set status = 'cancelled' where status = 'pending';
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(71, 74));
+create function t.pending() returns bigint language sql stable security definer as
+	$$ select count(*) from public.store_orders where status = 'pending' $$;
+grant execute on function t.pending() to anon;
+create function t.m3(i int) returns text language sql immutable as
+	$$ select 'c0' || (70 + i)::text $$;
+grant execute on function t.m3(int) to anon;
+create function t.by_code(c text) returns jsonb language sql stable security definer as
+	$$ select jsonb_build_object('status', o.status, 'request_id', o.request_id) from public.store_orders o where o.code = c $$;
+grant execute on function t.by_code(text) to anon;
+create function t.with_rid(r uuid) returns bigint language sql stable security definer as
+	$$ select count(*) from public.store_orders where request_id = r $$;
+grant execute on function t.with_rid(uuid) to anon;
+set local role anon;
+set local request.headers = '{"x-forwarded-for": "198.51.100.4"}';
+delete from t.v where k like 'st%';
+
+insert into t.v select 'st1', public.place_order(array[t.m3(1)], 'Rita', 'r1', null, '{}', 'b4b4b4b4-0000-4000-8000-000000000001');
+-- The hold runs out (release_expired, at the next call, marks it expired).
+-- The retry asks for another card: the released one may be withdrawn by
+-- the listing invariant, which is not what this checks.
+reset role;
+update public.store_orders set reserved_until = now() - interval '1 minute' where code = (select j ->> 'code' from t.v where k = 'st1');
+set local role anon;
+insert into t.v select 'st2', public.place_order(array[t.m3(2)], 'Rita', 'r1', null, '{}', 'b4b4b4b4-0000-4000-8000-000000000001');
+select t.ok((select b.j ? 'code' and a.j ->> 'code' <> b.j ->> 'code' and (b.j ->> 'reserved_until')::timestamptz > now() from t.v a, t.v b where a.k = 'st1' and b.k = 'st2'), 'STALE: an expired order''s request_id replayed places a new order with a new code');
+select t.ok((select t.by_code(j ->> 'code') = '{"status": "expired", "request_id": null}'::jsonb from t.v where k = 'st1'), 'STALE: the expired order stays expired and gives up its request_id');
+select t.ok(t.with_rid('b4b4b4b4-0000-4000-8000-000000000001') = 1 and (select t.by_code(j ->> 'code') ->> 'status' = 'pending' from t.v where k = 'st2'), 'STALE: the new order holds the request_id');
+
+-- The new order is pending: replaying again returns it, one order.
+insert into t.v select 'st3', public.place_order(array[t.m3(2)], 'Rita', 'r1', null, '{}', 'b4b4b4b4-0000-4000-8000-000000000001');
+select t.ok((select a.j = b.j from t.v a, t.v b where a.k = 'st2' and b.k = 'st3') and t.pending() = 1, 'STALE: a pending order''s request_id replayed returns the same code, one order');
+rollback;
+
 -- ================================================ kits with sealed units
 
 -- Eric, 2026-11-30: a kit mixes cards and sealed units in any proportion,

@@ -75,7 +75,9 @@ $$;
 -- release_expired, cancel_order, and store_order_deliveries; makes
 -- place_order look up a retried request_id before the delivery checks; and
 -- replaces store_orders_open (store-bundles.sql) and store_orders_delivered
--- (store-order-stages.sql) to say each order's delivery_fee_cents.
+-- (store-order-stages.sql) to say each order's delivery_fee_cents. It also
+-- lets a retried request_id whose order expired or was cancelled place a new
+-- order (the old one gives up the id) instead of returning the dead order.
 create or replace function private.store_hardening_version()
 returns int
 language sql
@@ -897,7 +899,15 @@ begin
 	if place_order.request_id is not null then
 		select * into order_row from public.store_orders o where o.request_id = place_order.request_id;
 
-		if found then
+		-- v8 (stale request): an attempt whose order has expired or been
+		-- cancelled is a buyer coming back after the hold ran out (their
+		-- response was lost). Release the id from the dead order and place a
+		-- new one under it, so the page never shows a dead order as placed.
+		-- release_expired ran above, so a lapsed pending order is already
+		-- 'expired' here. Pending and paid orders are returned as before.
+		if found and order_row.status in ('expired', 'cancelled') then
+			update public.store_orders o set request_id = null where o.id = order_row.id;
+		elsif found then
 			return jsonb_build_object('code', order_row.code, 'receipt_token', order_row.receipt_token, 'reserved_until', order_row.reserved_until, 'total', order_row.total, 'delivery_fee', round(order_row.delivery_fee_cents / 100.0, 2));
 		end if;
 	end if;
@@ -1929,6 +1939,8 @@ begin
 	if body is null or body not like '%store_limit%' or body not like '%next_order_code%' or body not like '%request_id%' or body not like '%delivery_fee_cents%'
 		or position('if place_order.request_id is not null then' in body) = 0
 		or position('if place_order.request_id is not null then' in body) > position('We do not deliver to this bairro yet.' in body)
+		or body not like '%order_row.status in (''expired'', ''cancelled'')%' or body not like '%set request_id = null%'
+		or position('perform private.release_expired();' in body) > position('if place_order.request_id is not null then' in body)
 		or to_regprocedure('public.place_order(text[],text,text,text,uuid[],uuid)') is not null
 		or to_regprocedure('public.place_order(text[],text,text,text,uuid[])') is not null
 		or to_regprocedure('public.place_order(text[],text,text,text)') is not null
