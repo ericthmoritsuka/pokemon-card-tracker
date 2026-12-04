@@ -5102,6 +5102,34 @@ for Eric. Each is checked by eye at 390 x 844, 1248 x 900, and 1920 x 1080, ligh
   *Details holds how the buttons behave, not a fact about a copy, so v129's "nothing hides behind a
   tap" (one line per fact) still holds; Eric to confirm.*
 
+### Copy Defaults: Near Mint and Portuguese (Eric, 2026-12-04)
+
+Most of Eric's cards are Near Mint and Brazilian Portuguese, so those are what a new copy starts
+with; a card bought elsewhere in another condition or language is the exception he changes by hand
+(`js/copy-defaults.js`).
+
+- **Every way of making a copy** starts it in Near Mint and in Portuguese (`pt`): the card page's
+  Add a copy (whatever language the card is viewed in), Add by hand, a trade's "came in" sheet, a
+  family member's copy logged as coming in (their copy's own values first), the scanner, and a
+  monprice import's new copies. A catalog with no Portuguese print (Japanese, Korean, Chinese)
+  keeps the language it started in before, and the scanner's Asian-card rule stays. A value a copy
+  already carries is never replaced: an import row's own language, a copy an import updates, an
+  alike copy added by + (it copies its row), and an edit. Re-importing the app's own CSV adds no
+  defaults: it restores copies as they were, and an empty condition cell is a value it keeps.
+- **In the scanner** the starting Near Mint is a default (`conditionBy: 'default'`), so Set for
+  all's "keep the ones you set by hand" still reaches it. A language picked in a scan session
+  carries to that session's later cards, and every new session starts in Portuguese (Korean for a
+  card whose label reads no Latin text): the picks live on the tray (`session.picks`) instead of
+  the phone, and a session ends when its tray is emptied by a save or a Discard.
+- **A one-time backfill** (`js/condition-backfill.js`) gives Near Mint to every copy with no
+  condition whose card is from Scarlet & Violet on (silver border), by the series the catalog's
+  set list puts its set in: `sv` and `me` in the international catalog, `SV` and `M` in the Asian
+  ones, and any later series. Older cards and copies with a condition are left alone; the language
+  is never changed. It runs once per account (recorded in the synced settings as
+  `condition_backfill`), only after a sync, keeps the ids it changed on the phone, and says
+  "<N> cards from Scarlet & Violet on set to Near Mint." A listed copy's new condition reaches
+  HOTARU at the Shop's next automatic refresh of live listings, not as a Publish changes item.
+
 ## 12. Open Questions
 
 - **Trade matching: built as Trade Ideas in v100** (Eric, 2026-11-23; deferred on 2026-10-01),
