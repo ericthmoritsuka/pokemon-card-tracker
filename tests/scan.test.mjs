@@ -1951,7 +1951,7 @@ describe('picture first (Eric, 2026-10-03)', () => {
 		assert.equal(item.card.id, 'M6-047');
 		assert.equal(item.card.lang, 'ja');
 		assert.equal(S.blocker(item), null);
-		assert.deepEqual(S.entriesToSave(session, new Map())[0].fields, {card_id: 'M6-047', catalog: 'ja', fallback: true, language: 'ko', language_source: 'scan', variant_id: null});
+		assert.deepEqual(S.entriesToSave(session, new Map())[0].fields, {card_id: 'M6-047', catalog: 'ja', condition: 'Near Mint', fallback: true, language: 'ko', language_source: 'scan', variant_id: null});
 	});
 });
 
