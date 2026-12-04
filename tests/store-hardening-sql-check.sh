@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs every store script in the order Eric ran them, then
 # supabase/store-hardening.sql twice, against a throwaway Postgres container,
-# and checks each review fix (H1, H2, H3, M4, M5, M6, and the developer review M3) failing before and
+# and checks each review fix (H1, H2, H3, M4, M5, M6, the developer review M3, and the v8 stale request) failing before and
 # passing after (tests/store-hardening-sql-check.sql). Needs Docker or
 # Podman. Nothing touches the real Supabase project. The errors it prints
 # from store-orders.sql ("store-hardening.sql has run") are the refusal it
@@ -84,6 +84,9 @@ mutation_check H1 's/and live ? l\.id;/and false;/'
 
 # Developer review M3: a repeat request_id no longer finds its order.
 mutation_check M3 's/where o\.request_id = place_order\.request_id;/where false;/'
+
+# v8 stale request: an expired order's request_id returns the dead order again.
+mutation_check STALE 's/if found and order_row\.status in/if false and order_row.status in/'
 
 # Kits with sealed units (Eric, 2026-11-30): save_bundle refuses sealed units again.
 mutation_check SEALED "s/or (l.kind = 'sealed' and (l.status = 'available'/or (false and (l.status = 'available'/"
