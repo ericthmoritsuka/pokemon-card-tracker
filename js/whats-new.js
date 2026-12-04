@@ -21,6 +21,13 @@ import {toast} from './shell.js';
 // Newest first. items are short sentences, three or four per release.
 export const RELEASES = [
 	{
+		date: '2026-12-04',
+		items: [
+			'In the Shop\'s orders, a card listed without a finish now shows its finish as soon as the Shop knows it, every time, not only on some visits.',
+		],
+		version: 'v142',
+	},
+	{
 		date: '2026-12-03',
 		items: [
 			'Shop orders can now come with delivery: an order to an address shows the bairro, its zone and fee, the address, and an Open route button for Google Maps.',

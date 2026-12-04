@@ -4739,6 +4739,13 @@ so a keeper change during an order can no longer list the last copy at home.
 ticked asks first, as Cancel does ("2 cards are not checked. Deliver anyway?"); an order with every
 card ticked, or with no cards, closes at once.
 
+**An order line names its finish however soon it is drawn** (2026-12-04, v142). A copy listed
+without a finish is named on its order line as the Shop names it (`itemFinish`): by the card's only
+priced finish, once the Shop has read the card's record. That record is read in the background
+(`fillRecords`), and the orders were drawn once, so the same line named "Normal" on one visit and
+nothing on the next, by which finished first. A record read now draws the orders again when one of
+their lines is a copy of that card listed without a finish (`refreshOrderFinishes`).
+
 **Listing pictures are retried on every publish** (2026-11-30, after 64 listings, mostly
 Portuguese, went out with no picture). A card's record saved before TCGdex had its picture in the
 copies' language kept none, and the Shop read the set again only once per app start
