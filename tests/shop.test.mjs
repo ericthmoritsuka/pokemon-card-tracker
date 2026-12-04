@@ -531,17 +531,37 @@ describe('publishing', () => {
 		assert.deepEqual(uploads.map(([, path]) => path), ['tcgdex/en/a/b/4.webp', 'tcgdex/en/a/b/5.webp'], 'a rerun only retries the failed ones');
 	});
 
-	test('a check that throws is a failure, never an error, and the limit caps one publish', async () => {
-		const copied = await ensureLowPictures(['tcgdex/en/a/b/1.webp', 'tcgdex/en/a/b/2.webp', 'tcgdex/en/a/b/3.webp'], {exists: async () => {
+	test('a check that throws is a failure, never an error', async () => {
+		const copied = await ensureLowPictures(['tcgdex/en/a/b/1.webp', 'tcgdex/en/a/b/2.webp'], {exists: async () => {
 			throw new Error('offline');
-		}, limit: 2, upload: async () => true});
+		}, upload: async () => true});
 
 		assert.deepEqual(copied, []);
-
-		const capped = await ensureLowPictures(['tcgdex/en/a/b/1.webp', 'tcgdex/en/a/b/2.webp', 'tcgdex/en/a/b/3.webp'], {exists: async () => false, limit: 2, upload: async () => true});
-
-		assert.equal(capped.length, 2);
 	});
+
+	test('one call fills every missing copy, a few at a time, with the limit only a guard', async () => {
+		const paths = Array.from({length: 280}, (_, i) => `tcgdex/en/a/b/${i}.webp`);
+		let running = 0;
+		let most = 0;
+		const upload = async () => {
+			running++;
+			most = Math.max(most, running);
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			running--;
+
+			return true;
+		};
+		const copied = await ensureLowPictures(paths, {exists: async () => false, upload});
+
+		assert.equal(copied.length, 280);
+		assert.equal(copied[0], 'tcgdex/en/a/b/0.low.webp', 'in the order of paths');
+		assert.equal(most, 4);
+
+		const guarded = await ensureLowPictures(paths, {exists: async () => false, limit: 10, upload});
+
+		assert.equal(guarded.length, 10);
+	});
+
 
 	test('rows are the spares of priced cards only, never the keeper', () => {
 		const [group] = shopGroups([copy('a', {condition: 'Near Mint'}), copy('bb', {condition: 'Played'}), copy('ccc')]);

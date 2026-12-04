@@ -221,17 +221,21 @@ async function lowExists(low) {
 // Gives the pictures already on HOTARU (paths, the listings' image_path)
 // their small copies after a publish, so existing listings get them too.
 // Never throws, and the Shop does not wait for it.
-export async function backfillLowPictures(paths, {exists = lowExists, upload = copyLow} = {}) {
-	try {
-		const copied = await ensureLowPictures(paths, {done: lowDone(), exists, upload});
+// One publish fills every missing copy, four at a time; a publish that
+// comes while a fill is running leaves it to finish.
+let filling = null;
 
-		saveLowDone();
+export function backfillLowPictures(paths, {exists = lowExists, upload = copyLow} = {}) {
+	if (!filling) {
+		filling = ensureLowPictures(paths, {done: lowDone(), exists, upload})
+			.catch(() => [])
+			.finally(() => {
+				saveLowDone();
+				filling = null;
+			});
+	}
 
-		return copied;
-	}
-	catch {
-		return [];
-	}
+	return filling;
 }
 
 // Takes a favorite card off HOTARU the moment it is starred (Eric,

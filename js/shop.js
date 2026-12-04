@@ -402,47 +402,55 @@ export function pictureBaseOf(path) {
 	return match && !match[1].endsWith('.low') ? `https://assets.tcgdex.net/${match[1]}` : null;
 }
 
-// Gives every stored TCGdex picture in paths its small copy, at most limit
-// of them per call, one at a time: the ones done (known in done, a Set the
-// caller keeps between publishes) are skipped, exists(lowPath) says whether
-// the bucket has one already, and upload(base, path) copies it. Nothing
-// here throws: a failed check or copy leaves the picture for the next
-// publish, and HOTARU shows the full photo meanwhile. Resolves to the low
-// paths it copied.
-export async function ensureLowPictures(paths, {done = new Set(), exists, limit = 40, upload}) {
-	const copied = [];
-	let tried = 0;
+// Gives every stored TCGdex picture in paths its small copy, so one
+// publish fills them all: concurrency at a time, at most limit (a guard,
+// not a batch size). The ones done (known in done, a Set the caller keeps
+// between publishes) are skipped, exists(lowPath) says whether the bucket
+// has one already, and upload(base, path) copies it. Nothing here throws:
+// a failed check or copy leaves the picture for the next publish, and
+// HOTARU shows the full photo meanwhile. Resolves to the low paths it
+// copied, in the order of paths.
+export async function ensureLowPictures(paths, {concurrency = 4, done = new Set(), exists, limit = 1000, upload}) {
+	const todo = [];
 
 	for (const path of new Set(paths)) {
 		const low = lowPicturePath(path);
 		const base = pictureBaseOf(path);
 
-		if (!low || !base || done.has(low)) {
-			continue;
-		}
-
-		if (tried++ >= limit) {
-			break;
-		}
-
-		try {
-			if (await exists(low)) {
-				done.add(low);
-
-				continue;
-			}
-
-			if (await upload(base, path)) {
-				done.add(low);
-				copied.push(low);
-			}
-		}
-		catch {
-			// Left for the next publish.
+		if (low && base && !done.has(low) && todo.length < limit) {
+			todo.push({base, low, path});
 		}
 	}
 
-	return copied;
+	const copied = new Array(todo.length).fill(null);
+	let next = 0;
+
+	async function worker() {
+		while (next < todo.length) {
+			const at = next++;
+			const {base, low, path} = todo[at];
+
+			try {
+				if (await exists(low)) {
+					done.add(low);
+
+					continue;
+				}
+
+				if (await upload(base, path)) {
+					done.add(low);
+					copied[at] = low;
+				}
+			}
+			catch {
+				// Left for the next publish.
+			}
+		}
+	}
+
+	await Promise.all(Array.from({length: Math.max(1, Math.min(concurrency, todo.length))}, worker));
+
+	return copied.filter(Boolean);
 }
 
 // Where one of the owner's own card photos is kept in the shop's bucket
