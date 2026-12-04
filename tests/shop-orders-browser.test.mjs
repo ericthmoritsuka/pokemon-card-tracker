@@ -1134,4 +1134,34 @@ describe('Shop orders', () => {
 		assert.deepEqual(errors, []);
 		await context.close();
 	});
+
+	// A card's record arriving after the orders were drawn redraws them
+	// (refreshOrderFinishes); the open "Delete this address for good?" stays
+	// open through it and still deletes (2026-12-04).
+	test('a late card record redrawing the orders leaves Delete address\'s question open, and it still deletes', async () => {
+		const done = {...openOrders()[0], code: 'HTR-0005', delivered_at: hours(-3), id: '00000000-0000-4000-8000-000000000005', total: 17};
+		const deliveries = {'HTR-0005': boaVista()};
+		const {context, errors, page, store} = await ownerPhone({delivered: [done], deliveries, tcgdexDelayMs: 6000});
+
+		await openShop(page);
+		await showStage(page, 'delivered');
+		await order(page, 'HTR-0005').locator('.shop-order-forget').click(TIMEOUT);
+		await order(page, 'HTR-0005').locator('.shop-order-delivery .shop-order-ask').waitFor();
+		await page.evaluate(() => {
+			document.querySelector('#order-HTR-0005').dataset.before = 'yes';
+		});
+		// The redraw: the order card is a new node, its line naming the finish.
+		await page.waitForFunction(() => {
+			const card = document.querySelector('#order-HTR-0005');
+
+			return card && !card.dataset.before && /· Normal ·/.test(card.textContent);
+		}, null, TIMEOUT);
+		assert.equal(await text(order(page, 'HTR-0005').locator('.shop-order-delivery .shop-order-ask')), 'Delete this address for good?', 'still asking after the redraw');
+		await order(page, 'HTR-0005').locator('.shop-order-delivery button:has-text("Delete")').click();
+		await order(page, 'HTR-0005').locator('.shop-order-address:has-text("Address deleted")').waitFor(TIMEOUT);
+		assert.deepEqual(store.calls.filter(([name]) => name === 'forget_order_address'), [['forget_order_address', 'HTR-0005']]);
+		assert.equal(await order(page, 'HTR-0005').locator('.shop-order-forget').count(), 0);
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
 });

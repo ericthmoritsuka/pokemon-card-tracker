@@ -223,6 +223,9 @@ export function shopView(root) {
 	// the ticks reach the server or wait on this device.
 	const progressDrawers = new Map();
 	const asking = new Map();
+	// Delete address's question by order code (js/shop-delivery.js), kept
+	// here so a redraw of the orders leaves it open (2026-12-04).
+	const deliveryAsks = new Map();
 	const working = new Set();
 	const ordersBox = h('section', {'aria-labelledby': 'shop-orders-title', class: 'shop-orders', hidden: true, id: 'shop-orders'});
 	// Kits (plans/hotaru-bundles-plan.md): several cards sold together,
@@ -2372,7 +2375,7 @@ export function shopView(root) {
 				h('a', {href: `tel:${String(order.phone).replace(/[^\d+]/g, '')}`}, order.phone),
 				order.note ? ` · ${order.note}` : null),
 			h('p', {class: 'shop-order-state'}, day ? `Delivered ${day}` : 'Delivered'),
-			deliveryNode(order, {onForget: (one) => forgetAddress(one.code)}),
+			deliveryNode(order, {asks: deliveryAsks, onForget: (one) => forgetAddress(one.code)}),
 			orderItemsNode(order.items, itemLine),
 			h('p', {class: 'shop-order-total'}, `Total ${formatBrl(order.total)}`),
 			logged ? null : h('p', {class: 'status shop-order-missing'}, 'Delivered, but the sale is not in your Trades yet.'),
