@@ -56,6 +56,11 @@ function fakeStore() {
 	const listings = new Map();
 	const uploads = [];
 	const relayed = [];
+	// The small copies (js/shop.js lowPicturePath) already in the bucket, and
+	// whether the relay fails TCGdex's low pictures (a relay deployed before
+	// them, or TCGdex down).
+	const lowStored = new Set();
+	const lowFail = {relay: false};
 	let calls = 0;
 	// Copy ids the server's listing invariant refuses (supabase/
 	// store-hardening.sql), each with its reason.
@@ -70,6 +75,8 @@ function fakeStore() {
 		calls: () => calls,
 		fail,
 		listings,
+		lowFail,
+		lowStored,
 		orders,
 		refuse,
 		relayed,
@@ -138,12 +145,30 @@ async function attachStore(page, store, {owner = true} = {}) {
 		return route.fulfill({body: JSON.stringify(Object.fromEntries(ids.map((id) => [id, status(id)]))), contentType: 'application/json', status: 200});
 	});
 	await page.route('**/storage/v1/object/store/**', (route) => {
-		store.uploads.push(decodeURIComponent(new URL(route.request().url()).pathname.split('/object/store/')[1]));
+		const path = decodeURIComponent(new URL(route.request().url()).pathname.split('/object/store/')[1]);
+
+		store.uploads.push(path);
+
+		if (path.endsWith('.low.webp')) {
+			store.lowStored.add(path);
+		}
 
 		return route.fulfill({body: JSON.stringify({Key: 'store/x'}), contentType: 'application/json', status: 200});
 	});
+	// The public address the Shop checks a small copy at before copying it.
+	await page.route('**/storage/v1/object/public/store/**', (route) => {
+		const path = decodeURIComponent(new URL(route.request().url()).pathname.split('/object/public/store/')[1]);
+
+		return route.fulfill({body: '', status: store.lowStored.has(path) ? 200 : 404});
+	});
 	await page.route('**/functions/v1/tcgdex-image?**', (route) => {
-		store.relayed.push(new URL(route.request().url()).searchParams.get('path'));
+		const path = new URL(route.request().url()).searchParams.get('path');
+
+		store.relayed.push(path);
+
+		if (store.lowFail.relay && path.endsWith('/low.webp')) {
+			return route.fulfill({body: 'TCGdex failed', status: 502});
+		}
 
 		return route.fulfill({body: Buffer.from('RIFF0000WEBPVP8 '), contentType: 'image/webp', status: 200});
 	});
@@ -210,6 +235,20 @@ async function publishNew(page) {
 }
 
 const publishLine = async (page) => plain(await page.locator('#shop-publish').textContent());
+
+// Waits for a condition on the Node side (an upload the page makes in the
+// background).
+async function waitFor(condition, ms = 10000) {
+	const end = Date.now() + ms;
+
+	while (!condition()) {
+		if (Date.now() > end) {
+			throw new Error('timed out');
+		}
+
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+}
 
 const waitLine = (page, pattern) => page.waitForFunction((source) => new RegExp(source).test(document.querySelector('#shop-publish').textContent.replace(/\s+/g, ' ')), pattern.source, TIMEOUT);
 
@@ -326,7 +365,10 @@ describe('Shop publishing', () => {
 		await waitLine(page, /^On HOTARU: 1 card, 2 copies\.$/);
 		assert.equal(store.listings.get('c-16').image_path, 'tcgdex/en/tsa/tsa1/004.webp');
 		assert.equal(store.listings.get('c-04').image_path, 'tcgdex/en/tsa/tsa1/004.webp');
-		assert.deepEqual(store.uploads, [], 'the picture is already in the bucket');
+		assert.deepEqual(store.uploads.filter((path) => !path.endsWith('.low.webp')), [], 'the picture is already in the bucket');
+		// The picture published before the small copies existed gets one.
+		await waitFor(() => store.lowStored.has('tcgdex/en/tsa/tsa1/004.low.webp'));
+		assert.deepEqual(store.uploads, ['tcgdex/en/tsa/tsa1/004.low.webp']);
 		assert.deepEqual(errors, []);
 		await context.close();
 	});
@@ -417,6 +459,28 @@ describe('Shop publishing', () => {
 		await context.close();
 	});
 
+	test('a small copy that cannot be read never holds the publish, and is tried again on the next one', async () => {
+		const {context, errors, page, store} = await ownerPhone();
+
+		store.lowFail.relay = true;
+		await openShop(page);
+		await page.fill(`${CHARMANDER_EN} .shop-price-input`, '2,30');
+		await page.click('#shop-save-all');
+		await publishNew(page);
+		await waitLine(page, /^On HOTARU: 1 card, 1 copy\.$/);
+		assert.equal(store.listings.get('c-04').image_path, 'tcgdex/en/tsa/tsa1/004.webp', 'the listing has its picture');
+		await waitFor(() => store.relayed.filter((path) => path.endsWith('/low.webp')).length >= 2);
+		assert.deepEqual(store.uploads, ['tcgdex/en/tsa/tsa1/004.webp'], 'no small copy was sent');
+
+		// The relay answers again: the next publish makes the small copy.
+		store.lowFail.relay = false;
+		await openShop(page);
+		await waitFor(() => store.lowStored.has('tcgdex/en/tsa/tsa1/004.low.webp'));
+		assert.deepEqual(store.uploads, ['tcgdex/en/tsa/tsa1/004.webp', 'tcgdex/en/tsa/tsa1/004.low.webp']);
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
 	test('each finish publishes its spares at its own price, with the picture copied once, and a cleared one withdraws them but keeps a reserved copy', async () => {
 		const {context, errors, page, store} = await ownerPhone();
 
@@ -442,8 +506,9 @@ describe('Shop publishing', () => {
 		]);
 		assert.deepEqual(rows.map((row) => row.condition), ['Played', 'Near Mint']);
 		assert.deepEqual(rows.map((row) => row.image_path), ['tcgdex/en/tsa/tsa1/004.webp', 'tcgdex/en/tsa/tsa1/004.webp']);
-		assert.deepEqual(store.uploads, ['tcgdex/en/tsa/tsa1/004.webp'], 'one picture per card');
-		assert.deepEqual(store.relayed, ['en/tsa/tsa1/004/high.webp']);
+		await waitFor(() => store.lowStored.has('tcgdex/en/tsa/tsa1/004.low.webp'));
+		assert.deepEqual(store.uploads, ['tcgdex/en/tsa/tsa1/004.webp', 'tcgdex/en/tsa/tsa1/004.low.webp'], 'one picture per card, and its small copy');
+		assert.deepEqual(store.relayed, ['en/tsa/tsa1/004/high.webp', 'en/tsa/tsa1/004/low.webp']);
 		assert.equal(plain(await page.locator(`${CHARMANDER_EN} .shop-mark`).textContent()), 'On HOTARU');
 		await page.screenshot({fullPage: true, path: `${SHOTS}/shop-publish-on.png`});
 
@@ -456,7 +521,7 @@ describe('Shop publishing', () => {
 		await page.locator(`${CHARMANDER_EN_REVERSE} .shop-mark-reserved`).waitFor(TIMEOUT);
 		assert.equal(plain(await page.locator(`${CHARMANDER_EN_REVERSE} .shop-mark`).textContent()), 'Reserved by an order');
 		assert.equal(plain(await page.locator(`${CHARMANDER_EN} .shop-mark`).textContent()), 'On HOTARU', 'the other finish is not held');
-		assert.equal(store.uploads.length, 1);
+		assert.equal(store.uploads.length, 2, 'no picture or small copy sent again');
 
 		// Clearing the reverse's price withdraws nothing of the other finish,
 		// and keeps the reserved copy; clearing the other withdraws it.

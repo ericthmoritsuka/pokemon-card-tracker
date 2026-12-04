@@ -52,7 +52,7 @@ import {checkShopOwner, onShopOwner, setAddAndSell, setConsignPick, setShopTab, 
 import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 import {announceOrders, cancelOrder, DELIVERED_DAYS, deliveredErrorText, deliveredOrders, forgetAddress, keepOrderChecks, markDelivered, markPaid, openOrders, ORDER_CHECKS_EVENT, orderChecks, orderErrorText, receiptLink, setOrderCheck, syncOrderChecks, unsavedChecks} from './store-orders.js';
 import {PROBLEM_TEXT, keptByChoice, listingProblems} from './listing-invariant.js';
-import {listingStatus, publishErrorText, serverSkipped, syncListings, uploadOwnPicture, uploadPicture} from './store-publish.js';
+import {backfillLowPictures, listingStatus, publishErrorText, serverSkipped, syncListings, uploadOwnPicture, uploadPicture} from './store-publish.js';
 import {onSyncStatus, syncStatus} from './sync.js';
 import {favoriteCards, favoriteKey, loadOnePrintings} from './wishlist.js';
 
@@ -1896,6 +1896,9 @@ export function shopView(root) {
 				return;
 			}
 
+			// The small copies HOTARU's grids show, for the pictures already on
+			// it; in the background, so a failed one never holds the publish.
+			backfillLowPictures(Object.values(states || {}).map((one) => one && one.image_path).filter(Boolean));
 			drawMarks();
 
 			// A card counts as on HOTARU while any listed copy is (QA shop 10:

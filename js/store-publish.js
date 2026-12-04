@@ -6,11 +6,12 @@
 // through the project's relay (supabase/functions/tcgdex-image), because a
 // browser cannot read TCGdex's pictures itself (js/photos/save.js).
 
-import {getClient} from './auth.js';
+import {SUPABASE_URL, getClient} from './auth.js';
 import {cardImage} from './catalog.js';
 import {kitNamesHolding} from './kits.js';
 import {PROBLEM_TEXT} from './listing-invariant.js';
 import {relayRead} from './photos/save.js';
+import {ensureLowPictures, lowPicturePath} from './shop.js';
 import {photoUrl} from './photos/store.js';
 
 export const STORE_BUCKET = 'store';
@@ -114,6 +115,8 @@ export function serverSkipped(states) {
 // storePicturePath). base is the TCGdex picture address without a size.
 // Resolves true once it is there, false when the picture could not be read
 // (TCGdex has none, the relay is not deployed, or the phone is offline).
+// Its small copy (js/shop.js lowPicturePath) follows on its own: a failed
+// or slow one never changes the answer or holds the publish.
 export async function uploadPicture(base, path, {read = relayRead} = {}) {
 	const blob = await read(cardImage(base, 'high'));
 
@@ -128,7 +131,107 @@ export async function uploadPicture(base, path, {read = relayRead} = {}) {
 		upsert: true,
 	});
 
+	if (!error) {
+		copyLow(base, path, {read}).then((sent) => {
+			if (sent) {
+				lowDone().add(lowPicturePath(path));
+				saveLowDone();
+			}
+		}, () => {});
+	}
+
 	return !error;
+}
+
+// Copies TCGdex's low picture (245 x 337) to the small-copy path beside the
+// full one at path. Resolves true once it is there, false when it could not
+// be read (TCGdex has none, or the relay predates low pictures) or the
+// bucket refused it.
+export async function uploadLowPicture(base, path, {read = relayRead} = {}) {
+	const low = lowPicturePath(path);
+	const blob = low ? await read(cardImage(base, 'low')) : null;
+
+	if (!blob || !/webp/.test(blob.type || 'image/webp')) {
+		return false;
+	}
+
+	const client = await getClient();
+	const {error} = await client.storage.from(STORE_BUCKET).upload(low, blob, {
+		cacheControl: '31536000',
+		contentType: 'image/webp',
+		upsert: true,
+	});
+
+	return !error;
+}
+
+// One copy of a small picture at a time per path: the copy uploadPicture
+// starts and the backfill after the publish share it.
+const lowPending = new Map();
+
+function copyLow(base, path, options) {
+	const low = lowPicturePath(path);
+
+	if (!lowPending.has(low)) {
+		lowPending.set(low, uploadLowPicture(base, path, options).catch(() => false).finally(() => lowPending.delete(low)));
+	}
+
+	return lowPending.get(low);
+}
+
+// The small copies known to be in the bucket, kept on this phone so a
+// publish checks each one once.
+const LOW_KEY = 'shop.lowPictures';
+let lowKnown = null;
+
+function lowDone() {
+	if (!lowKnown) {
+		let saved = [];
+
+		try {
+			saved = JSON.parse(localStorage.getItem(LOW_KEY) || '[]');
+		}
+		catch {
+			saved = [];
+		}
+
+		lowKnown = new Set(Array.isArray(saved) ? saved : []);
+	}
+
+	return lowKnown;
+}
+
+function saveLowDone() {
+	try {
+		localStorage.setItem(LOW_KEY, JSON.stringify([...lowDone()].slice(-5000)));
+	}
+	catch {
+		// A full or blocked storage only means checking again next time.
+	}
+}
+
+// Whether the bucket already holds a small copy, read from its public
+// address. Only a 200 counts; anything else (404, offline) means try a copy.
+async function lowExists(low) {
+	const response = await fetch(`${SUPABASE_URL}/storage/v1/object/public/${STORE_BUCKET}/${low.split('/').map(encodeURIComponent).join('/')}`, {cache: 'no-store', method: 'HEAD'});
+
+	return response.ok;
+}
+
+// Gives the pictures already on HOTARU (paths, the listings' image_path)
+// their small copies after a publish, so existing listings get them too.
+// Never throws, and the Shop does not wait for it.
+export async function backfillLowPictures(paths, {exists = lowExists, upload = copyLow} = {}) {
+	try {
+		const copied = await ensureLowPictures(paths, {done: lowDone(), exists, upload});
+
+		saveLowDone();
+
+		return copied;
+	}
+	catch {
+		return [];
+	}
 }
 
 // Takes a favorite card off HOTARU the moment it is starred (Eric,

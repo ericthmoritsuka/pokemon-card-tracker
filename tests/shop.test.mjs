@@ -29,6 +29,9 @@ import {
 	shopKey,
 	shopTotals,
 	storePicturePath,
+	ensureLowPictures,
+	lowPicturePath,
+	pictureBaseOf,
 	suggestion,
 	timeLeft,
 	undoForSalePatches,
@@ -482,6 +485,62 @@ describe('publishing', () => {
 		assert.equal(storePicturePath('https://assets.tcgdex.net/pt/sv10/001'), null);
 		assert.equal(storePicturePath('https://assets.tcgdex.net/pt/sv/../001/x'), null);
 		assert.equal(storePicturePath(null), null);
+	});
+
+	test('a TCGdex picture\'s small copy sits beside it, and nothing else has one', () => {
+		assert.equal(lowPicturePath('tcgdex/pt/sv/sv10/001.webp'), 'tcgdex/pt/sv/sv10/001.low.webp');
+		assert.equal(lowPicturePath('tcgdex/en/sv/sv03.5/005.webp'), 'tcgdex/en/sv/sv03.5/005.low.webp');
+		assert.equal(lowPicturePath('tcgdex/zh-tw/sv/sv10/001.webp'), 'tcgdex/zh-tw/sv/sv10/001.low.webp');
+		assert.equal(lowPicturePath('tcgdex/pt/sv/sv10/001.low.webp'), null, 'a low path has no low path');
+		assert.equal(lowPicturePath('own/abc.webp'), null);
+		assert.equal(lowPicturePath('sealed/x/y.jpg'), null);
+		assert.equal(lowPicturePath(null), null);
+		assert.equal(pictureBaseOf('tcgdex/pt/sv/sv10/001.webp'), 'https://assets.tcgdex.net/pt/sv/sv10/001');
+		assert.equal(pictureBaseOf('tcgdex/pt/sv/sv10/001.low.webp'), null);
+		assert.equal(pictureBaseOf('own/abc.webp'), null);
+	});
+
+	test('existing pictures get their small copy once, and a failed one is left for next time', async () => {
+		const done = new Set(['tcgdex/en/a/b/3.low.webp']);
+		const there = new Set(['tcgdex/en/a/b/2.low.webp']);
+		const uploads = [];
+		const upload = async (base, path) => {
+			uploads.push([base, path]);
+
+			if (path.endsWith('/4.webp')) {
+				return false;
+			}
+
+			if (path.endsWith('/5.webp')) {
+				throw new Error('offline');
+			}
+
+			return true;
+		};
+		const paths = ['tcgdex/en/a/b/1.webp', 'tcgdex/en/a/b/1.webp', 'tcgdex/en/a/b/2.webp', 'tcgdex/en/a/b/3.webp', 'tcgdex/en/a/b/4.webp', 'tcgdex/en/a/b/5.webp', 'own/x.webp'];
+		const copied = await ensureLowPictures(paths, {done, exists: async (low) => there.has(low), upload});
+
+		assert.deepEqual(copied, ['tcgdex/en/a/b/1.low.webp']);
+		assert.deepEqual(uploads.map(([, path]) => path), ['tcgdex/en/a/b/1.webp', 'tcgdex/en/a/b/4.webp', 'tcgdex/en/a/b/5.webp']);
+		assert.equal(uploads[0][0], 'https://assets.tcgdex.net/en/a/b/1');
+		assert.ok(done.has('tcgdex/en/a/b/2.low.webp'), 'one already in the bucket is remembered');
+		assert.ok(!done.has('tcgdex/en/a/b/4.low.webp') && !done.has('tcgdex/en/a/b/5.low.webp'), 'failed ones are tried again');
+
+		uploads.length = 0;
+		await ensureLowPictures(paths, {done, exists: async () => false, upload});
+		assert.deepEqual(uploads.map(([, path]) => path), ['tcgdex/en/a/b/4.webp', 'tcgdex/en/a/b/5.webp'], 'a rerun only retries the failed ones');
+	});
+
+	test('a check that throws is a failure, never an error, and the limit caps one publish', async () => {
+		const copied = await ensureLowPictures(['tcgdex/en/a/b/1.webp', 'tcgdex/en/a/b/2.webp', 'tcgdex/en/a/b/3.webp'], {exists: async () => {
+			throw new Error('offline');
+		}, limit: 2, upload: async () => true});
+
+		assert.deepEqual(copied, []);
+
+		const capped = await ensureLowPictures(['tcgdex/en/a/b/1.webp', 'tcgdex/en/a/b/2.webp', 'tcgdex/en/a/b/3.webp'], {exists: async () => false, limit: 2, upload: async () => true});
+
+		assert.equal(capped.length, 2);
 	});
 
 	test('rows are the spares of priced cards only, never the keeper', () => {

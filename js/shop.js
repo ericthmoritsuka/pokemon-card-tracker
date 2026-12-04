@@ -379,6 +379,72 @@ export function storePicturePath(base) {
 		: null;
 }
 
+// Where the small copy of a TCGdex picture is kept, beside the full one:
+// tcgdex/<language>/<series>/<set>/<number>.low.webp for
+// tcgdex/<language>/<series>/<set>/<number>.webp. HOTARU's grids show it
+// (a tile is 56 to 100 px wide; TCGdex's low is 245 x 337, about a fifth of
+// high) and derive it from image_path, so no column holds it. A card
+// number with a dot gets none, so a low path never names another card's
+// picture.
+// supabase/store.sql's private.is_store_path already allows it. Null for
+// anything else, a low path included.
+export function lowPicturePath(path) {
+	const match = /^(tcgdex\/[a-z]{2}(?:-[a-z]{2})?\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/[A-Za-z0-9_-]+)\.webp$/.exec(String(path || ''));
+
+	return match ? `${match[1]}.low.webp` : null;
+}
+
+// The TCGdex picture address (without a size) a stored tcgdex/... path was
+// copied from, storePicturePath's inverse. Null for anything else.
+export function pictureBaseOf(path) {
+	const match = /^tcgdex\/([a-z]{2}(?:-[a-z]{2})?\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)\.webp$/.exec(String(path || ''));
+
+	return match && !match[1].endsWith('.low') ? `https://assets.tcgdex.net/${match[1]}` : null;
+}
+
+// Gives every stored TCGdex picture in paths its small copy, at most limit
+// of them per call, one at a time: the ones done (known in done, a Set the
+// caller keeps between publishes) are skipped, exists(lowPath) says whether
+// the bucket has one already, and upload(base, path) copies it. Nothing
+// here throws: a failed check or copy leaves the picture for the next
+// publish, and HOTARU shows the full photo meanwhile. Resolves to the low
+// paths it copied.
+export async function ensureLowPictures(paths, {done = new Set(), exists, limit = 40, upload}) {
+	const copied = [];
+	let tried = 0;
+
+	for (const path of new Set(paths)) {
+		const low = lowPicturePath(path);
+		const base = pictureBaseOf(path);
+
+		if (!low || !base || done.has(low)) {
+			continue;
+		}
+
+		if (tried++ >= limit) {
+			break;
+		}
+
+		try {
+			if (await exists(low)) {
+				done.add(low);
+
+				continue;
+			}
+
+			if (await upload(base, path)) {
+				done.add(low);
+				copied.push(low);
+			}
+		}
+		catch {
+			// Left for the next publish.
+		}
+	}
+
+	return copied;
+}
+
 // Where one of the owner's own card photos is kept in the shop's bucket
 // when it is a listing's picture (a card the catalog has no picture for, or
 // a hand-made one): own/<photo id>.webp or .jpg, as the photo was saved.
