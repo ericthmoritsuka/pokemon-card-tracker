@@ -20,7 +20,7 @@ import {createRequire} from 'node:module';
 import {after, before, describe, test} from 'node:test';
 
 import {fakeRates} from './fake-rates.mjs';
-import {cardImage, routeTcgdex, startScanHarness} from './scan-harness.mjs';
+import {cardImage, countLooks, installNextLook, LOOK_MS, routeTcgdex, startScanHarness} from './scan-harness.mjs';
 import {sceneCamera} from './scan-scene.mjs';
 
 const require = createRequire(import.meta.url);
@@ -63,6 +63,8 @@ async function open({holder = true, scene = holder ? {background: 'box', cards: 
 		}
 	}, scene);
 	await context.addInitScript(sceneCamera, FRAME);
+	await context.addInitScript(countLooks, LOOK_MS);
+	await context.addInitScript(installNextLook);
 	await context.addInitScript((on) => {
 		localStorage.setItem('card-tracker:scan-holder', on ? 'on' : 'off');
 		localStorage.setItem('card-tracker:scan-log', 'on');
@@ -130,7 +132,11 @@ function drop(page, pile, card) {
 	return page.evaluate(async ({below, falling}) => {
 		for (let step = 6; step >= 0; step--) {
 			window.scene = {background: 'box', cards: [...below, {...falling, angle: (falling.angle || 0) + step * 4, dy: (falling.dy || 0) - step * 0.16}]};
-			await new Promise((resolve) => setTimeout(resolve, 60));
+			window.drawScene();
+
+			if (step) {
+				await window.nextLook();
+			}
 		}
 	}, {below: pile, falling: card});
 }

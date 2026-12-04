@@ -20,7 +20,7 @@ import {createRequire} from 'node:module';
 import {after, before, describe, test} from 'node:test';
 
 import {fakeRates} from './fake-rates.mjs';
-import {cardImage, routeTcgdex, startScanHarness} from './scan-harness.mjs';
+import {cardImage, countLooks, installNextLook, LOOK_MS, routeTcgdex, startScanHarness} from './scan-harness.mjs';
 import {sceneCamera} from './scan-scene.mjs';
 
 const require = createRequire(import.meta.url);
@@ -59,6 +59,8 @@ async function open({holder = false} = {}) {
 	// The card the holder test drops into the box (tests/scan-scene.mjs).
 	await context.route('**/__test-card.webp', async (route) => route.fulfill({contentType: 'image/webp', path: await cardImage('me01-001')}));
 	await context.addInitScript(sceneCamera, {height: 3840, width: 2160});
+	await context.addInitScript(countLooks, LOOK_MS);
+	await context.addInitScript(installNextLook);
 	await context.addInitScript((on) => localStorage.setItem('card-tracker:scan-holder', on ? 'on' : 'off'), holder);
 
 	const page = await context.newPage();
@@ -198,7 +200,11 @@ describe('Review: the cards that need a look, one after another', () => {
 		await page.evaluate(async () => {
 			for (let step = 4; step >= 0; step--) {
 				window.scene = {background: 'box', cards: [{card: 'a', dy: -step * 0.2, size: 0.8}]};
-				await new Promise((resolve) => setTimeout(resolve, 60));
+				window.drawScene();
+
+				if (step) {
+					await window.nextLook();
+				}
 			}
 		});
 

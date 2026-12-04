@@ -14,7 +14,7 @@ import {createRequire} from 'node:module';
 import {after, before, describe, test} from 'node:test';
 
 import {fakeRates} from './fake-rates.mjs';
-import {cardImage, routeTcgdex, startScanHarness} from './scan-harness.mjs';
+import {cardImage, countLooks, installNextLook, LOOK_MS, routeTcgdex, startScanHarness} from './scan-harness.mjs';
 import {sceneCamera} from './scan-scene.mjs';
 
 const require = createRequire(import.meta.url);
@@ -53,6 +53,8 @@ async function open({holder, scene}) {
 	await context.route('**/__test-card-c.webp', async (route) => route.fulfill({contentType: 'image/webp', path: await cardImage(CARDS.a)}));
 	await context.addInitScript((first) => sessionStorage.setItem('test-scene', JSON.stringify(first)), scene);
 	await context.addInitScript(sceneCamera, FRAME);
+	await context.addInitScript(countLooks, LOOK_MS);
+	await context.addInitScript(installNextLook);
 	await context.addInitScript((on) => localStorage.setItem('card-tracker:scan-holder', on ? 'on' : 'off'), holder);
 
 	const page = await context.newPage();
@@ -171,7 +173,11 @@ describe('a card that lies another way', () => {
 			await page.evaluate(async ({below, falling}) => {
 				for (let step = 6; step >= 0; step--) {
 					window.scene = {background: 'box', cards: [...below, {...falling, angle: falling.angle + step * 4, dy: (falling.dy || 0) - step * 0.16}]};
-					await new Promise((resolve) => setTimeout(resolve, 60));
+					window.drawScene();
+
+					if (step) {
+						await window.nextLook();
+					}
 				}
 			}, {below: pile, falling: card});
 			await until(async () => (await captures(page)) === index + 1, `drop ${index + 1} taken`, 10000);
