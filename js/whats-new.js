@@ -26,6 +26,7 @@ export const RELEASES = [
 			'A binder made from a checklist can give each form its own pocket: turn on One pocket per form, and Meowstic ♂ and ♀, Pyroar, and regional forms such as Alolan Vulpix sit side by side.',
 			'Switching accounts on a phone is safer: if the switch stops halfway, nothing is mixed between the two collections, and the app tries again.',
 			'Two phones changing settings at the same moment now agree on one result instead of rewriting each other.',
+			'Syncing a large collection is faster, the Shop\'s order cards no longer show the word null, and long binder names wrap on small phones.',
 		],
 		version: 'v145',
 	},
