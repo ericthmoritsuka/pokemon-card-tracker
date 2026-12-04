@@ -24,6 +24,7 @@ export const RELEASES = [
 		date: '2026-12-04',
 		items: [
 			'In the Shop\'s orders, a card listed without a finish now shows its finish as soon as the Shop knows it, every time, not only on some visits.',
+			'The finish shown is the one the Shop\'s price list gives that card, so an order and the price list agree.',
 		],
 		version: 'v142',
 	},

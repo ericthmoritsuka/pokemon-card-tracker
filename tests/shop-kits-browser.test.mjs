@@ -522,10 +522,16 @@ describe('Shop kits', () => {
 		await showTab(page, 'orders');
 		await page.locator('#order-HTR-0009').waitFor(TIMEOUT);
 
+		// Pikachu, listed without a finish, is named by the card's only
+		// priced finish once the Shop has read its record in the background
+		// (shop-view.js refreshOrderFinishes, v142): waited for, as read at
+		// once it could be either.
+		await page.waitForFunction(() => /· Normal ·/.test((document.querySelector('#order-HTR-0009 .shop-order-items > li') || {}).textContent || ''), null, TIMEOUT);
+
 		const lines = await page.locator('#order-HTR-0009 .shop-order-items > li').allTextContents();
 
 		assert.equal(lines.length, 2);
-		assert.equal(plain(lines[0]), 'Pikachu · #025 · Test Alpha · English · R$ 5,00');
+		assert.equal(plain(lines[0]), 'Pikachu · #025 · Normal · Test Alpha · English · R$ 5,00');
 		assert.equal(await text(page.locator('#order-HTR-0009 .shop-order-kit-name')), 'Kit Duo · R$ 9,50');
 		assert.equal(await page.locator('#order-HTR-0009 .shop-order-kit li').count(), 2);
 		// A kit's cards name their finish too, as they are picked one by one.
