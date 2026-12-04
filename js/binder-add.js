@@ -113,7 +113,7 @@ export function planListAdds(binder, copies, {claims = new Map(), index = new Ma
 	for (const [key, list] of byCard) {
 		const entry = copyToShow(list, claims, binder.id);
 		const record = index.get(key);
-		const target = listTarget(binder, {catalog: catalogOf(entry), cardId: entry.card_id, dexIds: (record && record.dex_ids) || [], form: copyForm(entry, index), language: entry.language}, {languages});
+		const target = listTarget(binder, {catalog: catalogOf(entry), cardId: entry.card_id, dexIds: (record && record.dex_ids) || [], form: copyForm(entry, index, (record && record.dex_ids) || null), language: entry.language}, {languages});
 
 		skipped += list.length - 1;
 

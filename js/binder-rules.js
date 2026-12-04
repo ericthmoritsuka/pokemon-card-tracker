@@ -59,6 +59,8 @@
 //
 // Pure functions only, so Node can test them (tests/binder-rules.test.mjs).
 
+import {formName, FORM_ORDER} from './forms.js';
+
 export const SOURCE_KINDS = ['checklist', 'collection', 'goal', 'filter'];
 
 export const ORDERS = [
@@ -996,11 +998,54 @@ export function shownCopy(item, {pick = null, rankOf, skipped = NO_SKIPS, stored
 //                   the screen leaves it alone on opening, as for
 //                   languageOnly, so the two never save it back and forth
 //   languages       as given, for saveRefresh to record on the binder
-export function planRefresh(binder, items, {anyItems = null, at, claims = [], edits = listEditsOf(binder), keepOrder = false, languages = undefined, liveIds = null, partial = false, picks = new Map(), plainItems = null, rankOf, skips = new Map()} = {}) {
+// The items with the stored layout's form pockets kept for a Pokémon
+// whose copies are not all told yet (js/binder-sources.js withFormPockets,
+// untold): this phone's card index may lack the card another phone found
+// the form from, so the pocket stays, empty here, beside the Pokémon's
+// others, rather than a layout without it being saved (v145 review).
+function keepUntoldForms(items, oldKeys) {
+	if (!items.some((item) => item.untold)) {
+		return items;
+	}
+
+	const have = new Set(items.map((item) => item.key));
+	let out = items;
+
+	for (const key of oldKeys) {
+		const parsed = typeof key === 'string' && !have.has(key) ? parseKey(key) : null;
+
+		if (!parsed || parsed.kind !== 'pokemon' || !parsed.form || !FORM_ORDER.includes(parsed.form)) {
+			continue;
+		}
+
+		const firstKey = key.replace(`:${parsed.form}`, '');
+		const first = out.find((item) => item.untold && item.key === firstKey);
+
+		if (!first) {
+			continue;
+		}
+
+		const rank = FORM_ORDER.indexOf(parsed.form) + 1;
+		const name = first.sortName || first.name;
+		let at = out.indexOf(first);
+
+		while (at + 1 < out.length && out[at + 1].untold && out[at + 1].dex === first.dex && out[at + 1].formRank && out[at + 1].formRank < rank) {
+			at++;
+		}
+
+		out = [...out.slice(0, at + 1), {...first, copies: [], form: parsed.form, formRank: rank, key, name: formName(name, parsed.form), sortName: name}, ...out.slice(at + 1)];
+		have.add(key);
+	}
+
+	return out;
+}
+
+export function planRefresh(binder, givenItems, {anyItems = null, at, claims = [], edits = listEditsOf(binder), keepOrder = false, languages = undefined, liveIds = null, partial = false, picks = new Map(), plainItems = null, rankOf, skips = new Map()} = {}) {
 	const before = isObject(binder.snapshot) ? binder.snapshot : {};
 	const oldKeys = Array.isArray(before.keys) ? before.keys : [];
 	const oldShown = isObject(before.shown) ? before.shown : {};
 	const oldSet = new Set(oldKeys);
+	const items = keepUntoldForms(givenItems, oldKeys);
 	const listOrder = items.map((item) => item.key);
 	const kept = keepOrder && oldKeys.length > 0 && before.rule_key === ruleKey(binder.rule);
 	const base = kept ? keptOrder(listOrder, oldKeys, listEditEntries(binder)) : listOrder;

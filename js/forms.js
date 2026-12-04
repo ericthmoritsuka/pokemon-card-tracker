@@ -80,10 +80,16 @@ const GENDER_OF_CARD = {
 // whether or not a card of each is owned, so the pair stays side by side.
 const GENDER_DEX = new Set([668, 678]);
 
+// The numbers whose species name holds the sign: Nidoran♀ #29 and
+// Nidoran♂ #32. Their ♀ or ♂ names the Pokémon, not a form, so the sign
+// is not read for them (v145 review).
+const SIGN_IN_NAME = new Set([29, 32]);
+
 // A card's form from its names (any languages) and, for the table, its
 // card id: 'male', 'female', 'alola', 'galar', 'hisui', 'paldea', or null.
-// A regional word wins over a gender sign.
-export function cardForm(names = [], {cardId = null, catalog = null} = {}) {
+// A regional word wins over a gender sign. dex: the card's Pokédex number
+// or numbers, when known; a gender sign is not read for SIGN_IN_NAME.
+export function cardForm(names = [], {cardId = null, catalog = null, dex = null} = {}) {
 	const list = (Array.isArray(names) ? names : [names]).filter(Boolean).map(String);
 
 	for (const [form, latin, scripts] of REGION_WORDS) {
@@ -92,11 +98,13 @@ export function cardForm(names = [], {cardId = null, catalog = null} = {}) {
 		}
 	}
 
-	if (list.some((name) => name.includes('♀'))) {
+	const signs = !(Array.isArray(dex) ? dex : [dex]).some((n) => SIGN_IN_NAME.has(Number(n)));
+
+	if (signs && list.some((name) => name.includes('♀'))) {
 		return 'female';
 	}
 
-	if (list.some((name) => name.includes('♂'))) {
+	if (signs && list.some((name) => name.includes('♂'))) {
 		return 'male';
 	}
 
@@ -113,9 +121,11 @@ export const pocketForm = (form) => (isForm(form) ? form : null);
 // The forms that get a pocket of their own for Pokédex number n, given the
 // forms of its cards: [] when its cards come in one form only, else the
 // forms after the first, in FORM_ORDER. A number in the gender table
-// always has its female pocket.
+// always has its female pocket. A form of undefined is a copy not told
+// yet (its card not in this phone's index): it counts as no form at all,
+// not as the first pocket's, so it never splits a number on its own.
 export function pocketForms(n, forms) {
-	const seen = new Set((forms || []).map((form) => form || 'base'));
+	const seen = new Set((forms || []).filter((form) => form !== undefined).map((form) => form || 'base'));
 
 	if (GENDER_DEX.has(n)) {
 		seen.add('male');

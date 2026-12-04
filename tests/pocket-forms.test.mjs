@@ -197,3 +197,62 @@ describe('pockets with the switch on and off', () => {
 		assert.equal(saved.changed, false);
 	});
 });
+
+// v145 review M2: the card index is filled on each phone on its own, so a
+// phone that has not read a copy's card yet cannot tell its form.
+describe('a copy whose card this phone has not read yet', () => {
+	const rule = {forms: true, order: 'dex', source: {id: 'list-1', kind: 'checklist'}};
+	const rankOf = () => ({});
+	const vulpix = () => [pokemonItem(37, NAMES, [copy('v-alola', 'sm12-29'), copy('v-base', 'base1-68')])];
+	const phoneA = indexOf([['base1-68', {en: 'Vulpix'}], ['sm12-29', {en: 'Alolan Vulpix'}]]);
+	const phoneB = indexOf([['base1-68', {en: 'Vulpix'}]]);
+
+	test('phone B keeps the Alolan pocket phone A saved, and saves nothing', () => {
+		const fromA = sortRuleItems(withFormPockets(vulpix(), phoneA), 'dex');
+		const a = planRefresh({cols: 3, created_at: AT, id: 'b1', page_count: 1, rows: 3, rule, snapshot: null}, fromA, {at: AT, rankOf});
+		const binder = {cols: 3, created_at: AT, id: 'b1', page_count: a.page_count, rows: 3, rule, snapshot: a.snapshot};
+
+		assert.deepEqual(a.snapshot.keys, ['dex:37', 'dex:37:alola']);
+		assert.deepEqual(a.snapshot.shown, {'dex:37': 'v-base', 'dex:37:alola': 'v-alola'});
+
+		const fromB = sortRuleItems(withFormPockets(vulpix(), phoneB), 'dex');
+
+		assert.equal(fromB.every((item) => item.untold), true);
+
+		const b = planRefresh(binder, fromB, {at: AT, partial: true, rankOf});
+
+		assert.deepEqual(b.snapshot.keys, ['dex:37', 'dex:37:alola']);
+		assert.deepEqual(b.snapshot.shown, a.snapshot.shown);
+		assert.equal(b.changed, false);
+
+		// The record arrives: phone B lays it out as phone A did.
+		const later = planRefresh(binder, sortRuleItems(withFormPockets(vulpix(), phoneA), 'dex'), {at: AT, rankOf});
+
+		assert.equal(later.changed, false);
+	});
+
+	test('a copy not told goes in no pocket and splits nothing', () => {
+		// Not told is not the first pocket's: one told form does not split.
+		assert.deepEqual(pocketForms(37, ['alola', undefined]), []);
+		assert.deepEqual(pocketForms(37, ['alola', null]), ['alola']);
+		const one = withFormPockets(vulpix(), phoneB);
+
+		assert.deepEqual(one.map((item) => [item.key, item.name, item.copies.map((entry) => entry.id)]), [['dex:37', 'Vulpix', ['v-base']]]);
+		assert.equal(copyForm(copy('x', 'sm12-29'), phoneB), null);
+	});
+
+	test('Nidoran♀ and Nidoran♂: the sign is the species\' name, not a form', () => {
+		NAMES[29] = 'Nidoran♀';
+		NAMES[32] = 'Nidoran♂';
+
+		const index = indexOf([['base1-57', {en: 'Nidoran♀'}], ['base1-55', {en: 'Nidoran♂'}]]);
+		const out = withFormPockets([
+			pokemonItem(29, NAMES, [copy('a', 'base1-57'), copy('b', 'sv03.5-029')]),
+			pokemonItem(32, NAMES, [copy('c', 'base1-55')]),
+		], index);
+
+		assert.deepEqual(out.map((item) => [item.key, item.name]), [['dex:29', 'Nidoran♀'], ['dex:32', 'Nidoran♂']]);
+		assert.equal(cardForm(['Nidoran♀'], {dex: 29}), null);
+		assert.equal(cardForm(['Nidoran♂'], {dex: [32]}), null);
+	});
+});
