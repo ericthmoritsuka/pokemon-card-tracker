@@ -493,6 +493,10 @@ async function syncOnce() {
 			repairGenerated();
 		}
 
+		// After the account's settings came down, so a phone sees another
+		// phone's record of the one-time backfill before it looks.
+		backfillConditions();
+
 		if (status.pending) {
 			setPhase('saving');
 			schedulePush();
@@ -713,6 +717,54 @@ function repairGenerated() {
 	});
 
 	return generatedRun;
+}
+
+// Near Mint for the copies with no condition from Scarlet & Violet on
+// (js/condition-backfill.js, Eric, 2026-12-04), once per account. Run only
+// after a sync, never at start, because completion lives in the synced
+// settings and a phone that has not synced yet cannot know another one ran
+// it. One run at a time.
+let backfillRun = null;
+
+function backfillConditions() {
+	if (backfillRun) {
+		return backfillRun;
+	}
+
+	backfillRun = (async () => {
+		const [{runConditionBackfill, BACKFILL_LOG_KEY}, {accountSettings, saveSettings}, {setList}, {catalogLanguage}, {toast}] = await Promise.all([
+			import('./condition-backfill.js'),
+			import('./settings.js'),
+			import('./catalog.js'),
+			import('./languages.js'),
+			import('./shell.js'),
+		]);
+
+		await runConditionBackfill({
+			keep: (ids) => {
+				try {
+					const before = JSON.parse(localStorage.getItem(BACKFILL_LOG_KEY) || 'null');
+
+					localStorage.setItem(BACKFILL_LOG_KEY, JSON.stringify({at: new Date().toISOString(), ids: [...((before && before.ids) || []), ...ids]}));
+				}
+				catch {
+					// Storage off: the ids are not kept; the copies still changed.
+				}
+			},
+			load: loadDocument,
+			notify: (text) => toast(text, {key: 'condition-backfill', timeout: 8000}),
+			readSeries: async (catalog) => (await setList(catalogLanguage(catalog))).data,
+			saveSettings,
+			settings: await accountSettings(),
+			update: updateCards,
+		});
+	})().catch(() => {
+		// Tried again after the next sync.
+	}).finally(() => {
+		backfillRun = null;
+	});
+
+	return backfillRun;
 }
 
 export function startSync() {
