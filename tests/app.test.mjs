@@ -627,6 +627,69 @@ describe('sync', () => {
 		await context.close();
 	});
 
+	test('a Near Mint backfill still loading when its person signs out writes nothing, to them or the next person (2026-12-04)', async () => {
+		const fake = new FakeSupabase();
+		const owner = fake.addUser('owner@example.test');
+		const kid = fake.addUser('kid@example.test');
+		const {context, errors, page} = await device(fake, 'phone');
+		let release;
+		const held = new Promise((resolve) => {
+			release = resolve;
+		});
+		let asked = false;
+
+		// The synthetic sets, as Scarlet & Violet ones, so every copy with no
+		// condition is the backfill's; the series list waits for release().
+		await context.route(/api\.tcgdex\.net\/v2\/en\/(series|sets\?)/, async (route) => {
+			const path = new URL(route.request().url()).pathname;
+
+			if (path.endsWith('/series')) {
+				asked = true;
+				await held;
+
+				return route.fulfill({body: JSON.stringify([{id: 'sv', name: 'Scarlet & Violet'}]), contentType: 'application/json'});
+			}
+
+			if (path.endsWith('/series/sv')) {
+				return route.fulfill({body: JSON.stringify({id: 'sv', name: 'Scarlet & Violet', releaseDate: '2023-03-31', sets: SETS.map((id) => ({id, name: id}))}), contentType: 'application/json'});
+			}
+
+			return route.fulfill({body: '[]', contentType: 'application/json'});
+		});
+
+		await seedLocal(page, documentWith(syntheticEntries(20)));
+		await signIn(page, fake, owner.email);
+		await waitForStatus(page, 'Synced');
+		for (let i = 0; i < 100 && !asked; i++) {
+			await page.waitForTimeout(100);
+		}
+
+		assert.ok(asked, 'the backfill is waiting on the set list');
+
+		await page.click('#account');
+		await page.click('#sign-out');
+		await page.waitForSelector('#account:has-text("Sign in")');
+		// The set list answers once its person has signed out: the copies
+		// still on the phone are theirs, and stay as they were.
+		release();
+		await page.waitForTimeout(3000);
+		assert.ok((await localDoc(page)).cards.every((card) => !card.condition), 'no copy on the phone changed after sign-out');
+
+		await signIn(page, fake, kid.email);
+		await waitForStatus(page, 'Synced');
+		await page.waitForTimeout(3000);
+		await syncNow(page);
+
+		const settingsOf = (doc) => (doc && doc.settings) || {};
+
+		assert.equal(settingsOf(docRow(fake, owner).doc).condition_backfill, undefined, 'nothing recorded for the owner');
+		assert.ok(docRow(fake, owner).doc.cards.every((card) => !card.condition), 'no owner copy changed');
+		assert.equal(settingsOf(docRow(fake, kid).doc).condition_backfill, undefined, 'nothing recorded for the kid');
+		assert.equal(settingsOf(await localDoc(page)).condition_backfill, undefined);
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
 	test('signing out keeps the cards, and another person signing in on the phone gets only their own', async () => {
 		const fake = new FakeSupabase();
 		const owner = fake.addUser('owner@example.test');

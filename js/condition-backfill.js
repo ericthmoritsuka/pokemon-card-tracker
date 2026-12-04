@@ -118,7 +118,11 @@ export const backfillToast = (n) => `${n} ${n === 1 ? 'card' : 'cards'} from Sca
 // saveSettings records completion; keep(ids) logs the changed ids on this
 // phone; notify(text) shows the toast. Resolves to the number changed, or
 // null when it did not run or must wait.
-export async function runConditionBackfill({keep = () => {}, load, notify = () => {}, now = () => new Date().toISOString(), readSeries, saveSettings, settings, update}) {
+// stillOwner() says whether the person the run started for is still the
+// one signed in on this phone's document: checked after every wait and
+// before each write, so a run that began for one account never writes into
+// it after sign-out, nor into the next person's.
+export async function runConditionBackfill({keep = () => {}, load, notify = () => {}, now = () => new Date().toISOString(), readSeries, saveSettings, settings, stillOwner = () => true, update}) {
 	if (!settings || settings[SETTINGS_KEY]) {
 		return null;
 	}
@@ -126,6 +130,14 @@ export async function runConditionBackfill({keep = () => {}, load, notify = () =
 	const doc = await load();
 	const copies = unsetCopies(doc && doc.cards);
 	const found = new Map();
+
+	// No copy without a condition: nothing to protect, so nothing is
+	// recorded either, and the run leaves no change waiting to be pushed
+	// (a new account's copies start at Near Mint anyway). It looks again
+	// after the next sync.
+	if (!copies.length || !stillOwner()) {
+		return null;
+	}
 
 	for (const catalog of new Set(copies.map((entry) => entry.catalog || 'international'))) {
 		try {
@@ -146,13 +158,17 @@ export async function runConditionBackfill({keep = () => {}, load, notify = () =
 
 	const {missing, patches} = planConditionBackfill(copies, (catalog) => found.get(catalog) || null);
 
-	if (missing.length) {
+	if (missing.length || !stillOwner()) {
 		return null;
 	}
 
 	if (patches.length) {
 		await update(patches);
 		keep(patches.map(({id}) => id));
+	}
+
+	if (!stillOwner()) {
+		return null;
 	}
 
 	const saved = await saveSettings({[SETTINGS_KEY]: {at: now(), count: patches.length}});

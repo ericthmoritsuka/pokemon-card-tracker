@@ -732,6 +732,20 @@ function backfillConditions() {
 	}
 
 	backfillRun = (async () => {
+		// The person this run is for: it gives up, writing nothing, once
+		// they sign out or someone else signs in (sign-out never waits for
+		// it).
+		const owner = currentUser();
+
+		if (!owner) {
+			return;
+		}
+
+		const stillOwner = () => {
+			const user = currentUser();
+
+			return Boolean(user) && user.id === owner.id && started === owner.id;
+		};
 		const [{runConditionBackfill, BACKFILL_LOG_KEY}, {accountSettings, saveSettings}, {setList}, {catalogLanguage}, {toast}] = await Promise.all([
 			import('./condition-backfill.js'),
 			import('./settings.js'),
@@ -756,6 +770,7 @@ function backfillConditions() {
 			readSeries: async (catalog) => (await setList(catalogLanguage(catalog))).data,
 			saveSettings,
 			settings: await accountSettings(),
+			stillOwner,
 			update: updateCards,
 		});
 	})().catch(() => {

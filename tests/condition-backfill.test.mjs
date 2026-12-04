@@ -162,6 +162,49 @@ describe('runConditionBackfill', () => {
 		}
 	});
 
+	test('no copy without a condition: nothing is recorded, so no change waits to be pushed', async () => {
+		const {options, state} = harness([copy('set', 'sv01-002', {condition: 'Damaged'})]);
+
+		assert.equal(await runConditionBackfill(options()), null);
+		assert.equal(state.settings[SETTINGS_KEY], undefined);
+		assert.equal(state.updates, 0);
+	});
+
+	test('a run whose person signs out while the set list loads writes nothing', async () => {
+		let release;
+		const held = new Promise((resolve) => {
+			release = resolve;
+		});
+		let owner = 'a';
+		const {options, state} = harness(CARDS, {readSeries: async (catalog) => {
+			await held;
+
+			return SERIES[catalog] || [];
+		}});
+		const run = runConditionBackfill({...options(), stillOwner: () => owner === 'a'});
+
+		owner = 'b';
+		release();
+		assert.equal(await run, null);
+		assert.equal(state.updates, 0);
+		assert.equal(state.settings[SETTINGS_KEY], undefined);
+		assert.deepEqual(state.notes, []);
+	});
+
+	test('a person who changes between the copies and the record leaves no record', async () => {
+		let owner = 'a';
+		const {options, state} = harness(CARDS);
+		const base = options();
+		const run = await runConditionBackfill({...base, stillOwner: () => owner === 'a', update: async (patches) => {
+			await base.update(patches);
+			owner = 'b';
+		}});
+
+		assert.equal(run, null);
+		assert.equal(state.settings[SETTINGS_KEY], undefined);
+		assert.deepEqual(state.notes, []);
+	});
+
 	test('the toast reads one card in the singular', () => {
 		assert.equal(backfillToast(1), '1 card from Scarlet & Violet on set to Near Mint.');
 	});
