@@ -342,3 +342,21 @@ test('changedDetailRecords leaves out the details the index already holds as the
 	assert.equal(changedDetailRecords([{...pending, id: 'tsa1-202'}], index).length, 1);
 	assert.equal(changedDetailRecords([pending], new Map([['international|tsa1-201', {catalog: 'international', id: 'tsa1-201'}]])).length, 1);
 });
+
+test('changedDetailRecords saves a record from before v46, which has no illustrator key', () => {
+	const read = {catalog: 'international', category: 'Pokemon', dex_ids: [1], id: 'x-1', illustrator: null, rarity: null, types: ['Grass']};
+	const {illustrator, ...old} = read;
+	const index = new Map([['international|x-1', old]]);
+
+	assert.equal(illustrator, null);
+	// null in the read and no key on the phone look alike, but only a save
+	// gives the record the key hasDetails needs to stop reading the set.
+	assert.deepEqual(changedDetailRecords([read], index), [read]);
+	// Saved once, it settles.
+	assert.deepEqual(changedDetailRecords([read], new Map([['international|x-1', {...old, ...read}]])), []);
+	// A field the read lacks too is no change, or it would never settle.
+	const {rarity, ...noRarity} = read;
+
+	assert.equal(rarity, null);
+	assert.deepEqual(changedDetailRecords([noRarity], new Map([['international|x-1', noRarity]])), []);
+});
