@@ -72,6 +72,50 @@ export function stableJson(value) {
 	return JSON.stringify(value === undefined ? null : value);
 }
 
+// Whether stableJson would write x and y as the same text, without writing
+// either: a sync compares thousands of entries that are the same on both
+// phones, and serializing both sides of each was most of a large merge.
+// True only when the texts are certainly equal (the same primitives, the
+// same keys, the same array slots); anything else says false, and the
+// caller falls back to comparing the texts.
+function sameJson(x, y) {
+	if (x === y) {
+		return true;
+	}
+
+	if (!x || !y || typeof x !== 'object' || typeof y !== 'object' || Array.isArray(x) !== Array.isArray(y)) {
+		return false;
+	}
+
+	if (Array.isArray(x)) {
+		if (x.length !== y.length) {
+			return false;
+		}
+
+		for (let i = 0; i < x.length; i++) {
+			if ((i in x) !== (i in y) || !sameJson(x[i], y[i])) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	const keys = Object.keys(x);
+
+	if (keys.length !== Object.keys(y).length) {
+		return false;
+	}
+
+	for (const key of keys) {
+		if (!Object.prototype.propertyIsEnumerable.call(y, key) || !sameJson(x[key], y[key])) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
 export function newerEntry(a, b) {
 	const diff = time(a.updated_at) - time(b.updated_at);
 
@@ -83,7 +127,7 @@ export function newerEntry(a, b) {
 		return a.deleted_at ? a : b;
 	}
 
-	return stableJson(a) >= stableJson(b) ? a : b;
+	return sameJson(a, b) || stableJson(a) >= stableJson(b) ? a : b;
 }
 
 // The stamp just after both versions'.
@@ -257,6 +301,10 @@ function compareTimes(x, y) {
 }
 
 function compareJson(x, y) {
+	if (sameJson(x, y)) {
+		return 0;
+	}
+
 	const a = stableJson(x);
 	const b = stableJson(y);
 
@@ -640,6 +688,25 @@ function contentOf(entry) {
 	return stableJson(rest);
 }
 
+// Whether contentOf(x) === contentOf(y), certainly, without writing either:
+// the pockets in the same order, and everything else the same (sameJson).
+// False sends the caller to compare the texts.
+function sameEntryContent(x, y) {
+	const rest = (entry) => {
+		const {field_stamps: _stamps, slots: _slots, updated_at: _at, ...others} = entry;
+
+		if (isObject(others.hand_unticks) && !Object.keys(others.hand_unticks).length) {
+			delete others.hand_unticks;
+		}
+
+		return others;
+	};
+
+	const own = (entry) => Object.prototype.propertyIsEnumerable.call(entry, 'slots');
+
+	return own(x) === own(y) && (!own(x) || sameJson(x.slots, y.slots)) && sameJson(rest(x), rest(y));
+}
+
 // The value and stamp of a field decided by its stamp, then by content.
 function pickField(a, b, key) {
 	const stampA = fieldStamp(a, key);
@@ -761,7 +828,7 @@ function mergeValid(a, b) {
 	}
 
 	// The newer version, when it already holds the whole result.
-	if (contentOf(out) === contentOf(newer) && stableJson(stamps) === stableJson(canonicalStamps(newer))) {
+	if ((sameEntryContent(out, newer) || contentOf(out) === contentOf(newer)) && stableJson(stamps) === stableJson(canonicalStamps(newer))) {
 		return newer;
 	}
 
