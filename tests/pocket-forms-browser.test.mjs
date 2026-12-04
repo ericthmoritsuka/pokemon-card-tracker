@@ -231,4 +231,44 @@ describe('one pocket per form in the browser', {skip: chromium ? false : 'Playwr
 		assert.deepEqual(errors, []);
 		await context.close();
 	});
+
+	// v145 review L1: the Add to binder sheet routes a female Meowstic to
+	// the form pocket's page, as the save does, not the first pocket's.
+	test('Add to binder: a female copy routes to its form pocket\'s page', async () => {
+		const {context, errors, page} = await device();
+
+		await seedLocal(page);
+
+		const id = await page.evaluate(async () => {
+			const collection = await import('/pokemon-card-tracker/js/collection.js');
+			const binders = await import('/pokemon-card-tracker/js/binders.js');
+			const {ruleKey} = await import('/pokemon-card-tracker/js/binder-rules.js');
+			const at = new Date().toISOString();
+			const list = {created_at: at, deleted_at: null, dex_list: [1, 2, 3, 678], hand_ticks: {}, id: 'list-b', kind: 'custom_pokemon', name: 'Four cats', target: null, updated_at: at};
+
+			await collection.mergeIntoLocal({goals: [list]});
+
+			const rule = {forms: true, order: 'dex', source: {id: 'list-b', kind: 'checklist'}};
+			// dex:678 is page 1's last pocket; its female pocket opens page 2.
+			const made = await binders.createGeneratedBinder({cols: 2, cover_color: '#1d2e60', name: 'Forms', rows: 2}, rule, {at, keys: ['dex:1', 'dex:2', 'dex:3', 'dex:678', 'dex:678:female'], rule_key: ruleKey(rule), shown: {}});
+
+			return made.id;
+		});
+
+		await page.goto(url('cards/en/swsh12-082'));
+		await page.waitForSelector('#copies-binder');
+		await page.click('#copies-binder');
+		await page.waitForSelector('#add-binder-sheet[open]');
+
+		const row = page.locator('#add-binder-list .atb-binder:has-text("Forms")');
+
+		assert.equal(await row.locator('.atb-fill').textContent(), 'Shows your copy in its pocket, page 2.');
+		await row.click();
+		await page.waitForFunction((binderId) => location.pathname.includes(binderId) && (/\/2$/.test(location.pathname) || new URLSearchParams(location.search).get('page') === '2'), id, {timeout: 15000}).catch(async (err) => {
+			throw new Error(`${err.message} At ${await page.evaluate(() => location.pathname + location.search)}`);
+		});
+
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
 });
