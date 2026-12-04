@@ -194,8 +194,6 @@ const hitAtCentre = (page, selector) => page.evaluate((s) => {
 	return hit ? `${hit.tagName.toLowerCase()}${hit.className ? `.${String(hit.className).split(' ').join('.')}` : ''}` : null;
 }, selector);
 
-const toastText = (page) => page.locator('#toasts .toast-text').last().textContent();
-
 async function pickAndSavePhoto(page) {
 	const base64 = await page.evaluate((q) => window.H.makeTestPhoto({quad: q}), QUAD);
 
@@ -353,7 +351,10 @@ describe('saving a card\'s picture', () => {
 
 		assert.equal(tab.url(), `${IMAGE}/high.png`);
 		assert.equal(await tab.evaluate(() => window.opener), null, 'the tab cannot reach the app');
-		assert.equal(await toastText(page), 'Opened the image in a new tab. Save it from there.');
+		// Waited for among the toasts, not read as the last one: the one-time
+		// condition backfill (js/condition-backfill.js) says its own toast
+		// after sign-in, and under load it can land after this one.
+		await page.waitForFunction(() => [...document.querySelectorAll('#toasts .toast-text')].some((node) => node.textContent === 'Opened the image in a new tab. Save it from there.'));
 		assert.equal(downloaded, false);
 		page.off('download', onDownload);
 		await tab.close();
