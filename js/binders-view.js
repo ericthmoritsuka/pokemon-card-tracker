@@ -63,6 +63,7 @@ import {openPlaceholderPrint} from './placeholder-print-view.js';
 import {BLANK, applyListEdits, blankEdit, cardGroups, cardKey, claimIndex, distinctCards, extraKeysOf, extraPagesOf, groupFace, indexAt, layoutWaits, listEditEntries, listEditsOf, listPageCount, moveEdit, parseKey, picksOf, planRefresh, refreshText, ruleKey, shownCopy, skipsOf, sourcesOf, takenFor, withExtraItems, withListEdit} from './binder-rules.js';
 import {filterLabels, ruleSection} from './binder-rule-view.js';
 import {cardItem, loadRuleItems, pokemonItem, rankerFor, sourceChoices, sourceEntries, sourceEntry, sourceText, trayFromChoices, trayFromIds} from './binder-sources.js';
+import {formName} from './forms.js';
 import {checklistDex, dexLabel, listLanguages, namesLanguages, pokemonNames, spriteUrl} from './checklists.js';
 import {gapText} from './goals.js';
 import {wishLanguage} from './pokemon-cards.js';
@@ -774,7 +775,7 @@ const itemCopies = (items) => items.flatMap((item) => item.copies);
 // (languageOnly), ranked over every copy as a v56 phone ranks them.
 async function planLayout(binderLike, loaded, {claims = [], liveIds = null, picks = new Map(), skips = new Map()} = {}) {
 	const rankOf = await rankerFor(itemCopies(loaded.anyItems || loaded.items));
-	const plan = planRefresh(binderLike, loaded.items, {anyItems: loaded.anyItems, at: nowIso(), claims, keepOrder: Boolean(loaded.keepOrder), languages: loaded.languages, liveIds, partial: loaded.partial, picks, rankOf, skips});
+	const plan = planRefresh(binderLike, loaded.items, {anyItems: loaded.anyItems, at: nowIso(), claims, keepOrder: Boolean(loaded.keepOrder), languages: loaded.languages, liveIds, partial: loaded.partial, picks, plainItems: loaded.plainItems || null, rankOf, skips});
 
 	return {plan, rankOf};
 }
@@ -795,6 +796,7 @@ function withExtras(loaded, binderLike, doc, index) {
 		...loaded,
 		items: withExtraItems(loaded.items, binderLike, itemFor),
 		...(Array.isArray(loaded.anyItems) ? {anyItems: withExtraItems(loaded.anyItems, binderLike, itemFor)} : {}),
+		...(Array.isArray(loaded.plainItems) ? {plainItems: withExtraItems(loaded.plainItems, binderLike, itemFor)} : {}),
 	};
 }
 
@@ -1967,7 +1969,9 @@ function binderScreen(root, source, id, pageParam) {
 
 		// The pocket's own key, a second list's count included (pocketKey).
 		if (parsed && parsed.kind === 'pokemon') {
-			return {...pokemonItem(parsed.dex, gen.names || []), key};
+			const item = pokemonItem(parsed.dex, gen.names || []);
+
+			return {...item, key, ...(parsed.form ? {form: parsed.form, name: formName(item.name, parsed.form)} : {})};
 		}
 
 		return cardItem(key, index, {});
@@ -2291,7 +2295,7 @@ function binderScreen(root, source, id, pageParam) {
 			gen.rankOf = rankOf;
 			gen.partial = loaded.partial;
 
-			const held = (plan.languageOnly || plan.editsOnly) && !manual;
+			const held = (plan.languageOnly || plan.editsOnly || plan.formsOnly) && !manual;
 			const text = held ? '' : refreshText(plan, nameOfKey);
 			const partly = `${loaded.partial ? ' Some cards could not be checked yet; their pockets stay as they were.' : ''}${loaded.incomplete ? ` ${gapText(loaded.gaps, {online: navigator.onLine})}` : ''}`;
 

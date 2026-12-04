@@ -11,9 +11,10 @@
 // hand until it is placed.
 
 import {baseKey, cardKey, claimIndex, dexKey, isGenerated, sourcesOf} from './binder-rules.js';
-import {sourceEntries} from './binder-sources.js';
+import {copyForm, sourceEntries} from './binder-sources.js';
 import {copyClaims, saveListAdds} from './binders.js';
 import {cardIndex} from './catalog.js';
+import {pocketForm} from './forms.js';
 import {isLive, loadDocument} from './collection.js';
 import {cleanListLanguages, namesListLanguages} from './languages.js';
 
@@ -26,7 +27,7 @@ export const hasChecklist = (binder) => Boolean(binder) && sourcesOf(binder.rule
 
 // Where a copy of a card goes in a list's binder, without saving it:
 // {kind: 'pick' | 'add', key, page}. card: {catalog, cardId, dexIds,
-// language}; languages: the checklists', or null when one counts any. The
+// language, form} (form: js/forms.js cardForm, or none); languages: the checklists', or null when one counts any. The
 // first pocket for the card, or for one of its Pokémon, takes it; a
 // card added goes after the last list.
 export function listTarget(binder, card, {languages = null} = {}) {
@@ -38,7 +39,17 @@ export function listTarget(binder, card, {languages = null} = {}) {
 	const counted = !languages || !card.language || languages.includes(card.language);
 
 	if (at < 0 && hasChecklist(binder) && counted) {
-		at = keys.findIndex((one) => (card.dexIds || []).some((n) => baseKey(one) === dexKey(n)));
+		// A form's own pocket first (one pocket per form, js/forms.js), so
+		// a female Meowstic goes beside the male one, not into it.
+		const form = pocketForm(card.form);
+
+		if (form) {
+			at = keys.findIndex((one) => (card.dexIds || []).some((n) => baseKey(one) === dexKey(n, form)));
+		}
+
+		if (at < 0) {
+			at = keys.findIndex((one) => (card.dexIds || []).some((n) => baseKey(one) === dexKey(n)));
+		}
 	}
 
 	return at >= 0
@@ -102,7 +113,7 @@ export function planListAdds(binder, copies, {claims = new Map(), index = new Ma
 	for (const [key, list] of byCard) {
 		const entry = copyToShow(list, claims, binder.id);
 		const record = index.get(key);
-		const target = listTarget(binder, {catalog: catalogOf(entry), cardId: entry.card_id, dexIds: (record && record.dex_ids) || [], language: entry.language}, {languages});
+		const target = listTarget(binder, {catalog: catalogOf(entry), cardId: entry.card_id, dexIds: (record && record.dex_ids) || [], form: copyForm(entry, index), language: entry.language}, {languages});
 
 		skipped += list.length - 1;
 

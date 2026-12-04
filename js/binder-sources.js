@@ -33,6 +33,7 @@ import {cleanListLanguages, namesListLanguages} from './languages.js';
 import {dexFromName} from './names.js';
 import {copyValue, savedRates} from './prices.js';
 import {pool} from './tcgdex.js';
+import {cardForm, formName, pocketForm, pocketForms, FORM_ORDER} from './forms.js';
 import {FILTER_FIELDS, baseKey, cardKey, cleanBinderRule, dexKey, joinListItems, parseKey, sortRuleItems, sourcesOf} from './binder-rules.js';
 
 const KIND_WORDS = {checklist: 'Checklist', collection: 'Collection', filter: 'Filter', goal: 'Goal'};
@@ -244,6 +245,51 @@ export function checklistItems(goal, byDex, names = []) {
 	return checklistDex(goal).map((n) => pokemonItem(n, names, counted.get(n) || []));
 }
 
+// A copy's form (js/forms.js cardForm), from its card's names in every
+// language the card index holds and the name the copy was saved with.
+export function copyForm(entry, index = new Map()) {
+	const catalog = entry.catalog || 'international';
+	const record = index && index.get(indexKey(catalog, entry.card_id));
+	const names = [entry.name_local, ...Object.values((record && record.localizations) || {}).map((local) => local && local.name)];
+
+	return cardForm(names, {cardId: entry.card_id, catalog});
+}
+
+// Checklist items with one pocket per form (rule forms, Eric, 2026-11-24):
+// a Pokémon whose copies come in two or more forms (pocketForms) gets its
+// first pocket, holding the male copies and those of no form, then one per
+// other form beside it, each holding only that form's copies. Its name
+// says the form ("Meowstic ♀", "Alolan Vulpix"), and sortName keeps the
+// Pokémon's, so a binder in name order keeps them together too.
+export function withFormPockets(items, index = new Map()) {
+	return items.flatMap((item) => {
+		if (item.kind !== 'pokemon') {
+			return [item];
+		}
+
+		const formOf = new Map(item.copies.map((entry) => [entry, pocketForm(copyForm(entry, index))]));
+		const raw = item.copies.map((entry) => copyForm(entry, index));
+		const forms = pocketForms(item.dex, raw);
+
+		if (!forms.length) {
+			return [item];
+		}
+
+		const gendered = forms.includes('female');
+		const first = {...item, copies: item.copies.filter((entry) => !forms.includes(formOf.get(entry))), form: null, formRank: 0, name: formName(item.name, null, {gendered}), sortName: item.name};
+
+		return [first, ...forms.map((form) => ({
+			...item,
+			copies: item.copies.filter((entry) => formOf.get(entry) === form),
+			form,
+			formRank: FORM_ORDER.indexOf(form) + 1,
+			key: dexKey(item.dex, form),
+			name: formName(item.name, form),
+			sortName: item.name,
+		}))];
+	});
+}
+
 // The same items as a v56 phone reads them, from copies in any language,
 // for a list that names languages; null for a list that does not, which
 // both read alike. planRefresh compares the two (languageOnly).
@@ -429,7 +475,7 @@ export async function loadRuleItems(rule, doc, options = {}) {
 	const lists = [];
 
 	for (const source of clean.sources) {
-		const one = await loadListItems({order: clean.order, source}, doc, {...options, index});
+		const one = await loadListItems({forms: clean.forms, order: clean.order, source}, doc, {...options, index});
 
 		if (one.gone) {
 			return {error: null, gone: true, items: [], partial: false};
@@ -448,6 +494,7 @@ export async function loadRuleItems(rule, doc, options = {}) {
 		index,
 		items: joinListItems(lists.map((one) => one.items)),
 		keepOrder: false,
+		plainItems: clean.forms ? joinListItems(lists.map((one) => one.plainItems || one.items)) : null,
 		languages: null,
 		partial: lists.some((one) => one.partial),
 	};
@@ -466,6 +513,7 @@ async function loadListItems(clean, doc, {dexRetryMs = null, dexWaitMs = DEX_WAI
 	let incomplete = false;
 	let gaps = [];
 	let keepOrder = false;
+	let plainItems = null;
 	// Items again from an index, for the kinds that read Pokédex numbers.
 	let build = null;
 
@@ -483,6 +531,14 @@ async function loadListItems(clean, doc, {dexRetryMs = null, dexWaitMs = DEX_WAI
 		items = checklistItems(goal, owned.byDex, names);
 		anyItems = checklistAnyItems(goal, owned.byDex, names);
 		languages = listLanguagesKey(goal);
+
+		// One pocket per form: items as an app before it lays them out
+		// stay as plainItems (planRefresh formsOnly). anyItems is about a
+		// v56 phone, which never saw the switch, so it stays plain.
+		if (clean.forms) {
+			plainItems = items;
+			items = withFormPockets(items, known);
+		}
 	}
 	else if (kind === 'collection') {
 		const collection = sourceEntry(clean, doc);
@@ -556,6 +612,7 @@ async function loadListItems(clean, doc, {dexRetryMs = null, dexWaitMs = DEX_WAI
 		keepOrder,
 		languages,
 		partial,
+		plainItems: plainItems && sortRuleItems(plainItems, clean.order),
 	};
 }
 

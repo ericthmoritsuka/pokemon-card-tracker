@@ -318,6 +318,7 @@ const SHELL = [
 	'js/custom-card.js',
 	'js/custom-card-view.js',
 	'js/format.js',
+	'js/forms.js',
 	'js/goals.js',
 	'js/idb.js',
 	'js/image-folders.js',

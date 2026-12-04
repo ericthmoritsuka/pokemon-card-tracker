@@ -3753,6 +3753,25 @@ chosen, for a "Make a binder" button on those screens.
   the list fits it too (the female Meowstic in the new pocket, the male in #678's); the blank goes
   in the same write. An older app does not know the kind and leaves the pocket out of its layout,
   while its merge keeps the entry.
+- **One pocket per form** (Eric, 2026-11-24: Meowstic #678 and Pyroar #668, the female and the
+  male side by side; built on branch `pocket-per-form`), `js/forms.js`. The rule form's **One
+  pocket per form** switch, shown while a checklist is among the lists and off by default, stores
+  `forms: true` on the rule (absent when off, so older binders keep their rule key). A Pokédex
+  number whose cards come in two or more forms then gets its first pocket (`dex:678`, the male
+  cards and any card whose form is unknown, so its picks and list edits stay) and one pocket per
+  other form beside it (`dex:678:female`, `dex:37:alola`), in the order ♀, Alolan, Galarian,
+  Hisuian, Paldean, each holding only that form's copies and named for it ("Meowstic ♂",
+  "Meowstic ♀", "Alolan Vulpix"); name order keeps them together. The form comes from the card's
+  names in every language the card index holds (a regional word, "Alolan Vulpix", "Vulpix de
+  Alola", アローラ; a ♂ or ♀), never PokeAPI. TCGdex names every Meowstic and Pyroar card alike
+  for both genders (checked 2026-12-04), so their cards' genders are a table read from the
+  artwork (`GENDER_OF_CARD`), and those two numbers always split, so an unowned form is a
+  placeholder beside the other. A number splits only when its owned copies (or that table) show
+  two forms. Add to binder sends a copy to its form's pocket. An older app reads the form keys as
+  no Pokémon, drops `forms` from its own rule key, and lays the binder out one pocket per number
+  on opening (its edit form also drops the switch when it saves the rule); a new app then shows
+  its own layout without saving it on opening (`planRefresh` `formsOnly`, as `languageOnly`), so
+  the two never save it back and forth, and Refresh saves it.
 - **Several lists in one binder** (Eric, decided 2026-11-24, built as r4). The form's list is the
   first; **Add another list** adds a row under it (a checklist, collection, or goal, with
   **Remove**; a filter only as the first, since its four choices do not fit a row at 390 px), and

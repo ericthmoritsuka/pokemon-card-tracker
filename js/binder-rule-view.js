@@ -94,6 +94,15 @@ export function ruleSection({binder = null, doc, index, onChange = () => {}, sta
 	const moreBox = h('div', {'aria-label': 'Then, after it', class: 'rule-more', id: 'rule-more', role: 'group'},
 		h('span', {class: 'field-label'}, 'Then, after it'));
 	const addButton = h('button', {class: 'small', id: 'rule-add-list', type: 'button'}, 'Add another list');
+	// One pocket per form (rule forms, js/forms.js), offered while a
+	// checklist is among the lists; off by default.
+	const formsBox = h('input', {checked: Boolean(rule && rule.forms), id: 'rule-forms', role: 'switch', type: 'checkbox'});
+	const formsRow = h('div', {class: 'rule-forms', id: 'rule-forms-row'},
+		h('label', {class: 'pc-switch', for: 'rule-forms'}, formsBox, h('span', {class: 'pc-switch-track', 'aria-hidden': 'true'}), h('span', null, 'One pocket per form')),
+		h('p', {class: 'muted', id: 'rule-forms-hint'}, 'Meowstic ♂ and ♀ get a pocket each, and so do regional forms.'));
+	const anyChecklist = () => kind() === 'checklist' || moreRows.some((row) => row.kind() === 'checklist');
+
+	formsBox.setAttribute('aria-describedby', 'rule-forms-hint');
 	// Blank pages after the list's pockets (js/binder-rules.js extraPagesOf).
 	const extraPages = h('input', {class: 'search', id: 'rule-extra-pages', inputmode: 'numeric', max: MAX_PAGES, min: 0, type: 'number', value: String(extraPagesOf(binder))});
 	const extra = () => {
@@ -233,6 +242,7 @@ export function ruleSection({binder = null, doc, index, onChange = () => {}, sta
 	}
 
 	function drawMore() {
+		formsRow.hidden = !anyChecklist();
 		moreRows.forEach((row) => row.label());
 		moreBox.hidden = !moreRows.length;
 		addButton.hidden = !anyList || moreRows.length + 1 >= MAX_SOURCES;
@@ -282,10 +292,11 @@ export function ruleSection({binder = null, doc, index, onChange = () => {}, sta
 	// The rule as the form has it: sources only with an added list.
 	function draft() {
 		const source = draftFirst();
+		const forms = formsBox.checked && anyChecklist() ? {forms: true} : {};
 
 		return moreRows.length
-			? {order: orderSelect.value, source, sources: [source, ...moreRows.map((row) => row.source())]}
-			: {order: orderSelect.value, source};
+			? {order: orderSelect.value, source, sources: [source, ...moreRows.map((row) => row.source())], ...forms}
+			: {order: orderSelect.value, source, ...forms};
 	}
 
 	const grid = () => ({cols: Number(colsSelect.value), rows: Number(rowsSelect.value)});
@@ -393,8 +404,10 @@ export function ruleSection({binder = null, doc, index, onChange = () => {}, sta
 
 	kindGroup.addEventListener('change', () => {
 		fillList();
+		drawMore();
 		recount();
 	});
+	formsBox.addEventListener('change', recount);
 	listSelect.addEventListener('change', () => {
 		suggestOrder();
 		recount();
@@ -437,6 +450,7 @@ export function ruleSection({binder = null, doc, index, onChange = () => {}, sta
 		addButton,
 		h('label', {for: 'rule-order'}, 'Order'),
 		h('span', {class: 'select-wrap'}, orderSelect),
+		formsRow,
 		h('span', {class: 'field-label'}, 'Pocket size'),
 		presets.element,
 		h('div', {class: 'toolbar two grid-steppers'}, h('span', {class: 'select-wrap'}, rowsSelect), h('span', {class: 'select-wrap'}, colsSelect)),
