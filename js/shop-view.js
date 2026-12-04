@@ -45,11 +45,12 @@ import {PRICE_FILTERS, forSalePatches, groupCopy, groupMark, hasCards, listedOf,
 import {readLiveListings} from './shop-audit.js';
 import {setPicker} from './set-picker.js';
 import {consignmentSection} from './shop-consignment.js';
+import {deliveryNode} from './shop-delivery.js';
 import {kitsSection, openKitSheet, orderItemsNode} from './shop-kits.js';
 import {alertsOn, NEW_ORDERS_EVENT, notifyPermission, turnOff, turnOn} from './order-alerts.js';
 import {checkShopOwner, onShopOwner, setAddAndSell, setConsignPick, setShopTab, SHOP_TABS, shopOwnerKnown, shopTab} from './shop-owner.js';
 import {closeOnBackdrop, openDialogSheet} from './sheet.js';
-import {announceOrders, cancelOrder, DELIVERED_DAYS, deliveredErrorText, deliveredOrders, keepOrderChecks, markDelivered, markPaid, openOrders, ORDER_CHECKS_EVENT, orderChecks, orderErrorText, receiptLink, setOrderCheck, syncOrderChecks, unsavedChecks} from './store-orders.js';
+import {announceOrders, cancelOrder, DELIVERED_DAYS, deliveredErrorText, deliveredOrders, forgetAddress, keepOrderChecks, markDelivered, markPaid, openOrders, ORDER_CHECKS_EVENT, orderChecks, orderErrorText, receiptLink, setOrderCheck, syncOrderChecks, unsavedChecks} from './store-orders.js';
 import {PROBLEM_TEXT, keptByChoice, listingProblems} from './listing-invariant.js';
 import {listingStatus, publishErrorText, serverSkipped, syncListings, uploadOwnPicture, uploadPicture} from './store-publish.js';
 import {onSyncStatus, syncStatus} from './sync.js';
@@ -2312,6 +2313,7 @@ export function shopView(root) {
 			h('p', {class: 'shop-order-who'},
 				h('a', {href: `tel:${String(order.phone).replace(/[^\d+]/g, '')}`}, order.phone),
 				order.note ? ` · ${order.note}` : null),
+			deliveryNode(order),
 			state,
 			order.receipt_path
 				? h('p', {class: 'shop-order-receipt'}, h('button', {class: 'small', onclick: () => openReceipt(order), type: 'button'}, 'Open receipt'))
@@ -2352,6 +2354,7 @@ export function shopView(root) {
 				h('a', {href: `tel:${String(order.phone).replace(/[^\d+]/g, '')}`}, order.phone),
 				order.note ? ` · ${order.note}` : null),
 			h('p', {class: 'shop-order-state'}, day ? `Delivered ${day}` : 'Delivered'),
+			deliveryNode(order, {onForget: (one) => forgetAddress(one.code)}),
 			orderItemsNode(order.items, itemLine),
 			h('p', {class: 'shop-order-total'}, `Total ${formatBrl(order.total)}`),
 			logged ? null : h('p', {class: 'status shop-order-missing'}, 'Delivered, but the sale is not in your Trades yet.'),

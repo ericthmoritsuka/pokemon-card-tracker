@@ -28,6 +28,7 @@ import {tileKey} from './bulk-edit.js';
 import {setIdOfCard} from './catalog.js';
 import {isLive} from './collection.js';
 import {isCustom, sameNumber} from './custom-card.js';
+import {deliveryFee} from './order-delivery.js';
 import {extractPrices, fallbackPrice, finishOf, isAsianPrint, usdToBrl, eurToBrl} from './prices.js';
 import {copyFinishKey, spareEntries} from './wishlist.js';
 
@@ -523,7 +524,9 @@ export function saleFields(order, {now = new Date()} = {}) {
 		kind: 'sold',
 		note: others.length ? `HOTARU ${order.code}, with ${others.join(', ')}` : `HOTARU ${order.code}`,
 		out: cards.map((item) => item.listing_id),
-		price: sealed.length ? price : Number(order.total),
+		// A delivery fee (plans/hotaru-delivery-plan.md) is in the order's
+		// total but is not what the cards sold for.
+		price: sealed.length || deliveryFee(order) ? price : Number(order.total),
 		who: order.name,
 	};
 }

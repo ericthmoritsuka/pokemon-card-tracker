@@ -360,6 +360,23 @@
 	font-weight: 600;
 }
 
+/* Local delivery by bairro (plans/hotaru-delivery-plan.md). */
+.shop-order-delivery p {
+	margin: 0;
+}
+
+.shop-order-delivery-line {
+	font-weight: 600;
+}
+
+.shop-order-address {
+	overflow-wrap: anywhere;
+}
+
+.shop-order-delivery-status:empty {
+	display: none;
+}
+
 .shop-order-items {
 	margin: 0;
 	padding-left: 1.2em;
