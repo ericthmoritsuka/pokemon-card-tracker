@@ -347,6 +347,12 @@ function holdsBase(doc) {
 	return true;
 }
 
+// Whether the phone's document may be merged with this account's row: it is
+// theirs, or no account has claimed it yet. The same rule as flushQueue in
+// js/photos/store.js, except that an unclaimed document is let through, as
+// useAccount adopts it.
+const belongsTo = (doc, user) => !doc.user_id || doc.user_id === user.id;
+
 async function syncOnce() {
 	const user = currentUser();
 
@@ -389,6 +395,22 @@ async function syncOnce() {
 
 	for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
 		const local = structuredClone(await loadDocument());
+
+		// The phone's document still belongs to another account: begin() has
+		// not swapped it yet, or useAccount() failed. Merging would pour that
+		// account's collection into this one's row and this one's into theirs.
+		// A failed begin() is retried below. A document no
+		// account has claimed (user_id null, never signed in) is merged as
+		// before: useAccount adopts it for this account anyway.
+		if (!belongsTo(local, user)) {
+			// begin() failed earlier (started was reset): this trigger runs
+			// it again. While a begin() is still under way, it syncs itself.
+			if (started !== user.id) {
+				handleUser(user);
+			}
+
+			return;
+		}
 
 		lastCheck = Date.now();
 
@@ -486,7 +508,17 @@ async function syncOnce() {
 		}
 
 		await remember(user.id, merged, stamp);
-		await mergeIntoLocal(merged);
+
+		if (!(await mergeIntoLocal(merged, {owner: user.id}).then(() => true, (err) => {
+			if (err && err.name === 'OwnerMismatch') {
+				return false;
+			}
+
+			throw err;
+		}))) {
+			return;
+		}
+
 		await refreshPending();
 
 		if (remote && (merged.cards || []).some((entry) => entry && !entry.deleted_at && entry.variant_id === 'generated')) {
@@ -622,7 +654,17 @@ function handleUser(user) {
 
 	if (started !== user.id) {
 		started = user.id;
-		begin(user).catch((err) => setPhase('error', err));
+		begin(user).catch((err) => {
+			// useAccount (or a later step) failed: forget the start, so the next
+			// onUser, sync trigger, or Sync now runs begin() again instead of
+			// syncing a document that may still be another account's. One retry
+			// per trigger, never a loop.
+			if (started === user.id) {
+				started = null;
+			}
+
+			setPhase('error', err);
+		});
 	}
 
 	refreshLive();

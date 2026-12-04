@@ -314,8 +314,18 @@ export function onChange(listener) {
 // phone. The merge lands in the same object every view and edit holds, so an
 // edit made while a sync was on the network is kept: it is newer, so it wins.
 // Returns true when anything changed.
-export async function mergeIntoLocal(other) {
+// With {owner}, refuses (throws an OwnerMismatch error) when the phone's
+// document belongs to another account by now, so a sync that started before
+// an account switch never merges one account's server copy into another's.
+export async function mergeIntoLocal(other, {owner} = {}) {
 	const doc = await loadDocument();
+
+	if (owner && doc.user_id && doc.user_id !== owner) {
+		const err = new Error(`the document on this phone belongs to another account than ${owner}`);
+
+		err.name = 'OwnerMismatch';
+		throw err;
+	}
 	const merged = mergeDocuments(doc, other);
 
 	if (sameContent(doc, merged)) {
