@@ -1195,6 +1195,7 @@ html.scan-open body {
 .scan-foot-left {
 	bottom: 8px;
 	display: flex;
+	flex-wrap: wrap-reverse;
 	gap: 8px;
 	left: 8px;
 	position: absolute;
@@ -1222,6 +1223,62 @@ html.scan-open body {
 .scan-chip.scan-icon-chip .scan-icon {
 	height: 22px;
 	width: 22px;
+}
+
+/* Brightness (exposure compensation, 2026-12-03): the sun is marked once
+   the lens is off 0; its strip sits over the camera's foot, above the
+   chips, with a step either side of the slider for a thumb that misses. */
+.scan-chip.scan-icon-chip.is-changed {
+	border-color: var(--scan-text);
+	box-shadow: inset 0 0 0 1px var(--scan-text);
+}
+
+.scan-brightness-panel {
+	align-items: center;
+	background: rgba(0, 0, 0, 0.7);
+	border-radius: 999px;
+	bottom: 60px;
+	box-sizing: border-box;
+	display: flex;
+	gap: 6px;
+	left: 8px;
+	padding: 4px;
+	position: absolute;
+	right: 8px;
+	z-index: 2;
+}
+
+.scan-brightness-panel[hidden] {
+	display: none;
+}
+
+.scan-chip.scan-brightness-step {
+	background: transparent;
+	border-color: transparent;
+	flex: none;
+	font-size: 22px;
+	justify-content: center;
+	min-height: 44px;
+	padding: 0;
+	width: 44px;
+}
+
+.scan-brightness-slider {
+	accent-color: var(--scan-text);
+	flex: 1;
+	height: 44px;
+	margin: 0;
+	min-width: 0;
+}
+
+.scan-brightness-value {
+	color: var(--scan-text);
+	flex: none;
+	font-size: 14px;
+	font-variant-numeric: tabular-nums;
+	min-width: 56px;
+	padding-right: 10px;
+	text-align: right;
 }
 
 /* The holder chip keeps to 60 % of the camera's width, as in v84, clear of

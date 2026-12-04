@@ -27,7 +27,7 @@ import {plural} from '../format.js';
 import {euroRates, exchangeRates, formatBrl, savedEuroRates, savedRates} from '../prices.js';
 import {closeOnBackdrop, openSheet} from '../sheet.js';
 import {familyWishlists, refreshFamilyWishlists, spareEntries} from '../wishlist.js';
-import {boxAround, CameraUnavailable, clampZoom, framePoint, grabBitmap, grabFrame, layoutGuide, lensName, probeLens, startCamera, storedLensInfo, thumbnailFrame, viewFrame, zoomSteps} from './camera.js';
+import {boxAround, CameraUnavailable, clampZoom, exposureText, framePoint, grabBitmap, grabFrame, layoutGuide, lensName, probeLens, startCamera, storedLensInfo, thumbnailFrame, viewFrame, zoomSteps} from './camera.js';
 import * as draft from './draft.js';
 import {asksRepeat, boxOf, captureFocus, contentAt, contentCheck, createDropDetector, disturbedBy, dropCapture, fromView, HAND_BLUR, landedOn, NEW_PRINT, planCapture, planQuads, printDistance, printOf, regionStir, retryUntil, retryVerdict, revealedIn, SAME_PRINT, sameCardThere, sameSpot, SHARP_WAIT_MS, sharpEnough, spotVerdict, takenCard, thumbAt, toView} from './drop.js';
 import {DEFAULT_FINISH, DEFAULT_FINISHES, isDefaultFinish, pickOf} from './finish.js';
@@ -282,6 +282,44 @@ function rememberLens(deviceId) {
 	}
 	catch {
 		// Not kept; the scanner opens the main lens next time.
+	}
+}
+
+// The brightness chosen for each lens (Eric, 2026-12-03), {deviceId: EV},
+// kept on the phone like the lens: 0 for a lens never changed.
+const BRIGHTNESS_KEY = 'card-tracker:scan-brightness';
+
+function storedBrightness(deviceId) {
+	try {
+		const kept = JSON.parse(localStorage.getItem(BRIGHTNESS_KEY) || '{}');
+		const value = kept && deviceId ? Number(kept[deviceId]) : 0;
+
+		return Number.isFinite(value) ? value : 0;
+	}
+	catch {
+		return 0;
+	}
+}
+
+function rememberBrightness(deviceId, value) {
+	if (!deviceId) {
+		return;
+	}
+
+	try {
+		const kept = JSON.parse(localStorage.getItem(BRIGHTNESS_KEY) || '{}') || {};
+
+		if (value) {
+			kept[deviceId] = value;
+		}
+		else {
+			delete kept[deviceId];
+		}
+
+		localStorage.setItem(BRIGHTNESS_KEY, JSON.stringify(kept));
+	}
+	catch {
+		// Not kept; the lens opens at 0 next time.
 	}
 }
 
@@ -676,10 +714,27 @@ export function scanView(root) {
 	const pageButton = controlButton({'aria-haspopup': 'dialog', id: 'scan-page-open', label: 'Page: a whole binder page from a photo', name: 'page', onclick: () => showSheet(pageChoiceSheet(ctx)), word: 'Page'});
 	// The torch beside the gear, shown when the camera has one.
 	const torchButton = iconChip({'aria-pressed': 'false', hidden: true, id: 'scan-torch', label: 'Torch', name: 'torch', onclick: toggleTorch});
+	// Brightness beside the torch (Eric, 2026-12-03: a torch dimmer; a web
+	// page can only turn the torch on or off), shown when the camera offers
+	// exposure compensation: a sun that opens a strip over the camera's foot
+	// with a slider and a step either way.
+	const brightnessButton = iconChip({'aria-controls': 'scan-brightness-panel', 'aria-expanded': 'false', hidden: true, id: 'scan-brightness', label: 'Brightness', name: 'brightness', onclick: () => showBrightness(brightnessPanel.hidden)});
+	const brightnessSlider = h('input', {'aria-label': 'Brightness', class: 'scan-brightness-slider', id: 'scan-brightness-slider', max: 0, min: 0, step: 'any', type: 'range', value: 0});
+	const brightnessValue = h('output', {'aria-live': 'polite', class: 'scan-brightness-value', for: 'scan-brightness-slider', id: 'scan-brightness-value'}, '0');
+	const brightnessStep = (dir) => () => setBrightness(brightnessWanted() + dir * ((camera && camera.exposureRange && camera.exposureRange.step) || 0.1));
+	const brightnessPanel = h('div', {'aria-label': 'Brightness', class: 'scan-brightness-panel', hidden: true, id: 'scan-brightness-panel', role: 'group'},
+		h('button', {'aria-label': 'Darker', class: 'scan-chip scan-brightness-step', id: 'scan-brightness-down', onclick: brightnessStep(-1), type: 'button'}, '−'),
+		brightnessSlider,
+		h('button', {'aria-label': 'Brighter', class: 'scan-chip scan-brightness-step', id: 'scan-brightness-up', onclick: brightnessStep(1), type: 'button'}, '+'),
+		brightnessValue);
+
+	brightnessSlider.addEventListener('input', () => setBrightness(Number(brightnessSlider.value)));
+
 	// The lens in use, beside the torch, when the phone has more than one
 	// rear lens (Eric, 2026-12-03: he had not known Scanner settings could
 	// change it): it opens the lens sheet (sheets.js lensSheet).
 	const lensButton = h('button', {'aria-haspopup': 'dialog', class: 'scan-chip scan-lens-chip', hidden: true, id: 'scan-lens-open', onclick: () => showSheet(lensSheet(ctx)), type: 'button'}, 'Lens');
+	const footLeft = h('div', {class: 'scan-foot-left', id: 'scan-foot-left'}, finishButton, torchButton, brightnessButton, lensButton);
 	const shutter = h('button', {'aria-label': 'Take the picture', class: 'scan-shutter', disabled: true, id: 'scan-shutter', onclick: () => capture('shutter'), type: 'button'}, h('span', {'aria-hidden': 'true'}));
 	// Done; Log N › in Trade or sale and in Buy (js/scan/modes.js logButtonText).
 	const doneButton = h('button', {class: 'scan-control scan-done-button', disabled: true, id: 'scan-done-open', onclick: () => (T.isTrade(session) ? logIt() : buying() ? logPurchase() : openDone()), type: 'button'}, 'Done');
@@ -709,7 +764,7 @@ export function scanView(root) {
 	// the repeat bar. Add, Buy, or Trade or sale.
 	const modeBar = forRow((next) => chooseMode(next));
 	const stageTop = h('div', {class: 'scan-stage-top'}, status, runCount, ownedNote, tip);
-	const stage = h('div', {class: 'scan-stage', id: 'scan-stage'}, video, guide, stageTop, h('div', {class: 'scan-foot-left'}, finishButton, torchButton, lensButton), holderSwitch, repeatBar, cameraOff, pagePanel);
+	const stage = h('div', {class: 'scan-stage', id: 'scan-stage'}, video, guide, stageTop, footLeft, brightnessPanel, holderSwitch, repeatBar, cameraOff, pagePanel);
 	const screen = h('section', {'aria-label': 'Scan cards', class: 'scan', id: 'scan'},
 		stage,
 		h('div', {class: 'scan-bottom'},
@@ -4542,6 +4597,12 @@ export function scanView(root) {
 		shutter.disabled = false;
 		placeGuide();
 		drawCameraControls();
+
+		// The brightness kept for this lens.
+		if (camera.exposureRange && storedBrightness(camera.lens && camera.lens.deviceId)) {
+			setBrightness(storedBrightness(camera.lens.deviceId));
+		}
+
 		drawTip();
 
 		defaultZoom = started.zoom;
@@ -4646,6 +4707,8 @@ export function scanView(root) {
 	function drawCameraControls() {
 		torchButton.hidden = !camera.torchSupported;
 		drawLensButton();
+		drawBrightness();
+		fitFoot();
 
 		const range = camera.zoomRange;
 
@@ -5630,6 +5693,7 @@ export function scanView(root) {
 		const next = HOLDER_CHOICES[(HOLDER_CHOICES.indexOf(choice) + 1) % HOLDER_CHOICES.length];
 
 		holderSwitch.textContent = holderLabel(holder, choice);
+		fitFoot();
 		holderSwitch.dataset.choice = choice;
 		holderSwitch.dataset.holder = holder ? 'on' : 'off';
 		holderSwitch.setAttribute('aria-label', `Scanning mode: ${CHOICE_WORDS[choice]}${choice === 'auto' ? `, now ${holder ? 'holder mode' : 'hand-held'}` : ''}. Tap for ${CHOICE_WORDS[next]}.`);
@@ -5737,6 +5801,111 @@ export function scanView(root) {
 		}
 		else if (alive && !camera) {
 			openCamera();
+		}
+	}
+
+	// The brightness button and strip, for the camera open: hidden with no
+	// exposure compensation, the slider on the camera's range and steps.
+	function drawBrightness() {
+		const range = camera && camera.exposureRange;
+
+		brightnessButton.hidden = !range;
+
+		if (!range) {
+			showBrightness(false);
+
+			return;
+		}
+
+		brightnessSlider.min = String(range.min);
+		brightnessSlider.max = String(range.max);
+		brightnessSlider.step = range.step ? String(range.step) : 'any';
+		brightnessSlider.value = String(camera.exposure);
+		brightnessValue.textContent = `${exposureText(camera.exposure)} EV`;
+		brightnessButton.classList.toggle('is-changed', camera.exposure !== 0);
+	}
+
+	// The chips at the camera's foot keep clear of the holder chip: on a
+	// narrow phone (a 324 px Realme with large text, 2026-11-09) with the
+	// torch, the sun, and a lens chip, the last of them go up a row, and the
+	// brightness strip sits above them.
+	function fitFoot() {
+		footLeft.style.maxWidth = '';
+
+		const room = holderSwitch.hidden ? 0 : holderSwitch.getBoundingClientRect().left - footLeft.getBoundingClientRect().left - 8;
+
+		footLeft.style.maxWidth = room > 0 ? `${room}px` : '';
+		brightnessPanel.style.bottom = `${footLeft.offsetHeight + 16}px`;
+	}
+
+	function showBrightness(on) {
+		brightnessPanel.hidden = !on;
+		brightnessButton.setAttribute('aria-expanded', String(Boolean(on)));
+	}
+
+	// Sets the brightness, one ask at a time: a slider dragged asks again
+	// with the latest value once the ask before is done. Kept for the lens;
+	// in holder mode the drop detector starts again, so the picture growing
+	// lighter is not taken for a card.
+	let brightnessBusy = false;
+	let brightnessNext = null;
+	let brightnessAsked = null;
+
+	// The value a step goes from: the last asked for while the camera is
+	// still taking it, so quick taps add up.
+	function brightnessWanted() {
+		if (brightnessNext !== null) {
+			return brightnessNext;
+		}
+
+		return brightnessAsked !== null ? brightnessAsked : (camera ? camera.exposure : 0);
+	}
+
+	async function setBrightness(value) {
+		const running = camera;
+
+		if (!running || !running.exposureRange) {
+			return;
+		}
+
+		if (brightnessBusy) {
+			brightnessNext = value;
+
+			return;
+		}
+
+		brightnessBusy = true;
+		brightnessAsked = value;
+
+		try {
+			const set = await running.setExposure(value);
+
+			rememberBrightness(running.lens && running.lens.deviceId, set);
+
+			if (holder) {
+				reframeHolder();
+			}
+		}
+		catch {
+			setNote('The brightness could not be changed.');
+		}
+		finally {
+			brightnessBusy = false;
+			brightnessAsked = null;
+		}
+
+		if (camera === running) {
+			drawBrightness();
+		}
+
+		// A value still waiting belongs to this lens: a lens switched in the
+		// meantime opens at its own.
+		const next = brightnessNext;
+
+		brightnessNext = null;
+
+		if (next !== null && camera === running) {
+			setBrightness(next);
 		}
 	}
 
@@ -5870,6 +6039,8 @@ export function scanView(root) {
 	});
 
 	function onResize() {
+		fitFoot();
+
 		if (camera) {
 			placeGuide();
 		}

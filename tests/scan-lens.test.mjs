@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import test, {describe} from 'node:test';
 
-import {backLenses, cameraLines, framePoint, lensInfo, lensName, pickLens, sensorPoint} from '../js/scan/camera.js';
+import {backLenses, cameraLines, exposureRange, exposureText, framePoint, lensInfo, lensName, pickLens, sensorPoint, snapExposure} from '../js/scan/camera.js';
 
 // What Android Chrome lists on a Samsung phone once the camera is allowed,
 // in the order a phone may list them: an ultra-wide ahead of the main lens.
@@ -131,7 +131,14 @@ describe('cameraLines', () => {
 			'Closest focus: 10 cm',
 			'Focus: continuous (offers manual, single-shot, continuous)',
 			'Photo: 4080 x 3060',
+			'Brightness: no control (this camera reports no exposure compensation)',
 		]);
+	});
+
+	test('gives the brightness and its range where the camera offers it', () => {
+		const details = {caps: {exposureCompensation: {max: 2, min: -2, step: 1 / 6}}, label: 'camera2 0, facing back', photo: null, settings: {exposureCompensation: 2 / 3, height: 2160, width: 3840}};
+
+		assert.equal(cameraLines(details).at(-1), 'Brightness: +0.7 EV (-2 to +2)');
 	});
 
 	test('says what the camera does not report', () => {
@@ -144,6 +151,7 @@ describe('cameraLines', () => {
 			'Closest focus: not reported',
 			'Focus: not reported (offers none)',
 			'Photo: not reported',
+			'Brightness: no control (this camera reports no exposure compensation)',
 		]);
 		assert.deepEqual(cameraLines(null), []);
 	});
@@ -168,5 +176,55 @@ describe('lensInfo and lensName', () => {
 	test('a lens not seen yet has only its name; without camera2 names there is no Main', () => {
 		assert.deepEqual(lensName(lenses, 1), {detail: '', name: 'Lens 2'});
 		assert.deepEqual(lensName([{deviceId: 'a', label: 'Back Camera'}, {deviceId: 'b', label: 'Back Ultra Wide Camera'}], 0), {detail: '', name: 'Lens 1'});
+	});
+});
+
+describe('brightness: exposureRange, snapExposure, exposureText', () => {
+	test('a camera with exposure compensation has a range in its steps', () => {
+		assert.deepEqual(exposureRange({exposureCompensation: {max: 2, min: -2, step: 1 / 6}}), {max: 2, min: -2, step: 1 / 6});
+	});
+
+	test('no range without one, or with one that cannot move', () => {
+		assert.equal(exposureRange(null), null);
+		assert.equal(exposureRange({}), null);
+		assert.equal(exposureRange({exposureCompensation: {max: 0, min: 0, step: 0.1}}), null);
+		assert.equal(exposureRange({exposureCompensation: {max: 2}}), null);
+	});
+
+	test('a range with no step takes any value', () => {
+		assert.deepEqual(exposureRange({exposureCompensation: {max: 1, min: -1}}), {max: 1, min: -1, step: 0});
+		assert.equal(snapExposure({max: 1, min: -1, step: 0}, 0.37), 0.37);
+	});
+
+	test('values round to the camera\'s step and stay in range', () => {
+		const range = {max: 2, min: -2, step: 1 / 3};
+
+		assert.equal(snapExposure(range, 0.5), 0.667);
+		assert.equal(snapExposure(range, 0.4), 0.333);
+		assert.equal(snapExposure(range, -1.1), -1);
+		assert.equal(snapExposure(range, 5), 2);
+		assert.equal(snapExposure(range, -5), -2);
+		assert.equal(snapExposure({max: 2, min: -2, step: 0.5}, 1.3), 1.5);
+	});
+
+	test('never past the ends Chrome gives, which may fall short of whole numbers', () => {
+		const step = 0.3333333;
+		const range = {max: 6 * step, min: -6 * step, step};
+
+		assert.ok(snapExposure(range, 2) <= range.max);
+		assert.ok(snapExposure(range, -2) >= range.min);
+		assert.equal(snapExposure(range, 2), range.max);
+	});
+
+	test('anything not a number is 0, and with no range 0', () => {
+		assert.equal(snapExposure({max: 2, min: -2, step: 0.5}, 'x'), 0);
+		assert.equal(snapExposure(null, 1), 0);
+	});
+
+	test('reads with a sign and one decimal', () => {
+		assert.equal(exposureText(2 / 3), '+0.7');
+		assert.equal(exposureText(0), '0');
+		assert.equal(exposureText(-4 / 3), '-1.3');
+		assert.equal(exposureText(undefined), '0');
 	});
 });
