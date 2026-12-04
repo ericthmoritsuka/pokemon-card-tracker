@@ -220,5 +220,11 @@ select t.err($$select private.store_verify()$$, 'P0001', 'VERIFY: store_verify n
 \ir ../supabase/store-hardening.sql
 select t.ok(private.store_verify() = 'store ok', 'VERIFY: the recovery brings delivery back');
 
+-- The optional suggested list goes in off and leaves listed bairros alone.
+\ir ../supabase/oneoff/delivery-zones-suggested.sql
+select t.ok((select count(*) = 3 from public.store_delivery_zones where active), 'SEED: the suggested zones go in off');
+select t.ok((select fee_cents = 800 and active from public.store_delivery_zones where bairro = 'Boa Vista'), 'SEED: a bairro already listed is left as it is');
+select t.ok((select count(*) >= 30 from public.store_delivery_zones), 'SEED: the suggested zones are added');
+
 \o
 select 'store-delivery: all checks passed';

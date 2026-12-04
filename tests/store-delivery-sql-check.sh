@@ -28,7 +28,8 @@ run_check() {
 		sleep 1
 	done
 
-	"${engine}" exec "${name}" mkdir -p /check/supabase /check/tests
+	"${engine}" exec "${name}" mkdir -p /check/supabase/oneoff /check/tests
+	"${engine}" cp supabase/oneoff/delivery-zones-suggested.sql "${name}:/check/supabase/oneoff/delivery-zones-suggested.sql"
 
 	for file in setup store store-orders store-sealed store-withdraw store-own-pictures store-featured store-blog store-bundles store-consignment store-order-stages store-consignment-delete
 	do
