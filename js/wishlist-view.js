@@ -13,6 +13,7 @@ import {heldCopies} from './binders.js';
 import {offerCardList} from './card-swipe.js';
 import {cardImage, viewingLanguage} from './catalog.js';
 import {listCards, loadDocument, onChange} from './collection.js';
+import {withCopyDefaults} from './copy-defaults.js';
 import {BASE, errorText, go, h, listsSwitch} from './dom.js';
 import {memberDocumentKept} from './family.js';
 import {setPendingMove} from './moves.js';
@@ -874,14 +875,16 @@ export function tradeIdeasView(root, {userId}) {
 			const info = cardInfo(copy, found);
 
 			return {
-				fields: {
+				// Their copy's condition and language, else the defaults
+				// (js/copy-defaults.js, Eric, 2026-12-04).
+				fields: withCopyDefaults({
 					card_id: copy.card_id,
 					catalog: copy.catalog || 'international',
 					condition: copy.condition || null,
 					language: copy.language || null,
 					language_source: 'manual',
 					variant_id: copy.variant_id || null,
-				},
+				}),
 				info: {image: info.image, name: info.name, number: info.number, setName: info.setName},
 				n: 1,
 			};

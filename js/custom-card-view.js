@@ -11,10 +11,11 @@
 // change every copy at once. When the catalog later lists a card with the
 // same set and number, the page offers to link the copies to it.
 
-import {catalogLanguage, languageLabel, setDetail, setList, viewingLanguage} from './catalog.js';
+import {catalogLanguage, languageLabel, setDetail, setList} from './catalog.js';
 import {recordOf, recordsOfCard} from './card-info.js';
 import {cardInfoList, listCards, moveCardInfo, onChange, updateCards} from './collection.js';
 import {addCopies} from './placeholder-fill.js';
+import {DEFAULT_CONDITION, startLanguage} from './copy-defaults.js';
 import {
 	alikeKey,
 	closeCopySheet,
@@ -118,11 +119,10 @@ export async function catalogMatch(card, language) {
 
 const LANGUAGE_CODES = copyLanguages(CUSTOM).map(({code}) => code);
 
-const defaultLanguage = () => {
-	const viewing = viewingLanguage();
-
-	return LANGUAGE_CODES.includes(viewing) ? viewing : 'pt';
-};
+// Portuguese, whatever language the app is browsed in (js/copy-defaults.js,
+// Eric, 2026-12-04); a prefill's own language (the scanner's read, an
+// import row) still wins.
+const defaultLanguage = () => startLanguage(CUSTOM, LANGUAGE_CODES[0]);
 
 // The sheet that adds a hand-made card, or edits one.
 //
@@ -209,7 +209,7 @@ export function openCustomCardSheet({card = null, onSaved = null, openPage = tru
 	const initialLanguage = LANGUAGE_CODES.includes(values.language) ? values.language : defaultLanguage();
 	const language = editing ? null : sheetSelect('hand-language', copyLanguages(CUSTOM).map(({code, label}) => ({label, value: code})), initialLanguage);
 	const finish = editing ? null : sheetSelect('hand-finish', [{label: 'Not set', value: ''}, ...rawFinishes()], rawFinishes().some((option) => option.value === values.finish) ? values.finish : '');
-	const condition = editing ? null : sheetSelect('hand-condition', conditionOptions(), '');
+	const condition = editing ? null : sheetSelect('hand-condition', conditionOptions(), DEFAULT_CONDITION);
 	const startCount = Math.min(MAX_ADD, Math.max(1, Number.parseInt(values.count, 10) || 1));
 	const count = editing ? null : h('input', {class: 'search copy-count', id: 'hand-count', inputmode: 'numeric', max: MAX_ADD, min: 1, name: 'hand-count', step: 1, type: 'number', value: startCount});
 	const submit = h('button', {class: 'primary', id: 'hand-save', type: 'submit'}, editing ? 'Save' : 'Add card');

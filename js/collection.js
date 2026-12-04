@@ -11,6 +11,7 @@
 
 import {CARD_INFO, holdsNote, infoKey, joinNotes, moveToCardInfo, newRecord, recordOf} from './card-info.js';
 import {cardIndex} from './catalog.js';
+import {withCopyDefaults} from './copy-defaults.js';
 import {database} from './idb.js';
 import {LISTS, mergeDocuments, nextStamp, restoreEntry, sameContent, stampEntry} from './merge.js';
 import {mergePhotoLists, refreshPhotoIndex} from './photos/model.js';
@@ -705,7 +706,10 @@ export function planImport(cards, entries, {ids = new Map(), now = Date.now()} =
 			const at = new Date(now + i).toISOString();
 			const wanted = ids.get(fields.import_key);
 			const id = wanted && !taken.has(wanted) ? wanted : newId();
-			const entry = {...pick(fields), created_at: at, deleted_at: null, id, updated_at: at};
+			// A new copy starts in Near Mint, and in Portuguese when its row
+			// names no language (js/copy-defaults.js, Eric, 2026-12-04). An
+			// entry already there keeps its own: condition is not compared.
+			const entry = {...pick(withCopyDefaults(fields)), created_at: at, deleted_at: null, id, updated_at: at};
 
 			out.push(entry);
 			taken.add(id);
@@ -1006,6 +1010,9 @@ export function planOwnImport(cards, rows, {notesOf = null, now = Date.now(), re
 		if (i === undefined) {
 			const at = new Date(now + n).toISOString();
 			// Empty cells add nothing, so a new copy carries only its fields.
+			// No defaults here (js/copy-defaults.js): the app's own CSV is a
+			// backup of copies as they were, and an empty condition or language
+			// cell is a value it restores, so a re-import stays a no-op.
 			const fields = Object.fromEntries(Object.entries(pick(row)).filter(([, value]) => value !== null));
 			const entry = {...fields, created_at: row.created_at || at, deleted_at: null, id: row.id, updated_at: at};
 

@@ -25,6 +25,7 @@ import {artOf, entryInfo, fillRecords, recordFrom} from './binders-view.js';
 import {heldCopies} from './binders.js';
 import {finishChoices} from './catalog-views.js';
 import {isLive, loadDocument, newId, onChange} from './collection.js';
+import {DEFAULT_CONDITION, startLanguage} from './copy-defaults.js';
 import {MAX_ADD, conditionOptions, copyLanguages, finishFields, finishOptions, languageName, sheetDialog, sheetField, sheetSelect, showSheet} from './copy-sheet.js';
 import {BASE, backWords, errorText, go, h, rememberInHistory} from './dom.js';
 import {formatCount, plural} from './format.js';
@@ -1218,9 +1219,13 @@ export function newMoveView(root) {
 			const finishes = finishChoices(variants, card.id);
 			const plain = plainVariantId(variants);
 			const languages = copyLanguages(catalog);
-			const language = sheetSelect('move-in-language', languages.map(({code, label}) => ({label, value: code})), languages.some((item) => item.code === lang.value) ? lang.value : languages[0].code);
+			// Near Mint and Portuguese first, as every new copy (js/copy-defaults.js,
+			// Eric, 2026-12-04); a catalog with no Portuguese print starts in the
+			// language searched in, as before.
+			const searched = languages.some((item) => item.code === lang.value) ? lang.value : languages[0].code;
+			const language = sheetSelect('move-in-language', languages.map(({code, label}) => ({label, value: code})), startLanguage(catalog, searched));
 			const finish = sheetSelect('move-in-finish', finishOptions(finishes, null, catalog), plain && finishes.some((option) => option.value === plain) ? plain : '');
-			const condition = sheetSelect('move-in-condition', conditionOptions(), '');
+			const condition = sheetSelect('move-in-condition', conditionOptions(), DEFAULT_CONDITION);
 			const count = h('input', {class: 'search copy-count', id: 'move-in-count', inputmode: 'numeric', max: MAX_ADD, min: 1, step: 1, type: 'number', value: 1});
 			const info = {image: cardImage(card.image, 'low'), name: card.name, number: card.localId, setName: card.setName};
 			const note = h('p', {'aria-live': 'polite', class: 'form-error', id: 'move-in-error'});

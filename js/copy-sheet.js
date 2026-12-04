@@ -44,6 +44,7 @@ export {plainKind} from './generic-finish.js';
 import {formatBrl, isStandardSize} from './prices.js';
 import {PRICE_FORM_TEXT, parsePrice, priceForInput, setPendingMove} from './moves.js';
 import {pricePatches, salePrice as copySalePrice} from './shop.js';
+import {DEFAULT_CONDITION, startLanguage} from './copy-defaults.js';
 import {CONDITIONS} from './scan/session.js';
 import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 import {setAddAndSell, shopOwnerKnown, wantsAddAndSell} from './shop-owner.js';
@@ -926,7 +927,8 @@ export function changes(entry, catalog, next) {
 //
 //   card        {id, name, number}
 //   catalog     the record's catalog
-//   lang        the language the card is viewed in, picked first
+//   lang        the language the card is viewed in, picked first when the
+//               catalog offers no Portuguese (js/copy-defaults.js)
 //   finishes    [{value, label}]
 //   plain       the plain print's variantId, picked first (the scanner's
 //               rule: never the last finish chosen)
@@ -939,9 +941,13 @@ export function openAddSheet({card, catalog, extra = null, finishes, lang, offli
 	const languages = copyLanguages(catalog);
 	const error = h('p', {'aria-live': 'polite', class: 'form-error', id: 'copy-error'});
 
-	const language = select('copy-language', languages.map(({code, label}) => ({label, value: code})), languages.some((item) => item.code === lang) ? lang : languages[0].code);
+	// Near Mint and Portuguese first (js/copy-defaults.js, Eric, 2026-12-04);
+	// a catalog with no Portuguese print starts in the language the card is
+	// viewed in, as before.
+	const viewed = languages.some((item) => item.code === lang) ? lang : languages[0].code;
+	const language = select('copy-language', languages.map(({code, label}) => ({label, value: code})), startLanguage(catalog, viewed));
 	const finish = select('copy-finish', finishOptions(finishes, null, catalog, offline), plain && finishes.some((option) => option.value === plain) ? plain : NOT_SET);
-	const condition = select('copy-condition', conditionOptions(), NOT_SET);
+	const condition = select('copy-condition', conditionOptions(), DEFAULT_CONDITION);
 	const storage = placePicker({id: 'copy-storage'});
 	const count = h('input', {class: 'search copy-count', id: 'copy-count', inputmode: 'numeric', max: MAX_ADD, min: 1, name: 'copy-count', step: 1, type: 'number', value: 1});
 	const submit = h('button', {class: 'primary', id: 'copy-add-save', type: 'submit'}, 'Add 1 copy');
