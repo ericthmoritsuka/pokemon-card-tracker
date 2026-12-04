@@ -854,6 +854,22 @@
 	white-space: nowrap;
 }
 
+/* Under 400 px "Orders 2" does not fit a quarter of the width: the
+   pill goes under the label, as the comment on .shop-tabs promises,
+   rather than running past its tab's edge. */
+@media (max-width: 400px) {
+	.shop-tabs .lists-switch-item {
+		align-content: center;
+		align-items: center;
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		overflow-wrap: normal;
+		row-gap: 2px;
+		white-space: normal;
+	}
+}
+
 .shop-tabs .tab-count {
 	background: var(--accent);
 	border-radius: 999px;

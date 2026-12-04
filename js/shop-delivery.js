@@ -64,7 +64,7 @@ export function deliveryNode(order, {asks = new Map(), onForget = null} = {}) {
 			}
 		}
 
-		box.replaceChildren(
+		box.replaceChildren(...[
 			h('p', {class: 'shop-order-delivery-line'}, deliveryLine(delivery)),
 			...lines.map((line) => h('p', {class: 'shop-order-address'}, line)),
 			kept ? h('p', {class: 'muted shop-order-address-kept'}, kept) : null,
@@ -72,7 +72,8 @@ export function deliveryNode(order, {asks = new Map(), onForget = null} = {}) {
 			route ? h('p', null, h('a', {class: 'shop-order-route', href: route, rel: 'noopener', target: '_blank'}, 'Open route')) : null,
 			actions.length ? h('div', {class: 'shop-order-actions'}, ...actions) : null,
 			status
-		);
+		// replaceChildren writes a null as the text "null".
+		].filter(Boolean));
 		status.textContent = ask.error;
 	};
 

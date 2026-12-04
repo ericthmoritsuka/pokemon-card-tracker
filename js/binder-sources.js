@@ -247,12 +247,30 @@ export function checklistItems(goal, byDex, names = []) {
 
 // A copy's form (js/forms.js cardForm), from its card's names in every
 // language the card index holds and the name the copy was saved with.
-export function copyForm(entry, index = new Map()) {
+// dex: the Pokédex number or numbers the copy counts under, when known.
+export function copyForm(entry, index = new Map(), dex = null) {
+	const form = toldForm(entry, index, dex);
+
+	return form === undefined ? null : form;
+}
+
+// copyForm, or undefined for a copy not told yet: its card is not in this
+// phone's card index, which each phone fills on its own, and neither the
+// name it was saved with nor GENDER_OF_CARD gives a form. Another phone
+// whose index has the card may well find one ("Alolan Vulpix").
+function toldForm(entry, index, dex) {
 	const catalog = entry.catalog || 'international';
 	const record = index && index.get(indexKey(catalog, entry.card_id));
 	const names = [entry.name_local, ...Object.values((record && record.localizations) || {}).map((local) => local && local.name)];
+	const form = cardForm(names, {cardId: entry.card_id, catalog, dex});
 
-	return cardForm(names, {cardId: entry.card_id, catalog});
+	return form === null && !record && entry.card_id && catalog !== 'custom' ? undefined : form;
+}
+
+// The copies of a list's Pokémon whose form is not told yet (toldForm).
+export function untoldFormCopies(items, index = new Map()) {
+	return items.filter((item) => item.kind === 'pokemon')
+		.flatMap((item) => item.copies.filter((entry) => toldForm(entry, index, item.dex) === undefined));
 }
 
 // Checklist items with one pocket per form (rule forms, Eric, 2026-11-24):
@@ -261,25 +279,35 @@ export function copyForm(entry, index = new Map()) {
 // other form beside it, each holding only that form's copies. Its name
 // says the form ("Meowstic ♀", "Alolan Vulpix"), and sortName keeps the
 // Pokémon's, so a binder in name order keeps them together too.
+//
+// A copy not told yet (toldForm) splits nothing and goes in no pocket, as
+// it may belong in a form pocket this phone cannot see; its Pokémon's
+// items carry untold, the list is partial (loadListItems), and a refresh
+// keeps the form pockets the stored layout has and the copies they showed
+// (js/binder-rules.js planRefresh) rather than drop one another phone made.
 export function withFormPockets(items, index = new Map()) {
 	return items.flatMap((item) => {
 		if (item.kind !== 'pokemon') {
 			return [item];
 		}
 
-		const formOf = new Map(item.copies.map((entry) => [entry, pocketForm(copyForm(entry, index))]));
-		const raw = item.copies.map((entry) => copyForm(entry, index));
+		const raw = item.copies.map((entry) => toldForm(entry, index, item.dex));
+		const formOf = new Map(item.copies.map((entry, i) => [entry, raw[i] === undefined ? undefined : pocketForm(raw[i])]));
 		const forms = pocketForms(item.dex, raw);
+		const untold = raw.some((form) => form === undefined);
+		const mark = untold ? {untold: true} : {};
+		const told = item.copies.filter((entry) => formOf.get(entry) !== undefined);
 
 		if (!forms.length) {
-			return [item];
+			return [untold ? {...item, ...mark, copies: told} : item];
 		}
 
 		const gendered = forms.includes('female');
-		const first = {...item, copies: item.copies.filter((entry) => !forms.includes(formOf.get(entry))), form: null, formRank: 0, name: formName(item.name, null, {gendered}), sortName: item.name};
+		const first = {...item, ...mark, copies: told.filter((entry) => !forms.includes(formOf.get(entry))), form: null, formRank: 0, name: formName(item.name, null, {gendered}), sortName: item.name};
 
 		return [first, ...forms.map((form) => ({
 			...item,
+			...mark,
 			copies: item.copies.filter((entry) => formOf.get(entry) === form),
 			form,
 			formRank: FORM_ORDER.indexOf(form) + 1,
@@ -460,6 +488,11 @@ async function namedDexItems(items, index) {
 // wait; Refresh (force) and a form a person is filling ask again. A card with numbers in its own facts (a Pokémon
 // goal's prints) needs none.
 //
+// fillNames(cards, index): reads the records of cards missing from the
+// card index and resolves to the index with them, or null (the screen's
+// fillRecords). A checklist with one pocket per form uses it for copies
+// whose form it cannot tell without their card's names (untoldFormCopies).
+//
 // A rule of several lists (sources) reads each list in turn, and its items
 // are each list's together, in the order the lists were added
 // (js/binder-rules.js joinListItems). One list deleted leaves the binder as
@@ -508,7 +541,7 @@ export async function loadRuleItems(rule, doc, options = {}) {
 }
 
 // One list's items, as loadRuleItems: clean is a rule of one source.
-async function loadListItems(clean, doc, {dexRetryMs = null, dexWaitMs = DEX_WAIT_MS, force = false, index = null, isAlive = () => true, onReading = () => {}, readDex = false} = {}) {
+async function loadListItems(clean, doc, {dexRetryMs = null, dexWaitMs = DEX_WAIT_MS, fillNames = null, force = false, index = null, isAlive = () => true, onReading = () => {}, readDex = false} = {}) {
 	const cards = (doc.cards || []).filter((entry) => entry && isLive(entry));
 	let known = index || await cardIndex();
 	const {kind} = clean.source;
@@ -542,9 +575,21 @@ async function loadListItems(clean, doc, {dexRetryMs = null, dexWaitMs = DEX_WAI
 		// One pocket per form: items as an app before it lays them out
 		// stay as plainItems (planRefresh formsOnly). anyItems is about a
 		// v56 phone, which never saw the switch, so it stays plain.
+		// A copy whose card this phone's index lacks has no form to tell
+		// yet: fillNames (the screen's js/binders-view.js fillRecords)
+		// reads those cards first, and a copy still not told leaves the
+		// list partial, so the stored form pockets stay (untold).
 		if (clean.forms) {
 			plainItems = items;
+
+			const untold = untoldFormCopies(items, known);
+
+			if (untold.length && fillNames) {
+				known = (await fillNames(untold.map((entry) => ({cardId: entry.card_id, catalog: entry.catalog || 'international'})), known).catch(() => null)) || known;
+			}
+
 			items = withFormPockets(items, known);
+			partial = partial || items.some((item) => item.untold);
 		}
 	}
 	else if (kind === 'collection') {

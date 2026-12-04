@@ -20,6 +20,7 @@
 import {isLive, loadDocument} from './collection.js';
 import {addCopiesToListBinder, copyToShow, listLanguagesOf, listTarget, targetText} from './binder-add.js';
 import {cardKey, claimIndex, isGenerated} from './binder-rules.js';
+import {copyForm} from './binder-sources.js';
 import {binderStats, copyClaims, handBinders, liveBinders, placements, sortBinders, stagedOf, undoListAdds} from './binders.js';
 import {cardIndex} from './catalog.js';
 import {paintCover} from './binder-cover.js';
@@ -192,7 +193,9 @@ export async function openAddToBinder({cardId, catalog, name = 'this card', toas
 	const claims = claimIndex(copyClaims(doc));
 	const shownCopy = copies.length ? copyToShow(copies, claims) : null;
 	const record = index.get(cardKey(catalog, cardId));
-	const targets = new Map(shownCopy ? all.filter((binder) => lists.has(binder.id)).map((binder) => [binder.id, listTarget(binder, {catalog, cardId, dexIds: (record && record.dex_ids) || [], language: shownCopy.language}, {languages: listLanguagesOf(binder, doc)})]) : []);
+	// The copy's form, as the save routes it (planListAdds), so a form
+	// pocket's page is the one the sheet names.
+	const targets = new Map(shownCopy ? all.filter((binder) => lists.has(binder.id)).map((binder) => [binder.id, listTarget(binder, {catalog, cardId, dexIds: (record && record.dex_ids) || [], form: copyForm(shownCopy, index, (record && record.dex_ids) || null), language: shownCopy.language}, {languages: listLanguagesOf(binder, doc)})]) : []);
 	let body;
 	let sheet = null;
 

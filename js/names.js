@@ -855,12 +855,33 @@ export function cardNames({category = null, dexId = null, lang, name}, tables) {
 
 // Lowercase, without accents or macrons, and without spaces, so "ryuu",
 // "Rizadon", and "리자 몽" find what they mean.
-export const searchKey = (text) => String(text || '')
-	.normalize('NFKD')
-	.replace(/[̀-ͯ]/g, '')
-	.normalize('NFKC')
-	.toLowerCase()
-	.replace(/[\s・·]/g, '');
+// Folded once per distinct text: the first search over My Cards folds every
+// name, set name, and word of every tile, and most repeat (a set's name on
+// each of its cards), so the two normalizations ran thousands of times
+// over the same strings. Cleared when full, so it never grows unbounded.
+const foldedKeys = new Map();
+
+export const searchKey = (text) => {
+	const raw = String(text || '');
+	let key = foldedKeys.get(raw);
+
+	if (key === undefined) {
+		key = raw
+			.normalize('NFKD')
+			.replace(/[̀-ͯ]/g, '')
+			.normalize('NFKC')
+			.toLowerCase()
+			.replace(/[\s・·]/g, '');
+
+		if (foldedKeys.size >= 20000) {
+			foldedKeys.clear();
+		}
+
+		foldedKeys.set(raw, key);
+	}
+
+	return key;
+};
 
 // Everything a species can be searched by: its English name and its names
 // and readings in the other languages the tables hold.

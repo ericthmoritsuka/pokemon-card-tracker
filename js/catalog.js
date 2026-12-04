@@ -964,7 +964,11 @@ const DETAIL_RECORD_FIELDS = ['category', 'dex_ids', 'illustrator', 'rarity', 't
 export const changedDetailRecords = (records, index) => records.filter((record) => {
 	const old = index && index.get(indexKey(record.catalog, record.id));
 
-	return !old || DETAIL_RECORD_FIELDS.some((field) => JSON.stringify(old[field] ?? null) !== JSON.stringify(record[field] ?? null));
+	// A field the record lacks (a record saved before v46 has no
+	// illustrator) is a change even when the new value is null: saved
+	// once, the record holds every field and hasDetails settles; a field
+	// the new record lacks too would never be saved, so it is no change.
+	return !old || DETAIL_RECORD_FIELDS.some((field) => (Object.hasOwn(record, field) && !Object.hasOwn(old, field)) || JSON.stringify(old[field] ?? null) !== JSON.stringify(record[field] ?? null));
 });
 
 // ------------------------------------------------------- goal lookups

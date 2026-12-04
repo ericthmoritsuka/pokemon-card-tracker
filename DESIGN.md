@@ -3771,7 +3771,9 @@ chosen, for a "Make a binder" button on those screens.
   no Pokémon, drops `forms` from its own rule key, and lays the binder out one pocket per number
   on opening (its edit form also drops the switch when it saves the rule); a new app then shows
   its own layout without saving it on opening (`planRefresh` `formsOnly`, as `languageOnly`), so
-  the two never save it back and forth, and Refresh saves it.
+  the two never save it back and forth, and Refresh saves it. A copy picked by hand in a form
+  pocket is not shown when the switch goes off, as its pocket is gone, but the pick is kept and
+  shows again when the switch goes back on.
 - **Several lists in one binder** (Eric, decided 2026-11-24, built as r4). The form's list is the
   first; **Add another list** adds a row under it (a checklist, collection, or goal, with
   **Remove**; a filter only as the first, since its four choices do not fit a row at 390 px), and
