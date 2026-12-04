@@ -339,7 +339,7 @@ select t.ok((select status from public.store_listings where id = 'pair-1') = 'av
 select t.ok(t.sync(array['pair-1', 'flip-a'], true) -> 'flip-a' ->> 'status' = 'available', 'H2: relist true (Publish changes) revives it');
 reset role;
 select t.ok(to_regprocedure('public.store_sync(jsonb)') is null, 'H2: the one-argument store_sync is gone, so a v127 client fails closed');
-select t.ok(private.store_hardening_version() = 8, 'M6: the guard is at version 8');
+select t.ok(private.store_hardening_version() = 9, 'M6: the guard is at version 9');
 
 -- QA shop 5: a card an expired or cancelled order puts back passes the
 -- invariant first. flip-a is on sale; flip-b comes back from an order.
@@ -470,6 +470,44 @@ select t.ok(t.with_rid('b4b4b4b4-0000-4000-8000-000000000001') = 1 and (select t
 -- The new order is pending: replaying again returns it, one order.
 insert into t.v select 'st3', public.place_order(array[t.m3(2)], 'Rita', 'r1', null, '{}', 'b4b4b4b4-0000-4000-8000-000000000001');
 select t.ok((select a.j = b.j from t.v a, t.v b where a.k = 'st2' and b.k = 'st3') and t.pending() = 1, 'STALE: a pending order''s request_id replayed returns the same code, one order');
+rollback;
+
+-- ======================================== CARDS (v9 cards_per_client)
+
+-- One connection holds at most 20 cards across its pending orders. A
+-- different client, the SQL Editor (no client key), and a retry of an order
+-- already placed are not refused. Rolled back, from a shop with no pending
+-- orders.
+begin;
+update public.store_listings set status = 'available', order_id = null where kind = 'single' and status = 'reserved';
+update public.store_orders set status = 'cancelled' where status = 'pending';
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(1, 40));
+create function t.msg(stmt text) returns text language plpgsql as $$
+begin
+	execute stmt;
+	return null;
+exception when others then
+	return sqlstate || ' ' || sqlerrm;
+end $$;
+grant execute on function t.msg(text) to anon;
+set local role anon;
+set local request.headers = '{"x-forwarded-for": "198.51.100.20"}';
+delete from t.v where k like 'cpc%';
+
+insert into t.v select 'cpc1', public.place_order(t.cards(1, 15), 'Caio', 'p1', null, '{}', 'c5c5c5c5-0000-4000-8000-000000000001');
+select t.ok((select j ? 'code' from t.v where k = 'cpc1'), 'CARDS: a client places an order of 15 cards');
+select t.ok(t.msg($$select public.place_order(t.cards(16, 21), 'Caio', 'p2')$$) = '22023 This connection is holding too many cards in unpaid orders. Pay one of them first.', 'CARDS: 15 held plus 6 more is refused with the per-connection message');
+insert into t.v select 'cpc2', public.place_order(t.cards(16, 20), 'Caio', 'p2');
+select t.ok((select j ? 'code' from t.v where k = 'cpc2'), 'CARDS: 15 held plus 5 more goes through');
+-- 20 held: a retry of the 15-card order returns it, not refused.
+insert into t.v select 'cpc3', public.place_order(t.cards(1, 15), 'Caio', 'p1', null, '{}', 'c5c5c5c5-0000-4000-8000-000000000001');
+select t.ok((select a.j = b.j from t.v a, t.v b where a.k = 'cpc1' and b.k = 'cpc3'), 'CARDS: a retry of an order already placed is not refused');
+set local request.headers = '{"x-forwarded-for": "198.51.100.21"}';
+insert into t.v select 'cpc4', public.place_order(t.cards(21, 26), 'Dora', 'p3');
+select t.ok((select j ? 'code' from t.v where k = 'cpc4'), 'CARDS: a different client is not affected');
+reset request.headers;
+insert into t.v select 'cpc5', public.place_order(t.cards(27, 40), 'Eva', 'p4');
+select t.ok((select j ? 'code' from t.v where k = 'cpc5'), 'CARDS: no client key (SQL Editor) is not limited');
 rollback;
 
 -- ================================================ kits with sealed units

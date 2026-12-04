@@ -83,13 +83,16 @@ $$;
 -- replaces private.is_store_path (store-consignment.sql) to allow the small
 -- copies of own and sealed photos, <name>.low.webp (js/shop.js
 -- lowPicturePath), which HOTARU's grids show.
+-- Version 9 (Eric, 2026-12-04) adds the cards_per_client limit: one
+-- client's pending orders hold at most 20 cards together (place_order), so
+-- fake unpaid orders from a few connections cannot fill reserved_cards.
 create or replace function private.store_hardening_version()
 returns int
 language sql
 immutable
 set search_path = ''
 as $$
-	select 8;
+	select 9;
 $$;
 
 revoke all on function private.store_hardening_version() from public, anon, authenticated;
@@ -102,6 +105,9 @@ revoke all on function private.store_hardening_version() from public, anon, auth
 --                       lowercased) may hold
 --   orders_per_client   pending orders one client (a salted hash of the
 --                       first x-forwarded-for address) may hold
+--   cards_per_client    cards one client's pending orders together may
+--                       hold (v9), so a few connections cannot fill
+--                       reserved_cards with unpaid orders
 --   reserved_cards      cards all pending orders together may hold
 --   receipts_per_order  files the receipts bucket takes under one order
 create or replace function private.store_limit(name text)
@@ -113,6 +119,7 @@ as $$
 	select case name
 		when 'orders_per_phone' then 2
 		when 'orders_per_client' then 2
+		when 'cards_per_client' then 20
 		when 'reserved_cards' then 60
 		when 'receipts_per_order' then 3
 	end;
@@ -797,7 +804,8 @@ grant execute on function public.order_status(uuid[]) to anon, authenticated;
 --   H1: before reserving, it takes a lock so concurrent orders count one at
 --       a time, then refuses (22023) when the phone or the client already
 --       holds orders_per_phone / orders_per_client pending orders, or when
---       pending orders would hold more than reserved_cards cards. HOTARU
+--       pending orders would hold more than reserved_cards cards (v9: or
+--       the client's would hold more than cards_per_client). HOTARU
 --       shows the message as it shows "An order holds 1 to 20 cards.".
 --   H2: the order's ID is made first and the cards are reserved under it
 --       (store_listings.order_id has no foreign key). The order row, and so
@@ -971,6 +979,19 @@ begin
 
 	if key_client is not null and (select count(*) from public.store_orders o where o.status = 'pending' and o.client_key = key_client) >= private.store_limit('orders_per_client') then
 		raise exception 'This connection already has orders waiting for payment. Pay one of them first.' using errcode = '22023';
+	end if;
+
+	-- v9: the cards one client's pending orders hold, counted like the
+	-- shop-wide total below (kit cards are in wanted), so a few connections
+	-- cannot fill reserved_cards with unpaid orders. A retried request_id
+	-- returned above, so it is never refused here.
+	if key_client is not null and (
+		select count(*)
+		from public.store_listings l
+		join public.store_orders o on o.id = l.order_id
+		where l.status = 'reserved' and o.status = 'pending' and o.client_key = key_client
+	) + cardinality(wanted) > private.store_limit('cards_per_client') then
+		raise exception 'This connection is holding too many cards in unpaid orders. Pay one of them first.' using errcode = '22023';
 	end if;
 
 	select count(*) into held
@@ -1974,6 +1995,8 @@ begin
 		or position('if place_order.request_id is not null then' in body) > position('We do not deliver to this bairro yet.' in body)
 		or body not like '%order_row.status in (''expired'', ''cancelled'')%' or body not like '%set request_id = null%'
 		or position('perform private.release_expired();' in body) > position('if place_order.request_id is not null then' in body)
+		or body not like '%cards_per_client%' or private.store_limit('cards_per_client') is distinct from 20
+		or position('if place_order.request_id is not null then' in body) > position('cards_per_client' in body)
 		or to_regprocedure('public.place_order(text[],text,text,text,uuid[],uuid)') is not null
 		or to_regprocedure('public.place_order(text[],text,text,text,uuid[])') is not null
 		or to_regprocedure('public.place_order(text[],text,text,text)') is not null
