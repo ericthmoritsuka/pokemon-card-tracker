@@ -8,7 +8,8 @@
 -- loaded so a stale save cannot bring back sold or reserved units (H3), keeps
 -- an order with a receipt from expiring under the buyer (M4), caps receipt
 -- uploads per order (M5), lets a checkout retried after a lost response get
--- its own order back instead of a second one or "taken" (M3), refuses to let an older store script run over
+-- its own order back instead of a second one or "taken" (M3), adds local
+-- delivery by bairro with the fee worked out here (version 7), refuses to let an older store script run over
 -- these fixes without saying so (M6), and makes store_sync skip a copy that
 -- breaks the listing invariant (missing, in a binder, or the last of its
 -- finish) instead of publishing it.
@@ -34,7 +35,8 @@
 do $$
 begin
 	if (to_regprocedure('public.place_order(text[],text,text,text,uuid[])') is null
-			and to_regprocedure('public.place_order(text[],text,text,text,uuid[],uuid)') is null)
+			and to_regprocedure('public.place_order(text[],text,text,text,uuid[],uuid)') is null
+			and to_regprocedure('public.place_order(text[],text,text,text,uuid[],uuid,jsonb)') is null)
 		or to_regclass('public.store_payouts') is null
 		or not exists (select 1 from pg_proc where proname = 'store_order_checks')
 	then
@@ -63,13 +65,17 @@ $$;
 -- Version 6 (Eric, 2026-11-30: a pasted sealed product description was cut)
 -- lets a kit description hold 2000 characters, as HOTARU's admin does: the
 -- store_bundles check and save_bundle (store-bundles.sql).
+-- Version 7 (Eric, 2026-12-03: local delivery by bairro) adds the delivery
+-- zones, replaces place_order(..., request_id uuid) with place_order(...,
+-- request_id uuid, delivery jsonb default null), and replaces order_status
+-- (store-bundles.sql) to say each order's delivery fee.
 create or replace function private.store_hardening_version()
 returns int
 language sql
 immutable
 set search_path = ''
 as $$
-	select 6;
+	select 7;
 $$;
 
 revoke all on function private.store_hardening_version() from public, anon, authenticated;
@@ -189,6 +195,414 @@ $$;
 
 revoke all on function private.next_order_code() from public, anon, authenticated;
 
+-- ---------------------------------------------- delivery by bairro (v7)
+
+-- Version 7 (Eric, 2026-12-03: local delivery by bairro;
+-- plans/hotaru-delivery-plan.md). The zones Eric delivers to, each bairro
+-- with its zone and fee; the delivery note and the free-delivery amount on
+-- store_settings; the delivery a buyer chose, and the address, on the
+-- order. Only the owner reads an address. No delivery origin is stored:
+-- the Shop's route link lets Maps start from the phone's own location.
+
+-- A bairro as the unique key compares it: trimmed, inner spaces folded,
+-- lowercased, accents dropped ("Boa  Vista" and "boa vista" are one,
+-- "São José" and "Sao Jose" too). translate rather than unaccent, which
+-- Supabase keeps in another schema and plain Postgres may not have.
+create or replace function private.bairro_key(name text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+	select lower(translate(btrim(regexp_replace(coalesce(name, ''), '\s+', ' ', 'g')),
+		'ÁÀÂÃÄáàâãäÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÕÖóòôõöÚÙÛÜúùûüÇçÑñ',
+		'AAAAAaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuCcNn'));
+$$;
+
+revoke all on function private.bairro_key(text) from public, anon, authenticated;
+
+create table if not exists public.store_delivery_zones (
+	id uuid primary key default gen_random_uuid(),
+	bairro text not null check (char_length(btrim(bairro)) between 1 and 60),
+	zone text not null check (char_length(btrim(zone)) between 1 and 30),
+	fee_cents integer not null check (fee_cents between 0 and 100000),
+	active boolean not null default true,
+	sort_order integer not null default 0,
+	updated_at timestamptz not null default now()
+);
+
+create unique index if not exists store_delivery_zones_bairro on public.store_delivery_zones (private.bairro_key(bairro));
+
+alter table public.store_delivery_zones enable row level security;
+
+revoke all on public.store_delivery_zones from anon;
+revoke insert, update, delete on public.store_delivery_zones from authenticated;
+
+drop policy if exists "store_delivery_zones: owner reads" on public.store_delivery_zones;
+
+create policy "store_delivery_zones: owner reads" on public.store_delivery_zones
+	for select to authenticated
+	using (private.is_store_owner());
+
+-- The days and times HOTARU shows under the delivery choice, and the items
+-- subtotal from which delivery is free (null: never free).
+alter table public.store_settings add column if not exists delivery_note text check (delivery_note is null or char_length(delivery_note) <= 300);
+alter table public.store_settings add column if not exists delivery_free_above_cents integer check (delivery_free_above_cents is null or delivery_free_above_cents between 1 and 10000000);
+
+-- What the buyer chose. handoff (in person at work, free) is what every
+-- order before this was, and what an old page still sends by saying
+-- nothing. The bairro, zone, and fee are copied from the zone at checkout,
+-- so a later edit of the zone does not change the order. The address
+-- lines are nulled by forget_order_address once the order is over.
+alter table public.store_orders add column if not exists delivery_method text not null default 'handoff' check (delivery_method in ('handoff', 'address'));
+alter table public.store_orders add column if not exists delivery_bairro text;
+alter table public.store_orders add column if not exists delivery_zone text;
+alter table public.store_orders add column if not exists delivery_fee_cents integer not null default 0 check (delivery_fee_cents >= 0);
+alter table public.store_orders add column if not exists delivery_street text;
+alter table public.store_orders add column if not exists delivery_number text;
+alter table public.store_orders add column if not exists delivery_complement text;
+alter table public.store_orders add column if not exists delivery_reference text;
+alter table public.store_orders add column if not exists delivery_address_deleted_at timestamptz;
+
+-- Public: the active zones (bairro, zone, fee only), the note, and the
+-- free-delivery amount. HOTARU offers delivery only when a zone is listed.
+create or replace function public.store_delivery()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+	select jsonb_build_object(
+		'zones', coalesce((
+			select jsonb_agg(jsonb_build_object('bairro', z.bairro, 'zone', z.zone, 'fee_cents', z.fee_cents) order by z.sort_order, z.bairro)
+			from public.store_delivery_zones z
+			where z.active
+		), '[]'),
+		'note', (select s.delivery_note from public.store_settings s where s.id),
+		'free_above_cents', (select s.delivery_free_above_cents from public.store_settings s where s.id)
+	);
+$$;
+
+-- The owner's view: every zone, on or off, and the settings.
+create or replace function public.store_delivery_admin()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+	if not private.is_store_owner() then
+		raise exception 'Only the shop owner can do this.' using errcode = '42501';
+	end if;
+
+	return jsonb_build_object(
+		'zones', coalesce((
+			select jsonb_agg(jsonb_build_object('id', z.id, 'bairro', z.bairro, 'zone', z.zone, 'fee_cents', z.fee_cents, 'active', z.active, 'sort_order', z.sort_order) order by z.sort_order, z.bairro)
+			from public.store_delivery_zones z
+		), '[]'),
+		'note', (select s.delivery_note from public.store_settings s where s.id),
+		'free_above_cents', (select s.delivery_free_above_cents from public.store_settings s where s.id)
+	);
+end;
+$$;
+
+-- Adds a zone (no id) or changes one (its id). A new zone goes last.
+create or replace function public.save_delivery_zone(zone jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	clean_bairro text := btrim(regexp_replace(coalesce(zone ->> 'bairro', ''), '\s+', ' ', 'g'));
+	clean_zone text := btrim(coalesce(zone ->> 'zone', ''));
+	fee integer;
+	row_id uuid := nullif(zone ->> 'id', '')::uuid;
+	saved public.store_delivery_zones%rowtype;
+begin
+	if not private.is_store_owner() then
+		raise exception 'Only the shop owner can do this.' using errcode = '42501';
+	end if;
+
+	if char_length(clean_bairro) not between 1 and 60 then
+		raise exception 'Type a bairro of up to 60 characters.' using errcode = '22023';
+	end if;
+
+	if char_length(clean_zone) not between 1 and 30 then
+		raise exception 'Type a zone of up to 30 characters.' using errcode = '22023';
+	end if;
+
+	begin
+		fee := (zone ->> 'fee_cents')::integer;
+	exception
+		when others then
+			fee := null;
+	end;
+
+	if fee is null or fee not between 0 and 100000 then
+		raise exception 'The fee is from R$ 0,00 to R$ 1.000,00.' using errcode = '22023';
+	end if;
+
+	if exists (select 1 from public.store_delivery_zones z where private.bairro_key(z.bairro) = private.bairro_key(clean_bairro) and z.id is distinct from row_id) then
+		raise exception 'That bairro is already on the list.' using errcode = '22023';
+	end if;
+
+	if row_id is null then
+		insert into public.store_delivery_zones (bairro, zone, fee_cents, active, sort_order)
+		values (clean_bairro, clean_zone, fee, coalesce((zone ->> 'active')::boolean, true), coalesce((select max(z.sort_order) + 1 from public.store_delivery_zones z), 1))
+		returning * into saved;
+	else
+		update public.store_delivery_zones z
+		set bairro = clean_bairro, zone = clean_zone, fee_cents = fee, active = coalesce((save_delivery_zone.zone ->> 'active')::boolean, z.active), updated_at = now()
+		where z.id = row_id
+		returning * into saved;
+
+		if not found then
+			raise exception 'No such zone.' using errcode = 'P0002';
+		end if;
+	end if;
+
+	return jsonb_build_object('id', saved.id, 'bairro', saved.bairro, 'zone', saved.zone, 'fee_cents', saved.fee_cents, 'active', saved.active, 'sort_order', saved.sort_order);
+end;
+$$;
+
+create or replace function public.delete_delivery_zone(zone_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+	if not private.is_store_owner() then
+		raise exception 'Only the shop owner can do this.' using errcode = '42501';
+	end if;
+
+	-- Past orders keep their copy of the bairro, zone, and fee.
+	delete from public.store_delivery_zones where id = zone_id;
+end;
+$$;
+
+-- The zones in this order; a zone left out keeps its place after them.
+create or replace function public.reorder_delivery_zones(ids uuid[])
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+	if not private.is_store_owner() then
+		raise exception 'Only the shop owner can do this.' using errcode = '42501';
+	end if;
+
+	update public.store_delivery_zones z
+	set sort_order = o.n, updated_at = now()
+	from unnest(coalesce(ids, '{}')) with ordinality as o(id, n)
+	where z.id = o.id;
+
+	update public.store_delivery_zones z
+	set sort_order = cardinality(coalesce(ids, '{}')) + z.sort_order
+	where not (z.id = any (coalesce(ids, '{}')));
+end;
+$$;
+
+-- The delivery note and the free-delivery amount, both optional.
+create or replace function public.save_delivery_settings(settings jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	clean_note text := nullif(btrim(coalesce(settings ->> 'note', '')), '');
+	free_above integer;
+begin
+	if not private.is_store_owner() then
+		raise exception 'Only the shop owner can do this.' using errcode = '42501';
+	end if;
+
+	if clean_note is not null and char_length(clean_note) > 300 then
+		raise exception 'The delivery note holds up to 300 characters.' using errcode = '22023';
+	end if;
+
+	begin
+		free_above := nullif(settings ->> 'free_above_cents', '')::integer;
+	exception
+		when others then
+			raise exception 'Free delivery starts at an amount from R$ 0,01 to R$ 100.000,00, or none.' using errcode = '22023';
+	end;
+
+	if free_above is not null and free_above not between 1 and 10000000 then
+		raise exception 'Free delivery starts at an amount from R$ 0,01 to R$ 100.000,00, or none.' using errcode = '22023';
+	end if;
+
+	insert into public.store_settings (id) values (true) on conflict (id) do nothing;
+
+	update public.store_settings s
+	set delivery_note = clean_note, delivery_free_above_cents = free_above, updated_at = now()
+	where s.id;
+
+	return jsonb_build_object('note', clean_note, 'free_above_cents', free_above);
+end;
+$$;
+
+-- The delivery and address of the orders named, for the Shop's Orders tab:
+-- {code: {method, bairro, zone, fee_cents, street, number, complement,
+-- reference, address_deleted_at}}. Hand-off orders are left out. Its own
+-- call rather than fields on store_orders_open and store_orders_delivered,
+-- which older scripts write again (as store-order-stages.sql explains).
+create or replace function public.store_order_deliveries(codes text[])
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+	if not private.is_store_owner() then
+		raise exception 'Only the shop owner can do this.' using errcode = '42501';
+	end if;
+
+	if codes is null or cardinality(codes) > 500 then
+		raise exception 'Ask about 1 to 500 orders.' using errcode = '22023';
+	end if;
+
+	return coalesce((
+		select jsonb_object_agg(o.code, jsonb_build_object(
+			'method', o.delivery_method,
+			'bairro', o.delivery_bairro,
+			'zone', o.delivery_zone,
+			'fee_cents', o.delivery_fee_cents,
+			'street', o.delivery_street,
+			'number', o.delivery_number,
+			'complement', o.delivery_complement,
+			'reference', o.delivery_reference,
+			'address_deleted_at', o.delivery_address_deleted_at
+		))
+		from public.store_orders o
+		where o.code = any (codes) and o.delivery_method = 'address'
+	), '{}');
+end;
+$$;
+
+-- "Delete address" (LGPD): nulls the address lines of an order that is
+-- over (delivered, cancelled, or expired). The bairro, zone, and fee stay,
+-- so the order's total still reads right. Refused while the order is open.
+create or replace function public.forget_order_address(order_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	o public.store_orders%rowtype;
+begin
+	if not private.is_store_owner() then
+		raise exception 'Only the shop owner can do this.' using errcode = '42501';
+	end if;
+
+	select * into o from public.store_orders where code = order_code for update;
+
+	if not found then
+		raise exception 'No order %.', order_code using errcode = 'P0002';
+	end if;
+
+	if o.status = 'pending' or (o.status = 'paid' and o.delivered_at is null) then
+		raise exception 'Order % is still open: deliver it first.', order_code using errcode = '22023';
+	end if;
+
+	update public.store_orders
+	set delivery_street = null, delivery_number = null, delivery_complement = null, delivery_reference = null,
+		delivery_address_deleted_at = coalesce(delivery_address_deleted_at, now())
+	where id = o.id;
+
+	return jsonb_build_object('code', o.code, 'address_deleted_at', coalesce(o.delivery_address_deleted_at, now()));
+end;
+$$;
+
+-- Supabase grants new functions to anon by default, so each grant is
+-- spelled out.
+revoke all on function public.store_delivery() from public;
+revoke all on function public.store_delivery_admin() from public, anon;
+revoke all on function public.save_delivery_zone(jsonb) from public, anon;
+revoke all on function public.delete_delivery_zone(uuid) from public, anon;
+revoke all on function public.reorder_delivery_zones(uuid[]) from public, anon;
+revoke all on function public.save_delivery_settings(jsonb) from public, anon;
+revoke all on function public.store_order_deliveries(text[]) from public, anon;
+revoke all on function public.forget_order_address(text) from public, anon;
+
+grant execute on function public.store_delivery() to anon, authenticated;
+grant execute on function public.store_delivery_admin() to authenticated;
+grant execute on function public.save_delivery_zone(jsonb) to authenticated;
+grant execute on function public.delete_delivery_zone(uuid) to authenticated;
+grant execute on function public.reorder_delivery_zones(uuid[]) to authenticated;
+grant execute on function public.save_delivery_settings(jsonb) to authenticated;
+grant execute on function public.store_order_deliveries(text[]) to authenticated;
+grant execute on function public.forget_order_address(text) to authenticated;
+
+-- From supabase/store-bundles.sql (the live one), same arguments. v7: each
+-- order also says how it is delivered and its fee (delivery_method,
+-- delivery_fee), so Meus pedidos can show the fee inside the total. Never
+-- the address: like the name and phone, the buyer's page does not show it.
+create or replace function public.order_status(tokens uuid[])
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	result jsonb;
+begin
+	if tokens is null or cardinality(tokens) > 50 then
+		raise exception 'Ask about 1 to 50 orders.' using errcode = '22023';
+	end if;
+
+	perform private.release_expired();
+
+	select coalesce(jsonb_agg(jsonb_build_object(
+		'code', o.code,
+		'created_at', o.created_at,
+		'delivered_at', o.delivered_at,
+		'delivery_fee', round(o.delivery_fee_cents / 100.0, 2),
+		'delivery_method', o.delivery_method,
+		'items', (
+			select coalesce(jsonb_agg(jsonb_build_object(
+				'bundle_id', i.bundle_id,
+				'bundle_name', i.bundle_name,
+				'card_id', l.card_id,
+				'condition', l.condition,
+				'finish', l.finish,
+				'image_path', l.image_path,
+				'kind', l.kind,
+				'language', l.language,
+				'name', l.name,
+				'number', l.number,
+				'price_brl', i.price_brl,
+				'set_name', l.set_name
+			) order by i.bundle_name nulls first, l.set_name, l.number, l.name), '[]')
+			from public.store_order_items i
+			join public.store_listings l on l.id = i.listing_id
+			where i.order_id = o.id
+		),
+		'paid_at', o.paid_at,
+		'receipt_at', o.receipt_at,
+		'reserved_until', o.reserved_until,
+		'status', o.status,
+		'token', o.receipt_token,
+		'total', o.total
+	) order by o.created_at desc), '[]')
+	into result
+	from public.store_orders o
+	where o.receipt_token = any (tokens);
+
+	return result;
+end;
+$$;
+
+revoke all on function public.order_status(uuid[]) from public;
+grant execute on function public.order_status(uuid[]) to anon, authenticated;
+
 -- ------------------------------------------------------------ place_order
 
 -- From supabase/store-bundles.sql (the live one), same signature, same
@@ -210,9 +624,20 @@ revoke all on function private.next_order_code() from public, anon, authenticate
 --       the arguments sent, and request_id has a default, so the old page
 --       (which never sends it) still finds this one. The five-argument
 --       function is dropped so a call without request_id is not ambiguous.
+--   v7 (local delivery): an optional last argument, delivery, a jsonb
+--       {method: 'handoff' | 'address', bairro, street, number, complement,
+--       reference}. Null or handoff is the hand-off at work, free, as every
+--       order before. address needs a bairro listed and active in
+--       store_delivery_zones; the fee is that zone's, or nothing when the
+--       items come to store_settings.delivery_free_above_cents or more. A
+--       fee the page sends is ignored. The total, which the Pix charges,
+--       is the items plus the fee. The six-argument function is dropped, so
+--       a page that sends no delivery (every page cached before this) finds
+--       this one and gets the hand-off.
 drop function if exists public.place_order(text[], text, text, text, uuid[]);
+drop function if exists public.place_order(text[], text, text, text, uuid[], uuid);
 
-create or replace function public.place_order(items text[], buyer_name text, buyer_phone text, buyer_note text default null, bundles uuid[] default '{}', request_id uuid default null)
+create or replace function public.place_order(items text[], buyer_name text, buyer_phone text, buyer_note text default null, bundles uuid[] default '{}', request_id uuid default null, delivery jsonb default null)
 returns jsonb
 language plpgsql
 security definer
@@ -235,6 +660,14 @@ declare
 	held int;
 	taken text[];
 	taken_kits uuid[];
+	d_method text := coalesce(nullif(btrim(coalesce(delivery ->> 'method', '')), ''), 'handoff');
+	d_zone public.store_delivery_zones%rowtype;
+	d_street text := nullif(btrim(coalesce(delivery ->> 'street', '')), '');
+	d_number text := nullif(btrim(coalesce(delivery ->> 'number', '')), '');
+	d_complement text := nullif(btrim(coalesce(delivery ->> 'complement', '')), '');
+	d_reference text := nullif(btrim(coalesce(delivery ->> 'reference', '')), '');
+	fee_cents integer := 0;
+	free_above integer;
 begin
 	select coalesce(array_agg(distinct x), '{}') into singles from unnest(coalesce(items, '{}')) as x where x is not null;
 	select coalesce(array_agg(distinct x), '{}') into kits from unnest(coalesce(bundles, '{}')) as x where x is not null;
@@ -271,6 +704,45 @@ begin
 		raise exception 'The note holds up to 500 characters.' using errcode = '22023';
 	end if;
 
+	-- v7: the delivery. Checked before anything is reserved; the fee is
+	-- settled once the items' subtotal is known.
+	if delivery is not null and jsonb_typeof(delivery) <> 'object' then
+		raise exception 'Choose hand-off or delivery.' using errcode = '22023';
+	end if;
+
+	if d_method = 'address' then
+		select * into d_zone
+		from public.store_delivery_zones z
+		where z.active and private.bairro_key(z.bairro) = private.bairro_key(delivery ->> 'bairro');
+
+		if not found then
+			raise exception 'We do not deliver to this bairro yet.' using errcode = '22023';
+		end if;
+
+		if d_street is null or char_length(d_street) > 120 then
+			raise exception 'Type the street of up to 120 characters.' using errcode = '22023';
+		end if;
+
+		if d_number is null or char_length(d_number) > 20 then
+			raise exception 'Type the house number of up to 20 characters.' using errcode = '22023';
+		end if;
+
+		if d_complement is not null and char_length(d_complement) > 80 then
+			raise exception 'The complement holds up to 80 characters.' using errcode = '22023';
+		end if;
+
+		if d_reference is not null and char_length(d_reference) > 120 then
+			raise exception 'The reference point holds up to 120 characters.' using errcode = '22023';
+		end if;
+	elsif d_method = 'handoff' then
+		d_street := null;
+		d_number := null;
+		d_complement := null;
+		d_reference := null;
+	else
+		raise exception 'Choose hand-off or delivery.' using errcode = '22023';
+	end if;
+
 	key_phone := lower(regexp_replace(clean_phone, '[^0-9A-Za-z]', '', 'g'));
 
 	if key_phone = '' then
@@ -292,7 +764,7 @@ begin
 		select * into order_row from public.store_orders o where o.request_id = place_order.request_id;
 
 		if found then
-			return jsonb_build_object('code', order_row.code, 'receipt_token', order_row.receipt_token, 'reserved_until', order_row.reserved_until, 'total', order_row.total);
+			return jsonb_build_object('code', order_row.code, 'receipt_token', order_row.receipt_token, 'reserved_until', order_row.reserved_until, 'total', order_row.total, 'delivery_fee', round(order_row.delivery_fee_cents / 100.0, 2));
 		end if;
 	end if;
 
@@ -341,8 +813,10 @@ begin
 		end if;
 
 		-- Every card won: only now is a number taken (H2).
-		insert into public.store_orders (id, code, name, phone, note, total, reserved_until, phone_key, client_key, request_id)
-		values (new_id, private.next_order_code(), clean_name, clean_phone, clean_note, 0.01, now() + private.store_hold(), key_phone, key_client, place_order.request_id)
+		insert into public.store_orders (id, code, name, phone, note, total, reserved_until, phone_key, client_key, request_id,
+			delivery_method, delivery_bairro, delivery_zone, delivery_street, delivery_number, delivery_complement, delivery_reference)
+		values (new_id, private.next_order_code(), clean_name, clean_phone, clean_note, 0.01, now() + private.store_hold(), key_phone, key_client, place_order.request_id,
+			d_method, d_zone.bairro, d_zone.zone, d_street, d_number, d_complement, d_reference)
 		returning * into order_row;
 
 		-- Singles at their own price; a kit's price split over its cards in
@@ -368,7 +842,16 @@ begin
 
 		select sum(i.price_brl) into sum_brl from public.store_order_items i where i.order_id = order_row.id;
 
-		update public.store_orders set total = sum_brl where id = order_row.id;
+		-- v7: the zone's fee, unless the items reach the free-delivery
+		-- amount. Never a fee from the page.
+		if d_method = 'address' then
+			select s.delivery_free_above_cents into free_above from public.store_settings s where s.id;
+			fee_cents := case when free_above is not null and round(sum_brl * 100) >= free_above then 0 else d_zone.fee_cents end;
+		end if;
+
+		sum_brl := sum_brl + fee_cents / 100.0;
+
+		update public.store_orders set total = sum_brl, delivery_fee_cents = fee_cents where id = order_row.id;
 	exception
 		when raise_exception then
 			if sqlerrm = 'store:taken' then
@@ -380,12 +863,12 @@ begin
 			raise;
 	end;
 
-	return jsonb_build_object('code', order_row.code, 'receipt_token', order_row.receipt_token, 'reserved_until', order_row.reserved_until, 'total', sum_brl);
+	return jsonb_build_object('code', order_row.code, 'receipt_token', order_row.receipt_token, 'reserved_until', order_row.reserved_until, 'total', sum_brl, 'delivery_fee', round(fee_cents / 100.0, 2));
 end;
 $$;
 
-revoke all on function public.place_order(text[], text, text, text, uuid[], uuid) from public;
-grant execute on function public.place_order(text[], text, text, text, uuid[], uuid) to anon, authenticated;
+revoke all on function public.place_order(text[], text, text, text, uuid[], uuid, jsonb) from public;
+grant execute on function public.place_order(text[], text, text, text, uuid[], uuid, jsonb) to anon, authenticated;
 
 -- --------------------------------------------------------------- receipts
 
@@ -1254,8 +1737,9 @@ declare
 	missing text[] := '{}';
 	body text;
 begin
-	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.place_order(text[],text,text,text,uuid[],uuid)'));
-	if body is null or body not like '%store_limit%' or body not like '%next_order_code%' or body not like '%request_id%'
+	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.place_order(text[],text,text,text,uuid[],uuid,jsonb)'));
+	if body is null or body not like '%store_limit%' or body not like '%next_order_code%' or body not like '%request_id%' or body not like '%delivery_fee_cents%'
+		or to_regprocedure('public.place_order(text[],text,text,text,uuid[],uuid)') is not null
 		or to_regprocedure('public.place_order(text[],text,text,text,uuid[])') is not null
 		or to_regprocedure('public.place_order(text[],text,text,text)') is not null
 	then
@@ -1305,8 +1789,8 @@ begin
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.order_status(uuid[])'));
-	if body is null or body not like '%bundle_name%' then
-		missing := array_append(missing, 'order_status (store-bundles.sql)');
+	if body is null or body not like '%bundle_name%' or body not like '%delivery_fee%' then
+		missing := array_append(missing, 'order_status (store-bundles.sql, then store-hardening.sql)');
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.store_sync(jsonb,boolean)'));
