@@ -5126,7 +5126,9 @@ with; a card bought elsewhere in another condition or language is the exception 
   set list puts its set in: `sv` and `me` in the international catalog, `SV` and `M` in the Asian
   ones, and any later series. Older cards and copies with a condition are left alone; the language
   is never changed. It runs once per account (recorded in the synced settings as
-  `condition_backfill`), only after a sync, keeps the ids it changed on the phone, and says
+  `condition_backfill`; an account with no copy lacking a condition records nothing and is looked at
+  again after the next sync), only after a sync, gives up without writing if its person signs out
+  or changes mid-run, keeps the ids it changed on the phone, and says
   "<N> cards from Scarlet & Violet on set to Near Mint." A listed copy's new condition reaches
   HOTARU at the Shop's next automatic refresh of live listings, not as a Publish changes item.
 
