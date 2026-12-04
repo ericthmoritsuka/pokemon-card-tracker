@@ -15,6 +15,24 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-04 (v144)
+
+- **v144:** Condition filter, steady rule collections, list binder fix, buyer address cleanup. `d19b22c` `7cc4a2a` `adb8411` `465a702` `97eeccc` `2e2fe73` `c17b881` `1e4a55d` `7686402` `f0cb8ec`
+  - New: My Cards filters by condition ("Condition (copies)", with Not set and counts), and bulk Condition changes
+    only the copies the Stored in and Condition filters show (`js/filter-bar.js`, `js/bulk-select.js`).
+  - Fixed (Eric: "star cards" blinking): a rule collection holding a Pokémon still waiting on its Pokédex number
+    redrew without end since v90 (`b66c81d`): `fillDetails` saved identical records and returned a new index every
+    pass. Now only records that change the index are saved (`changedDetailRecords`, `js/catalog.js`).
+  - Fixed: picking a binder made from a list opens it every time; the route waits for the sheet's history step
+    (`js/binder-hand.js`).
+  - Shop: Delete address keeps its question open through an orders redraw; a sale logged in Trades leaves the
+    delivery fee out even when the delivery read fails (fee from the order list's `delivery_fee_cents`); labels for
+    addresses deleted automatically. SQL v8 in `supabase/store-hardening.sql` (not yet run: Eric runs it whole, ends
+    "store ok"): addresses deleted 30 days after delivery and right away on expired or cancelled orders; order lists
+    return `delivery_fee_cents`; a retried checkout gets its order back before the bairro checks.
+  - Tests: scan harness cache written atomically and holder scenes drawn at once (`9975573`, `1f9862f`).
+  - Suite: 195 files, 194 pass at -P 3; scan-browser failed under load and passes alone.
+
 ### 2026-12-04 (v143)
 
 - **v143:** Near Mint and Portuguese for new copies. `108c19e` `dd40ebe` `eff01da` `c134c0e` `a880ef7` `41d9b57` `2271f8f`
