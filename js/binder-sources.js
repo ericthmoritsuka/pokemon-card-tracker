@@ -23,7 +23,7 @@
 // asks (and keeps): the Pokédex numbers of owned cards, Pokémon names, a
 // goal's card list, and card details for a rule.
 
-import {cardIndex, catalogLanguage, catalogFor, detailRecords, indexKey, priceRecords, saveToCardIndex, setDetails, setIdOfCard, setsNeedingDetails, viewingLanguage} from './catalog.js';
+import {cardIndex, catalogLanguage, catalogFor, changedDetailRecords, detailRecords, indexKey, priceRecords, saveToCardIndex, setDetails, setIdOfCard, setsNeedingDetails, viewingLanguage} from './catalog.js';
 import {checklistDex, dexLabel, isChecklist, listByDex, nameOf, pokemonNames, resolveOwned, sortChecklists, speciesNames, spriteUrl, validDex} from './checklists.js';
 import {collectionEntries, fillDetails, itemFor, ruleMatches, sortCollections} from './collections.js';
 import {isLive, placeFold, storedPlaces} from './collection.js';
@@ -321,7 +321,14 @@ export async function readDexNumbers(copies, index, {isAlive = () => true, onRea
 		else {
 			failedSets.set(keyOf(set), Date.now());
 		}
-	}).then(() => (records.length && isAlive() ? saveToCardIndex(records) : null));
+	}).then(() => {
+		// Only records the index does not already hold as they are, as in
+		// js/collections.js fillDetails: a card still waiting on its number
+		// would otherwise be written again, unchanged, at every look.
+		const changed = changedDetailRecords(records, index);
+
+		return changed.length && isAlive() ? saveToCardIndex(changed) : null;
+	});
 	const late = new Promise((resolve) => {
 		timer = setTimeout(() => resolve(null), waitMs);
 	});
