@@ -1162,7 +1162,12 @@ export function mergeDocuments(local, remote) {
 	if (local.settings || remote.settings) {
 		const mine = local.settings || {};
 		const theirs = remote.settings || {};
-		const newest = time(theirs.updated_at) > time(mine.updated_at) ? theirs : mine;
+		// The newer object wins as a whole; on a tie (equal stamps, as
+		// nextStamp gives two phones after one whose clock ran ahead) the
+		// same rule as newerEntry picks one by content, so every phone
+		// agrees instead of each keeping its own and writing it back.
+		const diff = time(theirs.updated_at) - time(mine.updated_at);
+		const newest = diff > 0 || (diff === 0 && stableJson(theirs) > stableJson(mine)) ? theirs : mine;
 
 		out.settings = {...(newest === mine ? theirs : mine), ...newest};
 	}

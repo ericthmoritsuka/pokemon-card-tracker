@@ -1185,3 +1185,19 @@ test('a version from an app before this fix merges with one after it as it did b
 
 	assert.equal(mergeEntry(newApp, oldSame).condition, 'Played');
 });
+
+test('settings with the same stamp and different content merge the same on both phones', () => {
+	// nextStamp after a phone whose clock ran a day ahead: both phones' next
+	// edit gets the same stamp.
+	const ahead = '2026-12-05T10:00:00.000Z';
+	const stamp = nextStamp(ahead);
+	const a = doc([], {settings: {favorite_pokemon: 6, theme: 'water', updated_at: stamp}});
+	const b = doc([], {settings: {favorite_pokemon: 25, theme: 'fire', updated_at: stamp}});
+	const onA = mergeDocuments(a, b);
+	const onB = mergeDocuments(b, a);
+
+	assert.deepEqual(onA.settings, onB.settings);
+	assert.equal(stableJson(onA), stableJson(onB));
+	assert.equal(stableJson(mergeDocuments(onA, b).settings), stableJson(onA.settings), 'merging again changes nothing');
+	assert.equal(stableJson(mergeDocuments(a, onB).settings), stableJson(onA.settings));
+});
