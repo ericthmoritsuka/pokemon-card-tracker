@@ -36,6 +36,7 @@
 
 import {
 	cardIndex,
+	changedDetailRecords,
 	detailRecords,
 	saveToCardIndex,
 	setDetails,
@@ -444,7 +445,9 @@ export async function fillDetails(cards, index, isAlive = () => true) {
 		}
 	});
 
-	return records.length && isAlive() ? saveToCardIndex(records) : null;
+	const changed = changedDetailRecords(records, index);
+
+	return changed.length && isAlive() ? saveToCardIndex(changed) : null;
 }
 
 // ------------------------------------------------------------- saving

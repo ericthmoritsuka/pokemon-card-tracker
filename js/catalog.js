@@ -953,6 +953,20 @@ export const detailRecords = ({catalog, ids}, details) => [...ids]
 	.filter((id) => details && details[id])
 	.map((id) => ({catalog, id, ...details[id]}));
 
+// The detail records that would change the index: a record whose fields
+// it already holds as they are is left out, so a pass that reads only
+// what the index has (a Pokémon still waiting on its Pokédex number, read
+// from the saved answer) saves nothing and reports nothing new. A screen
+// that reads again whenever a pass finds something would otherwise redraw
+// without end (Eric's blinking collection, 2026-12-04).
+const DETAIL_RECORD_FIELDS = ['category', 'dex_ids', 'illustrator', 'rarity', 'types'];
+
+export const changedDetailRecords = (records, index) => records.filter((record) => {
+	const old = index && index.get(indexKey(record.catalog, record.id));
+
+	return !old || DETAIL_RECORD_FIELDS.some((field) => JSON.stringify(old[field] ?? null) !== JSON.stringify(record[field] ?? null));
+});
+
 // ------------------------------------------------------- goal lookups
 //
 // Set and artist goals (js/goals.js) read a whole set, or an illustrator's
