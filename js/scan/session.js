@@ -42,14 +42,26 @@
 //          waiting   OCR or the catalog is out of reach; resolves online
 //
 // Nothing here remembers a choice from one card for the next, with one
-// exception the view makes: a card the picture settled with no text read
-// starts in the language last picked in Scan (Portuguese before any pick;
-// languageBy 'default', Eric, 2026-10-03), and its label row, read in the
-// background, can correct it. Otherwise language comes from that card's
-// read (or a tap), the finish starts on the scanner's default finish when
-// the card lists it (a setting the view passes to applyVariants, never the
-// last pick) or else on the card's plain print, and the condition starts
-// unset.
+// exception: a card the picture settled with no text read starts in the
+// language last picked in this session (session.picks, rememberPick;
+// Portuguese before any pick; languageBy 'default', Eric, 2026-10-03), and
+// its label row, read in the background, can correct it. Otherwise language
+// comes from that card's read (or a tap), the finish starts on the
+// scanner's default finish when the card lists it (a setting the view
+// passes to applyVariants, never the last pick) or else on the card's plain
+// print, and the condition starts at Near Mint (conditionBy 'default', so
+// Set for all's keep-hand rule treats it as no choice; js/copy-defaults.js,
+// Eric, 2026-12-04: most of his cards are Near Mint).
+//
+// conditionBy: 'default' (the starting Near Mint), 'hand', 'all' (Set for
+// all), or null (set back to Not set).
+//
+// A session runs from the first card into an empty tray until the tray is
+// empty again: saved (afterSave) or discarded (the view starts a new one).
+// Its picks (session.picks: {western, asian, last}) go with it, so every new
+// session starts in Portuguese, or Korean for a card whose label read no
+// Latin text, whatever was picked in the last one (Eric, 2026-12-04; they
+// used to be kept on the phone and carry over for good).
 //
 // finishBy: 'default' (the default finish setting), 'plain' (the plain
 // print: the card does not list the default finish), 'ask' (the setting is
@@ -65,6 +77,7 @@ import {newId, nowIso} from '../collection.js';
 import {wishedBy} from '../wishlist.js';
 import {defaultVariantId, findOption, finishOptions, pickOf, plainVariantId} from './finish.js';
 import {RAW} from '../generic-finish.js';
+import {DEFAULT_CONDITION, DEFAULT_LANGUAGE} from '../copy-defaults.js';
 
 // TCGplayer's condition vocabulary, verbatim (DESIGN.md section 3).
 export const CONDITIONS = ['Near Mint', 'Lightly Played', 'Moderately Played', 'Heavily Played', 'Damaged'];
@@ -123,6 +136,41 @@ export function searchOrder(language) {
 
 export function newSession(now = nowIso(), id = newId()) {
 	return {created_at: now, id, items: [], lastSave: null, sheetShown: false, updated_at: now};
+}
+
+// ------------------------------------------------------------ picks
+
+// The language a card with no Asian label starts in (Portuguese before any
+// pick), the one a card whose label read no Latin text starts in (Korean
+// before any: most of the owner's Asian cards are Korean), and the last of
+// either kind (js/scan/cjk.js wantsCjk leans on it). This session's only:
+// a new session starts over (the header above).
+export const FIRST_ASIAN = 'ko';
+
+const picksOf = (session) => (session && session.picks && typeof session.picks === 'object' ? session.picks : {});
+
+export function pickedLanguage(session) {
+	const code = picksOf(session).western;
+
+	return isScanLanguage(code) && !ASIAN_LANGUAGES.includes(code) ? code : DEFAULT_LANGUAGE;
+}
+
+export function pickedAsian(session) {
+	const code = picksOf(session).asian;
+
+	return ASIAN_LANGUAGES.includes(code) ? code : FIRST_ASIAN;
+}
+
+export const lastPick = (session) => picksOf(session).last || null;
+
+// A language picked by hand, Set for all, or a page's row: the next cards
+// of this session that the picture settles start in it.
+export function rememberPick(session, code) {
+	if (!isScanLanguage(code)) {
+		return;
+	}
+
+	session.picks = {...picksOf(session), [ASIAN_LANGUAGES.includes(code) ? 'asian' : 'western']: code, last: code};
 }
 
 const touch = (session, now = nowIso()) => {
@@ -189,8 +237,8 @@ export function addCapture(session, {at = nowIso(), id = newId()} = {}) {
 		candidates: [],
 		captured_at: at,
 		card: null,
-		condition: null,
-		conditionBy: null,
+		condition: DEFAULT_CONDITION,
+		conditionBy: 'default',
 		confirmed: false,
 		finishBy: null,
 		id,
@@ -1684,6 +1732,13 @@ export function afterSave(session, saved, now = nowIso()) {
 
 	session.items = session.items.filter((item) => !ids.has(item.id));
 	session.lastSave = {at: now, entryIds: saved.map((row) => row.entryId), count: saved.length};
+
+	// An emptied tray ends the session: the next card starts in Portuguese
+	// again (the header above).
+	if (!session.items.length) {
+		delete session.picks;
+	}
+
 	session.sheetShown = session.items.length > 0 && session.sheetShown;
 	touch(session, now);
 

@@ -68,57 +68,39 @@ function textFirst() {
 	}
 }
 
-// The language last picked in Scan (by a tap on a card's sheet, or Set for
-// all), which a card the picture settled starts in (session.js
-// defaultLanguage). Two are kept: the last Western pick (Portuguese before
-// any: most cards scanned here are Portuguese, session.js
-// LEADING_LANGUAGES) and the last Asian one (Korean before any: most of the
-// owner's Asian cards are Korean), for a card whose label row read no Latin
-// text. A Western pick never starts such a card (Eric's phone, version 25:
-// a Chinese Eevee started in Portuguese).
-const LANGUAGE_KEY = 'card-tracker:scan-language';
-const ASIAN_LANGUAGE_KEY = 'card-tracker:scan-language-asian';
-// The last language picked of either kind: when it is Japanese or Korean,
-// a name strip the English model reads no name off is read with that
-// model even before its shapes are measured (js/scan/cjk.js wantsCjk).
-const LAST_LANGUAGE_KEY = 'card-tracker:scan-language-last';
+// The language last picked in this scan session (by a tap on a card's
+// sheet, Set for all, or a page's row), which a card the picture settled
+// starts in (session.js defaultLanguage, pickedLanguage, pickedAsian): the
+// last Western pick (Portuguese before any) and the last Asian one (Korean
+// before any), for a card whose label row read no Latin text. A Western
+// pick never starts such a card (Eric's phone, version 25: a Chinese Eevee
+// started in Portuguese). The picks live on the session, so a new session
+// starts in Portuguese again (Eric, 2026-12-04); they used to be kept on
+// the phone under these keys, which are cleared once.
+const OLD_LANGUAGE_KEYS = ['card-tracker:scan-language', 'card-tracker:scan-language-asian', 'card-tracker:scan-language-last'];
 
-function stored(key, fallback, fits) {
-	try {
-		const value = localStorage.getItem(key);
-
-		return value && fits(value) ? value : fallback;
-	}
-	catch {
-		return fallback;
+try {
+	for (const key of OLD_LANGUAGE_KEYS) {
+		localStorage.removeItem(key);
 	}
 }
-
-const lastLanguage = () => stored(LANGUAGE_KEY, 'pt', (code) => !S.ASIAN_LANGUAGES.includes(code));
-const lastAsianLanguage = () => stored(ASIAN_LANGUAGE_KEY, 'ko', (code) => S.ASIAN_LANGUAGES.includes(code));
+catch {
+	// Storage off: nothing was kept.
+}
 
 // What the name strip's Japanese and Korean reading goes by (read.js
 // readName, js/scan/cjk.js wantsCjk): the card's own language when it is
 // already Japanese or Korean (picked, or Set for all), the last Asian pick
 // to try first, and whether the last pick of all was Japanese or Korean.
-function cjkOptions(item) {
+// session is the tray the card is in.
+function cjkOptionsIn(session, item) {
 	const own = item && item.language && item.languageBy !== 'default' ? item.language : null;
 
 	return {
-		guess: lastAsianLanguage(),
+		guess: S.pickedAsian(session),
 		language: ['ja', 'ko'].includes(own) ? own : null,
-		lean: ['ja', 'ko'].includes(stored(LAST_LANGUAGE_KEY, '', (code) => Boolean(code))),
+		lean: ['ja', 'ko'].includes(S.lastPick(session)),
 	};
-}
-
-function rememberLanguage(code) {
-	try {
-		localStorage.setItem(S.ASIAN_LANGUAGES.includes(code) ? ASIAN_LANGUAGE_KEY : LANGUAGE_KEY, code);
-		localStorage.setItem(LAST_LANGUAGE_KEY, code);
-	}
-	catch {
-		// Not kept; the next card starts in Portuguese, or Korean.
-	}
 }
 
 // The card last added from the camera ({key: picture.js pictureKey, item:
@@ -1027,6 +1009,15 @@ export function scanView(root) {
 	function persist() {
 		if (session) {
 			draft.saveSession(session).catch((err) => setNote(`The tray could not be saved on this phone. ${err.message}`));
+		}
+	}
+
+	// A language picked in this session starts its next cards (session.js
+	// rememberPick); kept with the tray, so a reload mid-session keeps it.
+	function rememberLanguage(code) {
+		if (session) {
+			S.rememberPick(session, code);
+			persist();
 		}
 	}
 
@@ -3350,7 +3341,7 @@ export function scanView(root) {
 			progress.set(id, 0.05);
 			draw();
 
-			const readOptions = {cjk: cjkOptions(S.findItem(session, id)), scoreLatin: (text) => latinNameScore(text), scoreName: (text) => asianNameScore(text), onProgress: (fraction) => {
+			const readOptions = {cjk: cjkOptionsIn(session, S.findItem(session, id)), scoreLatin: (text) => latinNameScore(text), scoreName: (text) => asianNameScore(text), onProgress: (fraction) => {
 				progress.set(id, fraction);
 
 				// At most a redraw every tenth of the way.
@@ -3674,7 +3665,7 @@ export function scanView(root) {
 		try {
 			const index = knownIndex || await within(cardIndex().catch(() => null), QUICK_MS, null);
 
-			found = await pictureMatch(item.picture, item.read, language, {asian: lastAsianLanguage(), heldIn: heldLanguage(item), known: knownFrom(index), stack: stackOf.get(id) || null, textRoute: (read, lang) => findCandidates(read, lang, {artwork: artworks.get(id) || null})});
+			found = await pictureMatch(item.picture, item.read, language, {asian: S.pickedAsian(session), heldIn: heldLanguage(item), known: knownFrom(index), stack: stackOf.get(id) || null, textRoute: (read, lang) => findCandidates(read, lang, {artwork: artworks.get(id) || null})});
 		}
 		catch {
 			found = null;
@@ -3980,7 +3971,7 @@ export function scanView(root) {
 		const index = knownIndex || await within(cardIndex().catch(() => null), QUICK_MS, null);
 		const indexMs = Math.round(performance.now() - started);
 		const known = knownFrom(index);
-		const asian = lastAsianLanguage();
+		const asian = S.pickedAsian(session);
 		// The text route from what the phone has too (quickApi), so a card the
 		// picture could not settle (a set with no images yet, a number that
 		// names none of the five) is shown at once rather than after every
@@ -4077,7 +4068,7 @@ export function scanView(root) {
 		try {
 			const index = knownIndex || await within(cardIndex().catch(() => null), QUICK_MS, null);
 
-			found = await pictureMatch(item.picture, item.read, heldIn, {asian: lastAsianLanguage(), heldIn, known: knownFrom(index), stack: null});
+			found = await pictureMatch(item.picture, item.read, heldIn, {asian: S.pickedAsian(session), heldIn, known: knownFrom(index), stack: null});
 		}
 		catch {
 			return;
@@ -4153,7 +4144,7 @@ export function scanView(root) {
 			S.doubtPocket(session, id);
 
 			if (found.card) {
-				S.defaultLanguage(session, id, lastLanguage(), undefined, {asian: lastAsianLanguage()});
+				S.defaultLanguage(session, id, S.pickedLanguage(session), undefined, {asian: S.pickedAsian(session)});
 			}
 		});
 
@@ -4272,7 +4263,7 @@ export function scanView(root) {
 			}
 
 			const languageBefore = later.language;
-			const changed = scannerChange(id, () => S.applyLabel(session, id, label, undefined, {asian: lastAsianLanguage(), category, western: lastLanguage()}));
+			const changed = scannerChange(id, () => S.applyLabel(session, id, label, undefined, {asian: S.pickedAsian(session), category, western: S.pickedLanguage(session)}));
 
 			if (changed) {
 				const lookAgain = S.needsRematch(S.findItem(session, id));
