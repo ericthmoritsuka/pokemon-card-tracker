@@ -2,7 +2,8 @@
 // 2026-12-04): Not set finds the copies with no condition and counts them,
 // Select all shown and Condition set them in one go, after which Not set is
 // empty; it narrows with the other filters, and a card with one copy set and
-// one unset keeps its set copy. Headless Chromium at 360 x 740 against
+// one unset keeps its set copy, and Stored in narrows the copies Condition
+// changes as it narrows the copy count. Headless Chromium at 360 x 740 against
 // tests/pages-server.mjs, signed out, every outside service faked as in
 // tests/bulk-select-browser.test.mjs.
 //
@@ -162,6 +163,40 @@ describe('the Condition filter on My Cards', () => {
 
 		assert.equal(after.get('c-02'), 'Near Mint', 'the set copy of the same card is left');
 		assert.equal(after.get('c-03') ?? null, null, 'the Portuguese one was not selected');
+		await done();
+	});
+
+	test('with Stored in, Condition changes only the copies both filters show', async () => {
+		const {done, page} = await phone();
+		// English Charmander: c-02 Near Mint in Box A, c-11 unset in Box A,
+		// c-12 unset in Box B. Box A and Not set match the card per card, but
+		// only c-11 is a copy both filters show.
+		const charmander = (id, at, storage) => ({...COPIES[1], created_at: at, id, storage, updated_at: at});
+		const copies = copiesWith([charmander('c-11', '2026-09-11T12:00:00.000Z', 'Box A'), charmander('c-12', '2026-09-12T12:00:00.000Z', 'Box B')])
+			.map((copy) => (copy.id === 'c-02' ? {...copy, storage: 'Box A'} : copy));
+
+		await seed(page, server.origin, {copies, local: {'cardTracker.cardsChoice': JSON.stringify({filters: {condition: ['none'], storage: ['place:Box A']}, sort: 'newest'})}});
+		await page.waitForFunction(() => document.querySelectorAll('.card-grid .tile').length === 1, null, TIMEOUT);
+		assert.match(await page.locator('#cards-summary, .cards-summary').first().textContent(), /^1 of 12 copies/, 'the count line counts c-11 alone');
+		await page.click('#cards-select');
+		await page.click('#bulk-all');
+		await page.click('#bulk-actions');
+		await page.locator('#bulk-sheet[open]').waitFor();
+		await page.click('#bulk-condition');
+		assert.equal(await page.locator('#bulk-condition-sub').textContent(), 'Only the 1 copy the Stored in and Condition filters show change.');
+		await page.selectOption('#bulk-condition-select', 'Damaged');
+		await page.click('#bulk-save');
+
+		const toast = page.locator('.toast', {hasText: 'Condition set'});
+
+		await toast.waitFor(TIMEOUT);
+		assert.equal(await toast.locator('.toast-text').textContent(), 'Condition set to Damaged on 1 copy.');
+
+		const after = new Map((await cards(page)).map((entry) => [entry.id, entry.condition]));
+
+		assert.equal(after.get('c-11'), 'Damaged');
+		assert.equal(after.get('c-12') ?? null, null, 'the Box B copy the Stored in filter hides is left');
+		assert.equal(after.get('c-02'), 'Near Mint');
 		await done();
 	});
 });
