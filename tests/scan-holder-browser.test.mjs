@@ -15,7 +15,7 @@ import {createRequire} from 'node:module';
 import {after, before, describe, test} from 'node:test';
 
 import {fakeRates} from './fake-rates.mjs';
-import {cardImage, countLooks, LOOK_MS, routeTcgdex, startScanHarness} from './scan-harness.mjs';
+import {cardImage, countLooks, installNextLook, LOOK_MS, routeTcgdex, startScanHarness} from './scan-harness.mjs';
 import {sceneCamera} from './scan-scene.mjs';
 
 const require = createRequire(import.meta.url);
@@ -73,6 +73,7 @@ async function open({clock = false, holder = true, record = true, scene = holder
 	}, scene);
 	await context.addInitScript(sceneCamera, FRAME);
 	await context.addInitScript(countLooks, LOOK_MS);
+	await context.addInitScript(installNextLook);
 	// Set once: a reload keeps what the switch made it.
 	await context.addInitScript(({holder: on, record: log}) => {
 		if (localStorage.getItem('card-tracker:scan-holder') === null) {
@@ -118,12 +119,11 @@ async function until(check, what, timeout = 30000) {
 }
 
 // Drops `card` onto the pile: it falls from above the frame to its place
-// in seven steps a frame of the camera apart (60 ms, the page's own timer,
-// so the test's round trips cannot hold it mid-air), turning as it goes,
-// and lies still. Resolves with the captures counted at each step in the
-// air, so not after the last one: once the card has landed it may be taken
-// whenever it has settled, and a busy machine can stretch that last 60 ms
-// past the settle time (js/scan/drop.js SETTLE_MS).
+// in seven steps, one place per look of the scanner (harness nextLook; the
+// page's own timing, so the test's round trips cannot hold it mid-air),
+// turning as it goes, and lies still. Resolves with the captures counted
+// at each step in the air, so not after the last one: once the card has
+// landed it may be taken whenever it has settled.
 function drop(page, pile, card) {
 	return page.evaluate(async ({below, falling}) => {
 		const view = await import('/pokemon-card-tracker/js/scan/view.js');
@@ -131,9 +131,10 @@ function drop(page, pile, card) {
 
 		for (let step = 6; step >= 0; step--) {
 			window.scene = {background: 'box', cards: [...below, {...falling, angle: (falling.angle || 0) + step * 4, dy: (falling.dy || 0) - step * 0.16}]};
-			await new Promise((resolve) => setTimeout(resolve, 60));
+			window.drawScene();
 
 			if (step > 0) {
+				await window.nextLook();
 				counts.push(view.scanStats.captures);
 			}
 		}

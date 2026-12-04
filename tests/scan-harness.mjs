@@ -394,6 +394,9 @@ export async function routeTcgdex(context, net = {offline: false}) {
 // test has put the scanner module in window.scanView, notes the look and
 // the page time of the first capture in window.capturedAt, from inside the
 // loop, so a test needs no round trip to see when it happened.
+//
+// window.afterLook, set by a test, runs once just after the next look:
+// nextLook below, for a card that falls one place per look.
 export const LOOK_MS = 125;
 
 export function countLooks(lookMs) {
@@ -415,9 +418,61 @@ export function countLooks(lookMs) {
 				window.capturedAt = {look: window.looks, now: performance.now()};
 			}
 
+			const after = window.afterLook;
+
+			if (after) {
+				window.afterLook = null;
+				after();
+			}
+
 			return result;
 		}, ms, ...rest);
 	};
+}
+
+// In the page (a page.evaluate body calls it as window.nextLook, which
+// installNextLook puts there): the time a card falling in the air stays in
+// one place. 60 ms, as a test always held it, or until just after the
+// second look of the scanner at it, whichever comes first. drop.js settles
+// a card on its third look in one place at the soonest (the first sees the
+// move; then SETTLE_FRAMES still looks, over SETTLE_MS), so a place seen by
+// two looks is never taken. The 60 ms alone are the page's own timer, which
+// ran late on a busy machine: the camera (tests/scan-scene.mjs, redrawn on
+// a 40 ms timer on the same thread) then showed the card in the air through
+// three looks or more, and the scanner rightly took a card lying still
+// there: mid-air, cut by the frame's edge (2026-12-03, v140's suite).
+// Looks come every LOOK_MS (125 ms), so on an idle machine the second never
+// comes within 60 ms and a fall is as it was: moving on at the first look,
+// or once the video had shown each place, changed how a fall looks to the
+// scanner, and blurred landings were missed. Without countLooks, 60 ms.
+export function installNextLook() {
+	window.nextLook = () => new Promise((resolve) => {
+		let seen = 0;
+		const done = () => {
+			clearTimeout(timer);
+
+			if (window.afterLook === look) {
+				window.afterLook = null;
+			}
+
+			resolve();
+		};
+		const look = () => {
+			seen++;
+
+			if (seen >= 2) {
+				done();
+			}
+			else {
+				window.afterLook = look;
+			}
+		};
+		const timer = setTimeout(done, 60);
+
+		if (typeof window.looks === 'number') {
+			window.afterLook = look;
+		}
+	});
 }
 
 // ------------------------------------------------------------ the fake camera

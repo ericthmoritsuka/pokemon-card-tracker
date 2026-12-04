@@ -41,7 +41,7 @@ import {after, before, describe, test} from 'node:test';
 
 import {fakeRates} from './fake-rates.mjs';
 import {untilInPage} from './poll.mjs';
-import {cardImage, routeTcgdex, startScanHarness} from './scan-harness.mjs';
+import {cardImage, countLooks, installNextLook, LOOK_MS, routeTcgdex, startScanHarness} from './scan-harness.mjs';
 import {sceneCamera} from './scan-scene.mjs';
 
 const require = createRequire(import.meta.url);
@@ -85,6 +85,8 @@ async function open({drafts = null, trade = false} = {}) {
 		}
 	});
 	await context.addInitScript(sceneCamera, FRAME);
+	await context.addInitScript(countLooks, LOOK_MS);
+	await context.addInitScript(installNextLook);
 	await context.addInitScript((mode) => {
 		localStorage.setItem('card-tracker:scan-holder', 'on');
 		localStorage.setItem('card-tracker:scan-log', 'on');
@@ -145,12 +147,22 @@ const skipped = (page) => page.evaluate(async () => {
 const capturedAt = (page, count, what, timeout = 10000) => untilInPage(page, what, async (n) => (await import('/pokemon-card-tracker/js/scan/view.js')).scanStats.captures >= n, {arg: count, timeout});
 
 // Until `count` cards are in the tray and read. errors: the page's errors,
-// named in the failure.
-const readAll = (page, count, errors = []) => untilInPage(page, `${count} cards read (errors: ${errors.join('; ') || 'none'})`, async (n) => {
-	const session = await (await import('/pokemon-card-tracker/js/scan/draft.js')).loadSession();
+// named in the failure, with the tray and the captures as they were: a
+// card added twice and a card still being read both time out here.
+async function readAll(page, count, errors = []) {
+	try {
+		return await untilInPage(page, `${count} cards read`, async (n) => {
+			const session = await (await import('/pokemon-card-tracker/js/scan/draft.js')).loadSession();
 
-	return Boolean(session) && session.items.length === n && session.items.every((item) => item.status !== 'reading' && item.status !== 'matching');
-}, {arg: count, timeout: 60000});
+			return Boolean(session) && session.items.length === n && session.items.every((item) => item.status !== 'reading' && item.status !== 'matching');
+		}, {arg: count, timeout: 60000});
+	}
+	catch (err) {
+		const tray = (await items(page)).map((item) => [item.card, item.status, item.blurred, item.drop && item.drop.retry]);
+
+		throw new Error(`${err.message}; captures ${await captures(page)}, tray ${JSON.stringify(tray)}, holder log ${JSON.stringify((await skipped(page)).map((entry) => entry.why))}, errors: ${errors.join('; ') || 'none'}`);
+	}
+}
 
 // Until no card in the tray is still being read.
 const settled = (page) => untilInPage(page, 'every card read', async () => {
@@ -170,7 +182,11 @@ function hover(page, pile, hand, ms, next = null) {
 		if (then) {
 			for (let step = 6; step >= 0; step--) {
 				window.scene = {background: 'box', cards: [...cards, step ? {...then, angle: (then.angle || 0) + step * 4, dy: (then.dy || 0) - step * 0.16} : then]};
-				await new Promise((resolve) => setTimeout(resolve, 60));
+				window.drawScene();
+
+				if (step) {
+					await window.nextLook();
+				}
 			}
 
 			return;
@@ -206,15 +222,56 @@ function holdHand(page, pile, hand, ms, {most, stat}) {
 // tests/scan-holder-browser.test.mjs does; `last` is drawn for its last step
 // (a card landing blurred), and `held` over everything throughout; steps:
 // how many looks it falls for (a quick drop falls for fewer).
+// One place per look of the scanner in the air (harness nextLook): a fixed
+// 60 ms ran late on a busy machine and showed the card still in the air.
 function drop(page, pile, card, {held = null, last = card, steps = 6} = {}) {
 	return page.evaluate(async ({below, falling, hand, landed, from}) => {
 		for (let step = from; step >= 0; step--) {
 			const now = step ? {...falling, angle: (falling.angle || 0) + step * 4, dy: (falling.dy || 0) - step * 0.16} : landed;
 
 			window.scene = {background: 'box', cards: [...below, now], held: hand};
-			await new Promise((resolve) => setTimeout(resolve, 60));
+			window.drawScene();
+
+			if (step) {
+				await window.nextLook();
+			}
 		}
 	}, {below: pile, falling: card, from: steps, hand: held, landed: last});
+}
+
+// Until the scanner has taken a blurred look and set it waiting for a
+// sharper one (view.js scanStats.retries), watched from inside the page;
+// resolves the cards added at that moment, read in the same turn, so a busy
+// machine's round trips cannot run the wait (drop.js RETRY_MS) out before
+// they are counted. then: run in that same turn ('sharp', show `sharp`
+// alone; 'log', tap Log cards). A fixed wait of 700 ms, and a round trip
+// after it, outlasted RETRY_MS on a busy machine (v140's suite), and the
+// card was rightly added by then.
+async function whenWaiting(page, {sharp = null, then = null} = {}) {
+	const seen = await page.evaluate(async ({card, act}) => {
+		const {scanStats} = await import('/pokemon-card-tracker/js/scan/view.js');
+		const end = performance.now() + 10000;
+
+		while (scanStats.retries < 1 && performance.now() < end) {
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
+
+		const at = {captures: scanStats.captures, retries: scanStats.retries};
+
+		if (at.retries >= 1 && act === 'sharp') {
+			window.scene = {background: 'box', cards: [card]};
+		}
+
+		if (at.retries >= 1 && act === 'log') {
+			document.getElementById('scan-done-open').click();
+		}
+
+		return at;
+	}, {act: then, card: sharp});
+
+	assert.ok(seen.retries >= 1, `the scanner took a blurred look and waits for a sharper one (captures ${seen.captures}, holder log ${JSON.stringify((await skipped(page)).map((entry) => entry.why))})`);
+
+	return seen.captures;
 }
 
 const SPOT = {angle: 1, dx: 0.01, dy: 0.02, size: 0.88};
@@ -242,24 +299,11 @@ describe('holder mode retries a blurred capture, and never adds a repeat (versio
 
 		await warm(page, {...SPOT, blur: 0.012, card: 'c'});
 
-		// Lands blurred and lies still a moment (timed in the page, so the
-		// test's round trips cannot stretch it past drop.js RETRY_MS), then
-		// sharp.
+		// Lands blurred and lies still until the scanner has taken its
+		// blurred look (watched in the page, so the test's round trips cannot
+		// stretch it past drop.js RETRY_MS), then sharp.
 		await drop(page, [], {...SPOT, card: 'c'}, {last: {...SPOT, blur: 0.012, card: 'c'}});
-
-		const whileBlurred = await page.evaluate(async (sharp) => {
-			const view = await import('/pokemon-card-tracker/js/scan/view.js');
-
-			await new Promise((resolve) => setTimeout(resolve, 700));
-
-			const taken = view.scanStats.captures;
-
-			window.scene = {background: 'box', cards: [sharp]};
-
-			return taken;
-		}, {...SPOT, card: 'c'});
-
-		assert.equal(whileBlurred, 0, 'not added while blurred (version 63 took it at once)');
+		assert.equal(await whenWaiting(page, {sharp: {...SPOT, card: 'c'}, then: 'sharp'}), 0, 'not added while blurred (version 63 took it at once)');
 		await capturedAt(page, 1, 'added once sharp');
 		await page.waitForTimeout(2000);
 		assert.equal(await captures(page), 1, 'added once');
@@ -282,15 +326,7 @@ describe('holder mode retries a blurred capture, and never adds a repeat (versio
 		await warm(page, {...SPOT, blur: 0.02, card: 'c'});
 		await drop(page, [], {...SPOT, card: 'c'}, {last: {...SPOT, blur: 0.02, card: 'c'}});
 
-		const early = await page.evaluate(async () => {
-			const view = await import('/pokemon-card-tracker/js/scan/view.js');
-
-			await new Promise((resolve) => setTimeout(resolve, 700));
-
-			return view.scanStats.captures;
-		});
-
-		assert.equal(early, 0, 'it waits for a sharper look first');
+		assert.equal(await whenWaiting(page), 0, 'it waits for a sharper look first');
 		await capturedAt(page, 1, 'added once no sharper look came', 6000);
 		await page.waitForTimeout(1500);
 		assert.equal(await captures(page), 1, 'added once');
@@ -431,8 +467,7 @@ describe('holder mode retries a blurred capture, and never adds a repeat (versio
 
 		// The first waits for a sharper look (scanStats.retries); the second
 		// falls on it at once, well within RETRY_MS of the first's capture.
-		await untilInPage(page, 'the first waiting for a sharper look', async () => (await import('/pokemon-card-tracker/js/scan/view.js')).scanStats.retries >= 1, {interval: 30, timeout: 5000});
-		assert.equal(await captures(page), 0, 'the first waits for a sharper look');
+		assert.equal(await whenWaiting(page), 0, 'the first waits for a sharper look');
 		await drop(page, [blurred], second, {steps: 3});
 		await capturedAt(page, 2, 'both cards added', 8000);
 		await readAll(page, 2, errors);
@@ -513,9 +548,8 @@ describe('holder mode retries a blurred capture, and never adds a repeat (versio
 
 		await warm(page, blurred);
 		await drop(page, [], {...SPOT, card: 'c'}, {last: blurred});
-		await page.waitForTimeout(700);
-		assert.equal(await captures(page), 0, 'the capture waits for a sharper look');
-		await page.click('#scan-done-open');
+		// Log cards tapped in the same turn the capture is seen waiting.
+		assert.equal(await whenWaiting(page, {then: 'log'}), 0, 'the capture waits for a sharper look');
 		assert.match(await page.textContent('#scan-note'), /A card is still being taken\./);
 		assert.equal(new URL(page.url()).pathname, `${BASE}scan`, 'the form does not open yet');
 		await untilInPage(page, 'the card in the trade tray', async () => {
