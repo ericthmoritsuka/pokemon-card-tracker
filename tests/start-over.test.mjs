@@ -197,7 +197,10 @@ describe('planStartOver', () => {
 		const {counts, doc: next} = planStartOver(doc, ENTRIES, {ids: await startOverIds(doc.cards, ENTRIES), now: NOW});
 
 		assert.equal(counts.details, 5, 'a001 grade, a002 condition, a003 favorite, a004 opening, a005 price; a006 has none');
-		assert.ok(live(next).every((entry) => !entry.grade && !entry.condition && !entry.is_favorite && !entry.storage), 'and nothing is carried to the added copies');
+		// The added copies start at the default Near Mint (js/copy-defaults.js,
+		// Eric, 2026-12-04), not the removed copies' own condition.
+		assert.ok(live(next).some((entry) => entry.import_key), 'copies were added');
+		assert.ok(live(next).filter((entry) => entry.import_key).every((entry) => !entry.grade && entry.condition === 'Near Mint' && !entry.is_favorite && !entry.storage), 'and nothing is carried to the added copies');
 	});
 
 	test('the preview lists the cards left with no copy, and the photos and notes their records keep', async () => {
