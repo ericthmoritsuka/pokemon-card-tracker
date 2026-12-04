@@ -554,6 +554,16 @@ rollback;
 \set ON_ERROR_STOP on
 select t.ok(to_regprocedure('public.place_order(text[],text,text,text,uuid[],uuid,jsonb)') is not null and private.store_verify() = 'store ok', 'M6: store-orders.sql refused, the hardening stands');
 
+-- So does store-consignment.sql, whose is_store_path lacks the small copies.
+\set ON_ERROR_STOP off
+\o /tmp/hardening-refused.txt
+begin;
+\ir ../supabase/store-consignment.sql
+commit;
+\o /dev/null
+\set ON_ERROR_STOP on
+select t.ok(private.store_verify() = 'store ok', 'M6: store-consignment.sql refused, the small copies stand');
+
 -- On purpose, it runs, and store_verify says loudly what it undid.
 set store.allow_rerun = on;
 \ir ../supabase/store-orders.sql
@@ -564,8 +574,8 @@ select t.err($$select private.store_verify()$$, 'P0001', 'M6: store_verify fails
 -- The documented recovery: the later scripts, then the hardening.
 set store.allow_rerun = on;
 \ir ../supabase/store-bundles.sql
-reset store.allow_rerun;
 \ir ../supabase/store-consignment.sql
+reset store.allow_rerun;
 \ir ../supabase/store-hardening.sql
 select t.ok(private.store_verify() = 'store ok', 'M6: the recovery brings everything back');
 
@@ -576,8 +586,8 @@ reset store.allow_rerun;
 select t.ok(position('store_sync' in t.verify_error()) > 0, 'M6: store_verify names store_sync after store.sql ran');
 set store.allow_rerun = on;
 \ir ../supabase/store-bundles.sql
-reset store.allow_rerun;
 \ir ../supabase/store-consignment.sql
+reset store.allow_rerun;
 \ir ../supabase/store-hardening.sql
 select t.ok(private.store_verify() = 'store ok', 'M6: the hardening brings store_sync back');
 

@@ -217,7 +217,9 @@ set store.allow_rerun = on;
 \ir ../supabase/store-bundles.sql
 reset store.allow_rerun;
 select t.err($$select private.store_verify()$$, 'P0001', 'VERIFY: store_verify names what an older script undid');
+set store.allow_rerun = on;
 \ir ../supabase/store-consignment.sql
+reset store.allow_rerun;
 \ir ../supabase/store-hardening.sql
 select t.ok(private.store_verify() = 'store ok', 'VERIFY: the recovery brings delivery back');
 
