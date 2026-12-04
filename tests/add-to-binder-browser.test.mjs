@@ -155,6 +155,51 @@ async function chooseBinder(page, name) {
 }
 
 describe('Add to binder from a card\'s page', () => {
+	// The bug of 2026-12-04: on a slow phone, the sheet's own step back
+	// landed after the binder's address was in, and went back past it to
+	// the card. history.go() is held here so the save always ends first.
+	test('a binder made from a list opens even when the sheet\'s step back is slow', async () => {
+		const {done, page} = await open();
+
+		await seed(page);
+
+		const listId = await page.evaluate(async (cardId) => {
+			const collection = await import('/pokemon-card-tracker/js/collection.js');
+			const collections = await import('/pokemon-card-tracker/js/collections.js');
+			const binders = await import('/pokemon-card-tracker/js/binders.js');
+			const doc = await collection.loadDocument();
+			const other = doc.cards.find((entry) => entry.card_id === 'tst9-002');
+			const without = collections.withMembers(collections.newCollection({name: 'Has not'}), [other.id]);
+
+			await collection.mergeIntoLocal({collections: [without]});
+
+			const b = await binders.createGeneratedBinder({cols: 2, cover_color: '#7a1f1f', name: 'Lista B', rows: 2}, {order: 'set', source: {id: without.id, kind: 'collection'}}, {at: new Date().toISOString(), keys: ['international|tst9-002'], rule_key: `collection:${without.id}|set`, shown: {}});
+
+			return b.id;
+		}, en.id);
+
+		await cardPage(page);
+		await page.evaluate(() => {
+			const real = history.go.bind(history);
+
+			window.heldGoes = 0;
+			history.go = (n) => {
+				window.heldGoes++;
+				setTimeout(() => real(n), 800);
+			};
+		});
+		await page.click('#copies-binder');
+		await page.waitForSelector('#add-binder-sheet[open]');
+		await page.click('#add-binder-list .atb-binder:has-text("Lista B")');
+		await page.locator('#toasts .toast', {hasText: '1 card added after the list.'}).waitFor();
+		// Past the held step back, with room for its popstate.
+		await page.waitForTimeout(1200);
+		assert.equal(await page.evaluate(() => window.heldGoes), 1);
+		assert.ok(new URL(page.url()).pathname.includes(`/binders/${encodeURIComponent(listId)}`), page.url());
+		assert.equal(await page.evaluate(() => history.state && history.state.sheet), undefined);
+		await done();
+	});
+
 	test('the button, the sheet, a tapped pocket, Undo, Cancel, and Back', async () => {
 		const {done, page} = await open();
 		const {copies, vitrine} = await seed(page);
