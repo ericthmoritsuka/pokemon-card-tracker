@@ -30,6 +30,8 @@ import {
 	shopTotals,
 	storePicturePath,
 	ensureLowPictures,
+	LOW_RETRY_MS,
+	lowFillGate,
 	lowPicturePath,
 	smallSize,
 	pictureBaseOf,
@@ -594,6 +596,73 @@ describe('publishing', () => {
 		assert.equal(guarded.length, 10);
 	});
 
+
+	test('a failed small copy is remembered and skipped for a day, then tried again', async () => {
+		let clock = 1_000_000;
+		const now = () => clock;
+		const tried = new Map();
+		const uploads = [];
+		const upload = async (base, path) => {
+			uploads.push(path);
+
+			return !path.startsWith('own/');
+		};
+		const paths = ['own/x.webp', 'tcgdex/en/a/b/1.webp'];
+
+		await ensureLowPictures(paths, {exists: async () => false, now, tried, upload});
+		assert.deepEqual(uploads, ['own/x.webp', 'tcgdex/en/a/b/1.webp']);
+		assert.equal(tried.get('own/x.low.webp'), 1_000_000, 'the failure is remembered with its time');
+		assert.ok(!tried.has('tcgdex/en/a/b/1.low.webp'));
+
+		uploads.length = 0;
+		clock += LOW_RETRY_MS - 1;
+		await ensureLowPictures(paths, {exists: async () => false, now, tried, upload});
+		assert.deepEqual(uploads, ['tcgdex/en/a/b/1.webp'], 'within a day the failed one is not asked again');
+
+		uploads.length = 0;
+		clock += 1;
+		await ensureLowPictures(paths, {done: new Set(['tcgdex/en/a/b/1.low.webp']), exists: async () => false, now, tried, upload});
+		assert.deepEqual(uploads, ['own/x.webp'], 'after a day it is tried again');
+
+		const exists = async () => {
+			throw new Error('offline');
+		};
+
+		tried.clear();
+		await ensureLowPictures(['own/y.webp'], {exists, now, tried, upload});
+		assert.ok(tried.has('own/y.low.webp'), 'a check that throws counts as a failure');
+	});
+
+	test('a relay that refuses low pictures stops the TCGdex copies, not the photos', async () => {
+		let refused = false;
+		const uploads = [];
+		const upload = async (base, path) => {
+			uploads.push(path);
+
+			if (base) {
+				refused = true;
+
+				return false;
+			}
+
+			return true;
+		};
+		const paths = [...Array.from({length: 50}, (_, i) => `tcgdex/en/a/b/${i}.webp`), 'own/x.webp'];
+		const copied = await ensureLowPictures(paths, {concurrency: 1, exists: async () => false, skipTcgdex: () => refused, upload});
+
+		assert.deepEqual(uploads, ['tcgdex/en/a/b/0.webp', 'own/x.webp'], 'one relay call, then only the photo');
+		assert.deepEqual(copied, ['own/x.low.webp']);
+	});
+
+	test('the small-copy fill runs once per session, and again only after an upload', () => {
+		const gate = lowFillGate();
+
+		assert.equal(gate.due(), true);
+		gate.start();
+		assert.equal(gate.due(), false, 'a second publish in the session does no fill');
+		gate.uploaded();
+		assert.equal(gate.due(), true, 'a new picture lets the next publish fill');
+	});
 
 	test('rows are the spares of priced cards only, never the keeper', () => {
 		const [group] = shopGroups([copy('a', {condition: 'Near Mint'}), copy('bb', {condition: 'Played'}), copy('ccc')]);

@@ -11,7 +11,7 @@ import {cardImage} from './catalog.js';
 import {kitNamesHolding} from './kits.js';
 import {PROBLEM_TEXT} from './listing-invariant.js';
 import {relayRead} from './photos/save.js';
-import {ensureLowPictures, lowPicturePath, smallSize} from './shop.js';
+import {LOW_RETRY_MS, ensureLowPictures, lowFillGate, lowPicturePath, smallSize} from './shop.js';
 import {photoUrl} from './photos/store.js';
 
 export const STORE_BUCKET = 'store';
@@ -132,19 +132,35 @@ export async function uploadPicture(base, path, {read = relayRead} = {}) {
 	});
 
 	if (!error) {
-		copyLow(base, path, {read}).then((sent) => noteLow(sent, path), () => {});
+		lowFill.uploaded();
+		copyLow(base, path, read === relayRead ? {} : {read}).then((sent) => noteLow(sent, path), () => {});
 	}
 
 	return !error;
+}
+
+// Whether the tcgdex-image relay refused a low picture with a 400 (a relay
+// deployed before low pictures) in this session: then no TCGdex small copy
+// is asked for again until the app reloads.
+let relayRefusesLow = false;
+
+function lowRead(url) {
+	return relayRead(url, (...args) => fetch(...args).then((response) => {
+		if (response.status === 400) {
+			relayRefusesLow = true;
+		}
+
+		return response;
+	}));
 }
 
 // Copies TCGdex's low picture (245 x 337) to the small-copy path beside the
 // full one at path. Resolves true once it is there, false when it could not
 // be read (TCGdex has none, or the relay predates low pictures) or the
 // bucket refused it.
-export async function uploadLowPicture(base, path, {read = relayRead} = {}) {
+export async function uploadLowPicture(base, path, {read = lowRead} = {}) {
 	const low = lowPicturePath(path);
-	const blob = low ? await read(cardImage(base, 'low')) : null;
+	const blob = low && !(read === lowRead && relayRefusesLow) ? await read(cardImage(base, 'low')) : null;
 
 	if (!blob || !/webp/.test(blob.type || 'image/webp')) {
 		return false;
@@ -250,11 +266,54 @@ function copyLow(base, path, options = {}) {
 	return lowPending.get(low);
 }
 
-// Remembers a small copy once it is sent.
+// Remembers a small copy once it is sent, and a failed one so the fill
+// leaves it for a day.
 function noteLow(sent, path) {
+	const low = lowPicturePath(path);
+
 	if (sent) {
-		lowDone().add(lowPicturePath(path));
+		lowDone().add(low);
+		lowTried().delete(low);
 		saveLowDone();
+	}
+	else {
+		lowTried().set(low, Date.now());
+	}
+
+	saveLowTried();
+}
+
+// The small copies that failed, with when (ms), kept on this phone so a
+// relay or bucket that refuses them is asked again only after
+// LOW_RETRY_MS, not on every Shop open.
+const LOW_TRIED_KEY = 'shop.lowTried';
+let lowFailed = null;
+
+function lowTried() {
+	if (!lowFailed) {
+		let saved = {};
+
+		try {
+			saved = JSON.parse(localStorage.getItem(LOW_TRIED_KEY) || '{}');
+		}
+		catch {
+			saved = {};
+		}
+
+		lowFailed = new Map(saved && typeof saved === 'object' && !Array.isArray(saved) ? Object.entries(saved).filter(([, at]) => typeof at === 'number') : []);
+	}
+
+	return lowFailed;
+}
+
+function saveLowTried() {
+	const since = Date.now() - LOW_RETRY_MS;
+
+	try {
+		localStorage.setItem(LOW_TRIED_KEY, JSON.stringify(Object.fromEntries([...lowTried()].filter(([, at]) => at > since).slice(-5000))));
+	}
+	catch {
+		// A full or blocked storage only means trying again sooner.
 	}
 }
 
@@ -301,15 +360,28 @@ async function lowExists(low) {
 // their small copies after a publish, so existing listings get them too.
 // Never throws, and the Shop does not wait for it.
 // One publish fills every missing copy, four at a time; a publish that
-// comes while a fill is running leaves it to finish.
+// comes while a fill is running leaves it to finish. It runs once per app
+// session, and again only after a picture was uploaded in it
+// (lowFillDue), so opening the Shop again does not check every picture.
 let filling = null;
+const lowFill = lowFillGate();
+
+export function lowFillDue() {
+	return lowFill.due();
+}
 
 export function backfillLowPictures(paths, {exists = lowExists, upload = copyLow} = {}) {
 	if (!filling) {
-		filling = ensureLowPictures(paths, {done: lowDone(), exists, upload})
+		if (!lowFill.due()) {
+			return Promise.resolve([]);
+		}
+
+		lowFill.start();
+		filling = ensureLowPictures(paths, {done: lowDone(), exists, skipTcgdex: () => relayRefusesLow, tried: lowTried(), upload})
 			.catch(() => [])
 			.finally(() => {
 				saveLowDone();
+				saveLowTried();
 				filling = null;
 			});
 	}
@@ -414,6 +486,7 @@ export async function uploadOwnPicture(photo, path, {shrink = makeSmallCopy, url
 	// Its small copy follows on its own: a failed or slow one never changes
 	// the answer or holds the publish.
 	if (!error) {
+		lowFill.uploaded();
 		copyLow(null, path, {blob, shrink}).then((sent) => noteLow(sent, path), () => {});
 	}
 
