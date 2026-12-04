@@ -378,56 +378,106 @@ describe('spreads on a phone held upright', () => {
 		await page.selectOption('#bs-jump', '1');
 	});
 
-	test('a page turn runs near 60 fps (frame times reported)', async () => {
-		const {page} = phone;
-		const cdp = await page.context().newCDPSession(page);
-		const measure = async (label) => {
-			const gaps = await page.evaluate(async () => {
-				const spread = window.H.spread();
-				const all = [];
+	// What a page turn animates, read in the page while each turn runs: the
+	// properties every running animation and transition changes, and the
+	// layout shifts while the leaf moves. Transform and opacity alone keep
+	// the turn on the compositor, so it holds its frame rate on a slow
+	// phone; frame times depend on how busy the machine is, so they are
+	// only reported.
+	const turnEffects = (page) => page.evaluate(async () => {
+		const spread = window.H.spread();
+		const properties = new Set();
+		const shifts = [];
+		let moving = false;
+		const observer = new PerformanceObserver((list) => {
+			if (moving) {
+				shifts.push(...list.getEntries().map((entry) => entry.value));
+			}
+		});
+		const skip = new Set(['composite', 'computedOffset', 'easing', 'offset']);
+		let seen = 0;
+		let running = true;
+		const read = () => {
+			const leaf = document.querySelector('.bs-leaf');
 
-				for (const dir of [1, 1, -1, -1]) {
-					all.push(...await window.H.frames(() => spread.turn(dir)));
+			moving = Boolean(leaf && leaf.getAnimations().length);
+
+			if (moving) {
+				for (const animation of document.getAnimations()) {
+					seen++;
+
+					if (animation.transitionProperty) {
+						properties.add(animation.transitionProperty);
+					}
+
+					for (const frame of animation.effect?.getKeyframes() || []) {
+						Object.keys(frame).filter((key) => !skip.has(key)).forEach((key) => properties.add(key));
+					}
 				}
+			}
 
-				return all;
-			});
-			// Frames while the leaf moves; the frames before it, while the
-			// new pages are built, are reported apart.
-			const moving = gaps.filter((row) => row.moving).map((row) => row.gap);
-			const setup = gaps.filter((row) => !row.moving).map((row) => row.gap);
-			const sorted = [...moving].sort((a, b) => a - b);
-			const mean = moving.reduce((sum, gap) => sum + gap, 0) / moving.length;
-			const p95 = sorted[Math.floor(sorted.length * 0.95)];
-			const over = moving.filter((gap) => gap > 25).length;
-
-			// The same page doing nothing for as long, right after: the frame
-			// time this machine gives the page at the moment.
-			const idleGaps = (await page.evaluate(() => window.H.frames(() => new Promise((resolve) => setTimeout(resolve, 600))))).map((row) => row.gap);
-			const idle = idleGaps.reduce((sum, gap) => sum + gap, 0) / idleGaps.length;
-
-			console.log(`# turn frame times, ${label}: ${moving.length} frames while the leaf moves over 4 turns, mean ${mean.toFixed(1)} ms, p95 ${p95.toFixed(1)} ms, max ${sorted.at(-1).toFixed(1)} ms, ${over} over 25 ms; before it moves, the longest frame (building the new pages) ${Math.max(...setup).toFixed(1)} ms; idle frames mean ${idle.toFixed(1)} ms`);
-
-			return {idle, mean, p95};
+			if (running) {
+				requestAnimationFrame(read);
+			}
 		};
 
-		const plain = await measure('unthrottled');
+		observer.observe({type: 'layout-shift'});
+		requestAnimationFrame(read);
 
+		const gaps = [];
+
+		for (const dir of [1, -1]) {
+			gaps.push(...await window.H.frames(() => spread.turn(dir)));
+		}
+
+		running = false;
+		observer.takeRecords().forEach((entry) => shifts.push(entry.value));
+		observer.disconnect();
+
+		const moved = gaps.filter((row) => row.moving).map((row) => row.gap);
+
+		return {
+			mean: moved.reduce((sum, gap) => sum + gap, 0) / moved.length,
+			properties: [...properties].sort(),
+			seen,
+			shift: shifts.reduce((sum, value) => sum + value, 0),
+		};
+	});
+
+	test('a page turn animates only transform and opacity, with no layout shift (frame times reported)', async () => {
+		const {page} = phone;
+		const cdp = await page.context().newCDPSession(page);
+		const check = async (label) => {
+			const {mean, properties, seen, shift} = await turnEffects(page);
+
+			console.log(`# turn, ${label}: mean frame ${mean.toFixed(1)} ms while the leaf moves; animates ${properties.join(', ')}; layout shift ${shift.toFixed(4)}`);
+			assert.ok(seen > 0, `no animation seen during the turn, ${label}`);
+			assert.deepEqual(properties.filter((name) => name !== 'transform' && name !== 'opacity'), [], `the turn animates more than transform and opacity, ${label}`);
+			assert.equal(shift, 0, `layout shifted while the leaf moved, ${label}`);
+			await settle(page);
+		};
+
+		await check('unthrottled');
 		await cdp.send('Emulation.setCPUThrottlingRate', {rate: 4});
 
-		const slow = await measure('CPU throttled 4x (a mid-range phone)');
+		try {
+			await check('CPU throttled 4x (a mid-range phone)');
+		}
+		finally {
+			await cdp.send('Emulation.setCPUThrottlingRate', {rate: 1});
+			await cdp.detach();
+		}
 
-		await cdp.send('Emulation.setCPUThrottlingRate', {rate: 1});
-		await cdp.detach();
-		// The budgets (20 ms, and 25 ms throttled) are for a page that gets
-		// 60 fps when idle. A busy machine slows every frame, idle ones too,
-		// so each budget grows by as much as the idle frames are slower than
-		// 60 fps: the turn is held to what it adds to a frame, not to how
-		// busy the machine was.
-		const scale = (idle) => Math.max(1, idle / (1000 / 60));
+		// The check catches a turn that moves the leaf by its box: with a
+		// width animation added to the leaf, it fails.
+		const mutation = await page.addStyleTag({content: '@keyframes bs-test-width { from { width: 10px; } } .bs-leaf { animation: bs-test-width 400ms; }'});
+		const mutated = await turnEffects(page);
 
-		assert.ok(plain.mean < 20 * scale(plain.idle), `mean frame ${plain.mean.toFixed(1)} ms (idle ${plain.idle.toFixed(1)} ms)`);
-		assert.ok(slow.mean < 25 * scale(slow.idle), `mean throttled frame ${slow.mean.toFixed(1)} ms (idle ${slow.idle.toFixed(1)} ms)`);
+		await mutation.evaluate((style) => style.remove());
+		await settle(page);
+		console.log(`# turn with a width animation added: animates ${mutated.properties.join(', ')}; layout shift ${mutated.shift.toFixed(4)}`);
+		assert.ok(mutated.properties.includes('width'), 'a width animation on the leaf is caught');
+		assert.ok(mutated.shift > 0, 'a width animation on the leaf shifts layout');
 	});
 
 	test('tapping a page zooms it; a pocket tap places a card through the handler; Back returns', async () => {
