@@ -46,7 +46,7 @@ import {readLiveListings} from './shop-audit.js';
 import {setPicker} from './set-picker.js';
 import {consignmentSection} from './shop-consignment.js';
 import {deliveryNode} from './shop-delivery.js';
-import {kitsSection, openKitSheet, orderItemsNode} from './shop-kits.js';
+import {kitsSection, listSealed, openKitSheet, orderItemsNode} from './shop-kits.js';
 import {alertsOn, NEW_ORDERS_EVENT, notifyPermission, turnOff, turnOn} from './order-alerts.js';
 import {checkShopOwner, onShopOwner, setAddAndSell, setConsignPick, setShopTab, SHOP_TABS, shopOwnerKnown, shopTab} from './shop-owner.js';
 import {closeOnBackdrop, openDialogSheet} from './sheet.js';
@@ -1897,8 +1897,12 @@ export function shopView(root) {
 			}
 
 			// The small copies HOTARU's grids show, for the pictures already on
-			// it; in the background, so a failed one never holds the publish.
-			backfillLowPictures(Object.values(states || {}).map((one) => one && one.image_path).filter(Boolean));
+			// it and for the sealed products' photos (store_sealed, which
+			// answers [] when it fails); in the background, so a failed one
+			// never holds the publish.
+			const listingPictures = Object.values(states || {}).map((one) => one && one.image_path).filter(Boolean);
+
+			listSealed().then((products) => backfillLowPictures([...listingPictures, ...products.flatMap((product) => (Array.isArray(product.photos) ? product.photos : []))]), () => backfillLowPictures(listingPictures));
 			drawMarks();
 
 			// A card counts as on HOTARU while any listed copy is (QA shop 10:

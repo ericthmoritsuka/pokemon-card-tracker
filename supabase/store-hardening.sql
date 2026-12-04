@@ -75,7 +75,10 @@ $$;
 -- release_expired, cancel_order, and store_order_deliveries; makes
 -- place_order look up a retried request_id before the delivery checks; and
 -- replaces store_orders_open (store-bundles.sql) and store_orders_delivered
--- (store-order-stages.sql) to say each order's delivery_fee_cents.
+-- (store-order-stages.sql) to say each order's delivery_fee_cents. It also
+-- replaces private.is_store_path (store-consignment.sql) to allow the small
+-- copies of own and sealed photos, <name>.low.webp (js/shop.js
+-- lowPicturePath), which HOTARU's grids show.
 create or replace function private.store_hardening_version()
 returns int
 language sql
@@ -1908,6 +1911,33 @@ $$;
 revoke all on function public.save_bundle(jsonb) from public, anon;
 grant execute on function public.save_bundle(jsonb) to authenticated;
 
+-- -------------------------------------------------------------- pictures
+
+-- v8: the store bucket's path rule, from store-consignment.sql, widened to
+-- the small copy beside an own or sealed photo: own/<photo id>.low.webp,
+-- sealed/<id>.low.webp, and sealed/<product id>/<name>.low.webp (js/shop.js
+-- lowPicturePath; the card tracker and HOTARU's admin make them, about 360
+-- px wide). A name before .low has no dot, so a small copy never takes
+-- another photo's name. TCGdex's small copies (<number>.low.webp) already
+-- fit the tcgdex/ rule. The bucket's policies (store.sql) call this
+-- function, so they need no change; save_product still takes only the
+-- full photos, since a low path is never in a product's photos.
+create or replace function private.is_store_path(object_name text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+	select object_name ~ '^tcgdex/[a-z]{2}(-[a-z]{2})?/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.(webp|png)$'
+		or object_name ~ '^sealed/[A-Za-z0-9_-]{1,64}(\.(webp|jpg)|\.low\.webp)$'
+		or object_name ~ '^sealed/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[A-Za-z0-9_-]{1,64}(\.(webp|jpg|png)|\.low\.webp)$'
+		or object_name ~ '^own/[A-Za-z0-9_-]{1,64}(\.(webp|jpg)|\.low\.webp)$'
+		or object_name ~ '^consigned/cons-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(webp|jpg)$';
+$$;
+
+revoke all on function private.is_store_path(text) from public, anon;
+grant execute on function private.is_store_path(text) to authenticated;
+
 -- ------------------------------------------------------------- M6 verify
 
 -- M6: says whether the live functions are the ones the store needs, or
@@ -1959,8 +1989,10 @@ begin
 	if to_regprocedure('private.is_store_path(text)') is null
 		or not private.is_store_path('own/x.jpg')
 		or not private.is_store_path('consigned/cons-00000000-0000-0000-0000-000000000000.jpg')
+		or not private.is_store_path('own/x.low.webp')
+		or not private.is_store_path('sealed/00000000-0000-0000-0000-000000000000/x.low.webp')
 	then
-		missing := array_append(missing, 'is_store_path (store-consignment.sql)');
+		missing := array_append(missing, 'is_store_path (store-consignment.sql, then store-hardening.sql)');
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.save_product(jsonb)'));

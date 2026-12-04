@@ -11,7 +11,7 @@ import {cardImage} from './catalog.js';
 import {kitNamesHolding} from './kits.js';
 import {PROBLEM_TEXT} from './listing-invariant.js';
 import {relayRead} from './photos/save.js';
-import {ensureLowPictures, lowPicturePath} from './shop.js';
+import {ensureLowPictures, lowPicturePath, smallSize} from './shop.js';
 import {photoUrl} from './photos/store.js';
 
 export const STORE_BUCKET = 'store';
@@ -132,12 +132,7 @@ export async function uploadPicture(base, path, {read = relayRead} = {}) {
 	});
 
 	if (!error) {
-		copyLow(base, path, {read}).then((sent) => {
-			if (sent) {
-				lowDone().add(lowPicturePath(path));
-				saveLowDone();
-			}
-		}, () => {});
+		copyLow(base, path, {read}).then((sent) => noteLow(sent, path), () => {});
 	}
 
 	return !error;
@@ -165,18 +160,102 @@ export async function uploadLowPicture(base, path, {read = relayRead} = {}) {
 	return !error;
 }
 
-// One copy of a small picture at a time per path: the copy uploadPicture
-// starts and the backfill after the publish share it.
+// Makes the small copy of a photo (a Blob) on this phone: about 360 px on
+// the longest side (js/shop.js smallSize), WebP at 0.8, or JPEG at 0.8 where
+// the browser cannot encode WebP. Resolves to the Blob, or null when the
+// photo cannot be decoded or drawn.
+export async function makeSmallCopy(blob) {
+	let bitmap = null;
+
+	try {
+		bitmap = await createImageBitmap(blob);
+
+		const size = smallSize(bitmap.width, bitmap.height);
+
+		if (!size) {
+			return null;
+		}
+
+		const canvas = document.createElement('canvas');
+
+		canvas.width = size.width;
+		canvas.height = size.height;
+		canvas.getContext('2d').drawImage(bitmap, 0, 0, size.width, size.height);
+
+		const encode = (type) => new Promise((resolve) => canvas.toBlob(resolve, type, 0.8));
+		const webp = await encode('image/webp');
+
+		// A browser that cannot encode WebP hands back a PNG instead.
+		return webp && webp.type === 'image/webp' ? webp : await encode('image/jpeg');
+	}
+	catch {
+		return null;
+	}
+	finally {
+		if (bitmap && bitmap.close) {
+			bitmap.close();
+		}
+	}
+}
+
+// Sends the small copy of the photo blob, stored at path, to its low path
+// (js/shop.js lowPicturePath). Resolves true once it is there, false when
+// the photo has no low path, could not be made smaller, or the bucket
+// refused it (supabase/store-hardening.sql v8 not run yet).
+export async function uploadSmallCopy(blob, path, {shrink = makeSmallCopy} = {}) {
+	const low = lowPicturePath(path);
+	const small = low && blob ? await shrink(blob) : null;
+
+	if (!small || !small.size) {
+		return false;
+	}
+
+	const client = await getClient();
+	// The bytes with their type (as js/photos/store.js sends them), so the
+	// bucket keeps image/webp or image/jpeg rather than a form.
+	const {error} = await client.storage.from(STORE_BUCKET).upload(low, await small.arrayBuffer(), {
+		cacheControl: '31536000',
+		contentType: small.type || 'image/webp',
+		upsert: true,
+	});
+
+	return !error;
+}
+
+const publicUrl = (path) => `${SUPABASE_URL}/storage/v1/object/public/${STORE_BUCKET}/${path.split('/').map(encodeURIComponent).join('/')}`;
+
+// The small copy of an own or sealed photo already in the bucket, read
+// back from its public address.
+async function uploadPhotoLow(path, options) {
+	const response = await fetch(publicUrl(path), {cache: 'no-store'});
+
+	return response.ok ? uploadSmallCopy(await response.blob(), path, options) : false;
+}
+
+// One copy of a small picture at a time per path: the copy an upload
+// starts and the backfill after the publish share it. base is the TCGdex
+// address for a tcgdex/... path; an own or sealed photo is made smaller
+// here, from blob when the caller holds it, else from the bucket.
 const lowPending = new Map();
 
-function copyLow(base, path, options) {
+function copyLow(base, path, options = {}) {
 	const low = lowPicturePath(path);
 
 	if (!lowPending.has(low)) {
-		lowPending.set(low, uploadLowPicture(base, path, options).catch(() => false).finally(() => lowPending.delete(low)));
+		const made = base ? uploadLowPicture(base, path, options) : options.blob ? uploadSmallCopy(options.blob, path, options) : uploadPhotoLow(path, options);
+
+		lowPending.set(low, Promise.resolve(made).catch(() => false).finally(() => lowPending.delete(low)));
 	}
 
 	return lowPending.get(low);
+}
+
+// Remembers a small copy once it is sent.
+function noteLow(sent, path) {
+	if (sent) {
+		lowDone().add(lowPicturePath(path));
+		saveLowDone();
+	}
 }
 
 // The small copies known to be in the bucket, kept on this phone so a
@@ -213,7 +292,7 @@ function saveLowDone() {
 // Whether the bucket already holds a small copy, read from its public
 // address. Only a 200 counts; anything else (404, offline) means try a copy.
 async function lowExists(low) {
-	const response = await fetch(`${SUPABASE_URL}/storage/v1/object/public/${STORE_BUCKET}/${low.split('/').map(encodeURIComponent).join('/')}`, {cache: 'no-store', method: 'HEAD'});
+	const response = await fetch(publicUrl(low), {cache: 'no-store', method: 'HEAD'});
 
 	return response.ok;
 }
@@ -302,8 +381,9 @@ export function withdrawNoticeText(error) {
 // The photo is read as card tiles read it: from this phone, else from the
 // card-photos bucket (js/photos/store.js photoUrl). Resolves true once it is
 // there, false when the photo could not be read or the bucket refused it
-// (supabase/store-own-pictures.sql not run yet).
-export async function uploadOwnPicture(photo, path, {url = photoUrl} = {}) {
+// (supabase/store-own-pictures.sql not run yet). Its small copy
+// (js/shop.js lowPicturePath) is made from the same bytes.
+export async function uploadOwnPicture(photo, path, {shrink = makeSmallCopy, url = photoUrl} = {}) {
 	const objectUrl = await url(photo);
 
 	if (!objectUrl) {
@@ -330,6 +410,12 @@ export async function uploadOwnPicture(photo, path, {url = photoUrl} = {}) {
 		contentType: blob.type || (path.endsWith('.jpg') ? 'image/jpeg' : 'image/webp'),
 		upsert: true,
 	});
+
+	// Its small copy follows on its own: a failed or slow one never changes
+	// the answer or holds the publish.
+	if (!error) {
+		copyLow(null, path, {blob, shrink}).then((sent) => noteLow(sent, path), () => {});
+	}
 
 	return !error;
 }
