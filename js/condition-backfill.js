@@ -131,11 +131,12 @@ export async function runConditionBackfill({keep = () => {}, load, notify = () =
 	const copies = unsetCopies(doc && doc.cards);
 	const found = new Map();
 
-	// No copy without a condition: nothing to protect, so nothing is
-	// recorded either, and the run leaves no change waiting to be pushed
-	// (a new account's copies start at Near Mint anyway). It looks again
-	// after the next sync.
-	if (!copies.length || !stillOwner()) {
+	// An account with no live copy at all (a new one, or the phone of
+	// someone just signed in) records nothing, so the run leaves no change
+	// waiting to be pushed; it looks again after the next sync. An account
+	// with any copy, hand-made ones included, records even a run that
+	// changed nothing, so a copy set to Not set later is never backfilled.
+	if (!(doc && doc.cards || []).some(live) || !stillOwner()) {
 		return null;
 	}
 

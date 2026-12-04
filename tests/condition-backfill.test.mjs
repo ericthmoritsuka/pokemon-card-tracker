@@ -162,11 +162,23 @@ describe('runConditionBackfill', () => {
 		}
 	});
 
-	test('no copy without a condition: nothing is recorded, so no change waits to be pushed', async () => {
-		const {options, state} = harness([copy('set', 'sv01-002', {condition: 'Damaged'})]);
+	test('no live copy at all: nothing is recorded, so no change waits to be pushed', async () => {
+		const {options, state} = harness([copy('gone', 'sv01-002', {deleted_at: '2026-11-01T00:00:00.000Z'})]);
 
 		assert.equal(await runConditionBackfill(options()), null);
 		assert.equal(state.settings[SETTINGS_KEY], undefined);
+		assert.equal(state.updates, 0);
+	});
+
+	test('every copy with a condition: count 0 is recorded, and a copy set to Not set later stays so', async () => {
+		const {options, state} = harness([copy('set', 'sv01-002', {condition: 'Near Mint'})]);
+
+		assert.equal(await runConditionBackfill(options()), 0);
+		assert.equal(state.settings[SETTINGS_KEY].count, 0);
+		assert.deepEqual(state.notes, []);
+		state.cards[0].condition = null;
+		assert.equal(await runConditionBackfill(options()), null);
+		assert.equal(state.cards[0].condition, null);
 		assert.equal(state.updates, 0);
 	});
 
