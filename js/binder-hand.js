@@ -194,13 +194,19 @@ export async function openAddToBinder({cardId, catalog, name = 'this card', toas
 	const record = index.get(cardKey(catalog, cardId));
 	const targets = new Map(shownCopy ? all.filter((binder) => lists.has(binder.id)).map((binder) => [binder.id, listTarget(binder, {catalog, cardId, dexIds: (record && record.dex_ids) || [], language: shownCopy.language}, {languages: listLanguagesOf(binder, doc)})]) : []);
 	let body;
+	let sheet = null;
 
 	const choose = (binder) => {
 		const target = targets.get(binder.id);
 
 		if (target) {
 			dialog.close();
-			addCopiesToListBinder(binder.id, [shownCopy]).then((result) => {
+			// The save takes time, so the route comes after the click: wait
+			// for the sheet's history entry to go, or going back over it
+			// would land after the push and undo the binder's address.
+			const left = sheet ? sheet.close() : Promise.resolve();
+
+			Promise.all([addCopiesToListBinder(binder.id, [shownCopy]), left]).then(([result]) => {
 				go(`binders/${encodeURIComponent(binder.id)}/${target.page}`);
 				toast(listAddText(binder, result), {action: listAddUndo(binder, result, toast), actionLabel: 'Undo', timeout: 8000});
 			}, (err) => toast(`Could not add it to ${binder.name}. ${errorText(err)}`));
@@ -260,7 +266,7 @@ export async function openAddToBinder({cardId, catalog, name = 'this card', toas
 	});
 	document.getElementById(id)?.remove();
 	document.body.append(dialog);
-	openDialogSheet(dialog);
+	sheet = openDialogSheet(dialog);
 
 	return dialog;
 }
