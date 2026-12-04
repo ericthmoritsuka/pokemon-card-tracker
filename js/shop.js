@@ -379,6 +379,105 @@ export function storePicturePath(base) {
 		: null;
 }
 
+// Where the small copy of a stored picture is kept, beside the full one,
+// as <name>.low.webp for <name>.<ext>:
+// - tcgdex/<language>/<series>/<set>/<number>.webp, a copy of TCGdex's low
+//   (245 x 337, about a fifth of high). A card number with a dot gets none,
+//   so a low path never names another card's picture.
+// - own/<photo id>.webp or .jpg, and sealed/<id>.webp or .jpg or
+//   sealed/<product id>/<name>.webp, .jpg, or .png, a copy made on this
+//   phone (smallSize, about 360 px on the longest side). Their names have
+//   no dot, so a low path is never another picture's.
+// HOTARU's grids show it (a tile is 56 to 100 px wide) and derive it from
+// image_path the same way (assets/catalogo.js thumbUrl), so no column holds
+// it. supabase/store-hardening.sql v8's private.is_store_path allows these
+// names. Null for anything else, a low path included.
+export function lowPicturePath(path) {
+	const value = String(path || '');
+	const match = /^(tcgdex\/[a-z]{2}(?:-[a-z]{2})?\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/[A-Za-z0-9_-]+)\.webp$/.exec(value)
+		|| /^(own\/[A-Za-z0-9_-]{1,64})\.(?:webp|jpg)$/.exec(value)
+		|| /^(sealed\/[A-Za-z0-9_-]{1,64})\.(?:webp|jpg)$/.exec(value)
+		|| /^(sealed\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[A-Za-z0-9_-]{1,64})\.(?:webp|jpg|png)$/.exec(value);
+
+	return match ? `${match[1]}.low.webp` : null;
+}
+
+// The size of the small copy of a width x height photo: the longest side
+// at most side px, the shape kept, never larger than the photo. Null for a
+// photo with no size.
+export function smallSize(width, height, side = 360) {
+	const w = Number(width);
+	const h = Number(height);
+
+	if (!(w > 0) || !(h > 0)) {
+		return null;
+	}
+
+	const scale = Math.min(1, side / Math.max(w, h));
+
+	return {height: Math.max(1, Math.round(h * scale)), width: Math.max(1, Math.round(w * scale))};
+}
+
+// The TCGdex picture address (without a size) a stored tcgdex/... path was
+// copied from, storePicturePath's inverse. Null for anything else.
+export function pictureBaseOf(path) {
+	const match = /^tcgdex\/([a-z]{2}(?:-[a-z]{2})?\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)\.webp$/.exec(String(path || ''));
+
+	return match && !match[1].endsWith('.low') ? `https://assets.tcgdex.net/${match[1]}` : null;
+}
+
+// Gives every stored picture in paths its small copy (lowPicturePath), so
+// one publish fills them all: concurrency at a time, at most limit (a guard,
+// not a batch size). The ones done (known in done, a Set the caller keeps
+// between publishes) are skipped, exists(lowPath) says whether the bucket
+// has one already, and upload(base, path) makes it: base is the TCGdex
+// picture address for a tcgdex/... path, null for an own or sealed photo. Nothing here throws:
+// a failed check or copy leaves the picture for the next publish, and
+// HOTARU shows the full photo meanwhile. Resolves to the low paths it
+// copied, in the order of paths.
+export async function ensureLowPictures(paths, {concurrency = 4, done = new Set(), exists, limit = 1000, upload}) {
+	const todo = [];
+
+	for (const path of new Set(paths)) {
+		const low = lowPicturePath(path);
+		const base = pictureBaseOf(path);
+
+		if (low && (base || !path.startsWith('tcgdex/')) && !done.has(low) && todo.length < limit) {
+			todo.push({base, low, path});
+		}
+	}
+
+	const copied = new Array(todo.length).fill(null);
+	let next = 0;
+
+	async function worker() {
+		while (next < todo.length) {
+			const at = next++;
+			const {base, low, path} = todo[at];
+
+			try {
+				if (await exists(low)) {
+					done.add(low);
+
+					continue;
+				}
+
+				if (await upload(base, path)) {
+					done.add(low);
+					copied[at] = low;
+				}
+			}
+			catch {
+				// Left for the next publish.
+			}
+		}
+	}
+
+	await Promise.all(Array.from({length: Math.max(1, Math.min(concurrency, todo.length))}, worker));
+
+	return copied.filter(Boolean);
+}
+
 // Where one of the owner's own card photos is kept in the shop's bucket
 // when it is a listing's picture (a card the catalog has no picture for, or
 // a hand-made one): own/<photo id>.webp or .jpg, as the photo was saved.

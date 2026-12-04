@@ -78,7 +78,7 @@ describe('tcgdex-image', () => {
 			'//elsewhere.test/a/b/c/high.png',
 			'https://elsewhere.test/en/sv/sv08/057/high.png',
 			'en/sv/sv08/../../../x/y/high.png',
-			'en/sv/sv08/057/low.png',
+			'en/sv/sv08/057/small.png',
 			'en/sv/sv08/057/high.png?x=1',
 			'en/sv/057/high.png',
 			'en/sv/sv08/057/high.svg',

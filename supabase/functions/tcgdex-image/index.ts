@@ -9,8 +9,8 @@
 // function fetches the picture server side, where no CORS applies, and
 // answers with the header once.
 //
-// It fetches nothing but https://assets.tcgdex.net/<path>/high.png or
-// high.webp, so it is not a proxy for anything else, and it answers only a
+// It fetches nothing but https://assets.tcgdex.net/<path>/high.png,
+// high.webp, low.png or low.webp, so it is not a proxy for anything else, and it answers only a
 // signed-in person, checked with Supabase Auth itself (the project's
 // publishable key is not a JWT, so the gateway's own JWT check stays off for
 // this function; README.md, Setup, says how to deploy it).
@@ -24,9 +24,11 @@
 const HOST = 'https://assets.tcgdex.net';
 
 // <language>/<series>/<set>/<number>/high.(png|webp), as js/catalog.js
-// cardImage builds it from TCGdex's image field; a language such as zh-tw
+// cardImage builds it from TCGdex's image field, or low.(png|webp), the
+// small copy the Shop keeps for HOTARU's grids (js/store-publish.js
+// uploadLowPicture); a language such as zh-tw
 // has a region. Anything else is refused, and Save image opens a tab.
-const CARD_IMAGE = /^\/[a-z]{2}(?:-[a-z]{2})?\/(?:[^/]+\/){3}high\.(?:png|webp)$/;
+const CARD_IMAGE = /^\/[a-z]{2}(?:-[a-z]{2})?\/(?:[^/]+\/){3}(?:high|low)\.(?:png|webp)$/;
 
 const CORS = {
 	'Access-Control-Allow-Headers': 'apikey, authorization, x-client-info',

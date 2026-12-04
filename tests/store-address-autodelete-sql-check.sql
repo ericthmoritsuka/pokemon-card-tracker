@@ -148,6 +148,19 @@ select t.ok((select o.status = 'cancelled' and o.delivery_street = 'Rua C7' from
 \ir ../supabase/store-hardening.sql
 select t.ok(private.store_hardening_version() = 8, 'UPGRADE: the hardening is version 8');
 select t.ok(private.store_verify() = 'store ok', 'VERIFY: store_verify passes with version 8');
+
+-- The small copies of own and sealed photos (js/shop.js lowPicturePath).
+select t.ok(private.is_store_path('own/abc_1.low.webp'), 'PATHS: an own small copy');
+select t.ok(private.is_store_path('own/abc_1.jpg') and private.is_store_path('own/abc_1.webp'), 'PATHS: own photos kept');
+select t.ok(private.is_store_path('sealed/box1.low.webp'), 'PATHS: a flat sealed small copy');
+select t.ok(private.is_store_path('sealed/0b5c6f2e-1d2a-4c3b-9e8f-7a6b5c4d3e2f/a1b2.low.webp'), 'PATHS: a sealed product small copy');
+select t.ok(private.is_store_path('sealed/0b5c6f2e-1d2a-4c3b-9e8f-7a6b5c4d3e2f/a1b2.png'), 'PATHS: sealed photos kept');
+select t.ok(private.is_store_path('tcgdex/en/sv/sv03.5/006.low.webp'), 'PATHS: a TCGdex small copy');
+select t.ok(not private.is_store_path('own/abc.low.jpg'), 'PATHS: a small copy is WebP-named only');
+select t.ok(not private.is_store_path('own/a.b.low.webp'), 'PATHS: no other dot in an own name');
+select t.ok(not private.is_store_path('own/.low.webp'), 'PATHS: no empty own name');
+select t.ok(not private.is_store_path('sealed/x/y.low.webp'), 'PATHS: a sealed folder is a product id');
+select t.ok(not private.is_store_path('consigned/cons-0b5c6f2e-1d2a-4c3b-9e8f-7a6b5c4d3e2f.low.webp'), 'PATHS: no consigned small copy');
 select t.ok((t.o('d31')).delivery_street = 'Rua 31', 'UPGRADE: running the script deletes nothing by itself');
 
 -- A visitor's call (place_order runs release_expired) deletes it.
@@ -248,6 +261,13 @@ select t.ok(private.store_verify() = 'store ok', 'VERIFY: version 8 runs again c
 select t.err($$select private.store_verify()$$, 'P0001', 'VERIFY: store_verify names a store_orders_delivered without the fee');
 \ir ../supabase/store-hardening.sql
 select t.ok(private.store_verify() = 'store ok', 'VERIFY: version 8 puts the fee back');
+
+-- store-consignment.sql run again puts back the narrower path rule, and
+-- is named.
+\ir ../supabase/store-consignment.sql
+select t.err($$select private.store_verify()$$, 'P0001', 'VERIFY: store_verify names an is_store_path without the small copies');
+\ir ../supabase/store-hardening.sql
+select t.ok(private.store_verify() = 'store ok', 'VERIFY: version 8 puts the small copies back');
 
 -- An older store-orders.sql run on purpose drops the lazy call, and is named.
 set store.allow_rerun = on;

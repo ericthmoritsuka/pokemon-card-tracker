@@ -29,6 +29,10 @@ import {
 	shopKey,
 	shopTotals,
 	storePicturePath,
+	ensureLowPictures,
+	lowPicturePath,
+	smallSize,
+	pictureBaseOf,
 	suggestion,
 	timeLeft,
 	undoForSalePatches,
@@ -483,6 +487,113 @@ describe('publishing', () => {
 		assert.equal(storePicturePath('https://assets.tcgdex.net/pt/sv/../001/x'), null);
 		assert.equal(storePicturePath(null), null);
 	});
+
+	test('a stored picture\'s small copy sits beside it as .low.webp, and a low path has none', () => {
+		assert.equal(lowPicturePath('tcgdex/pt/sv/sv10/001.webp'), 'tcgdex/pt/sv/sv10/001.low.webp');
+		assert.equal(lowPicturePath('tcgdex/en/sv/sv03.5/005.webp'), 'tcgdex/en/sv/sv03.5/005.low.webp');
+		assert.equal(lowPicturePath('tcgdex/zh-tw/sv/sv10/001.webp'), 'tcgdex/zh-tw/sv/sv10/001.low.webp');
+		assert.equal(lowPicturePath('tcgdex/pt/sv/sv10/001.low.webp'), null, 'a low path has no low path');
+		assert.equal(lowPicturePath('own/abc.webp'), 'own/abc.low.webp');
+		assert.equal(lowPicturePath('own/Ab_9-x.jpg'), 'own/Ab_9-x.low.webp');
+		assert.equal(lowPicturePath('own/abc.low.webp'), null, 'an own low path has no low path');
+		assert.equal(lowPicturePath('own/abc.png'), null);
+		assert.equal(lowPicturePath('own/a/b.jpg'), null);
+		assert.equal(lowPicturePath('sealed/box1.jpg'), 'sealed/box1.low.webp');
+		assert.equal(lowPicturePath('sealed/0f8fad5b-d9cb-469f-a165-70867728950e/3fa85f64.jpg'), 'sealed/0f8fad5b-d9cb-469f-a165-70867728950e/3fa85f64.low.webp');
+		assert.equal(lowPicturePath('sealed/0f8fad5b-d9cb-469f-a165-70867728950e/a.png'), 'sealed/0f8fad5b-d9cb-469f-a165-70867728950e/a.low.webp');
+		assert.equal(lowPicturePath('sealed/0f8fad5b-d9cb-469f-a165-70867728950e/a.low.webp'), null);
+		assert.equal(lowPicturePath('sealed/x/y.jpg'), null, 'a sealed folder must be a product id');
+		assert.equal(lowPicturePath('consigned/cons-0f8fad5b-d9cb-469f-a165-70867728950e.jpg'), null);
+		assert.equal(lowPicturePath(null), null);
+		assert.equal(pictureBaseOf('tcgdex/pt/sv/sv10/001.webp'), 'https://assets.tcgdex.net/pt/sv/sv10/001');
+		assert.equal(pictureBaseOf('tcgdex/pt/sv/sv10/001.low.webp'), null);
+		assert.equal(pictureBaseOf('own/abc.webp'), null);
+	});
+
+	test('a small copy keeps the shape, about 360 px on the longest side, never larger', () => {
+		assert.deepEqual(smallSize(1200, 1600), {height: 360, width: 270});
+		assert.deepEqual(smallSize(1600, 900), {height: 203, width: 360});
+		assert.deepEqual(smallSize(300, 200), {height: 200, width: 300}, 'a small photo stays its size');
+		assert.deepEqual(smallSize(10000, 10), {height: 1, width: 360}, 'never zero');
+		assert.deepEqual(smallSize(800, 800, 100), {height: 100, width: 100});
+		assert.equal(smallSize(0, 100), null);
+		assert.equal(smallSize(undefined, 100), null);
+	});
+
+	test('own and sealed photos get their small copy with no TCGdex address', async () => {
+		const uploads = [];
+		const copied = await ensureLowPictures(['own/x.webp', 'sealed/0f8fad5b-d9cb-469f-a165-70867728950e/a.jpg', 'own/x.low.webp'], {exists: async () => false, upload: async (base, path) => {
+			uploads.push([base, path]);
+
+			return true;
+		}});
+
+		assert.deepEqual(copied, ['own/x.low.webp', 'sealed/0f8fad5b-d9cb-469f-a165-70867728950e/a.low.webp']);
+		assert.deepEqual(uploads, [[null, 'own/x.webp'], [null, 'sealed/0f8fad5b-d9cb-469f-a165-70867728950e/a.jpg']]);
+	});
+
+	test('existing pictures get their small copy once, and a failed one is left for next time', async () => {
+		const done = new Set(['tcgdex/en/a/b/3.low.webp']);
+		const there = new Set(['tcgdex/en/a/b/2.low.webp']);
+		const uploads = [];
+		const upload = async (base, path) => {
+			uploads.push([base, path]);
+
+			if (path.endsWith('/4.webp')) {
+				return false;
+			}
+
+			if (path.endsWith('/5.webp')) {
+				throw new Error('offline');
+			}
+
+			return true;
+		};
+		const paths = ['tcgdex/en/a/b/1.webp', 'tcgdex/en/a/b/1.webp', 'tcgdex/en/a/b/2.webp', 'tcgdex/en/a/b/3.webp', 'tcgdex/en/a/b/4.webp', 'tcgdex/en/a/b/5.webp', 'own/x.low.webp'];
+		const copied = await ensureLowPictures(paths, {done, exists: async (low) => there.has(low), upload});
+
+		assert.deepEqual(copied, ['tcgdex/en/a/b/1.low.webp']);
+		assert.deepEqual(uploads.map(([, path]) => path), ['tcgdex/en/a/b/1.webp', 'tcgdex/en/a/b/4.webp', 'tcgdex/en/a/b/5.webp']);
+		assert.equal(uploads[0][0], 'https://assets.tcgdex.net/en/a/b/1');
+		assert.ok(done.has('tcgdex/en/a/b/2.low.webp'), 'one already in the bucket is remembered');
+		assert.ok(!done.has('tcgdex/en/a/b/4.low.webp') && !done.has('tcgdex/en/a/b/5.low.webp'), 'failed ones are tried again');
+
+		uploads.length = 0;
+		await ensureLowPictures(paths, {done, exists: async () => false, upload});
+		assert.deepEqual(uploads.map(([, path]) => path), ['tcgdex/en/a/b/4.webp', 'tcgdex/en/a/b/5.webp'], 'a rerun only retries the failed ones');
+	});
+
+	test('a check that throws is a failure, never an error', async () => {
+		const copied = await ensureLowPictures(['tcgdex/en/a/b/1.webp', 'tcgdex/en/a/b/2.webp'], {exists: async () => {
+			throw new Error('offline');
+		}, upload: async () => true});
+
+		assert.deepEqual(copied, []);
+	});
+
+	test('one call fills every missing copy, a few at a time, with the limit only a guard', async () => {
+		const paths = Array.from({length: 280}, (_, i) => `tcgdex/en/a/b/${i}.webp`);
+		let running = 0;
+		let most = 0;
+		const upload = async () => {
+			running++;
+			most = Math.max(most, running);
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			running--;
+
+			return true;
+		};
+		const copied = await ensureLowPictures(paths, {exists: async () => false, upload});
+
+		assert.equal(copied.length, 280);
+		assert.equal(copied[0], 'tcgdex/en/a/b/0.low.webp', 'in the order of paths');
+		assert.equal(most, 4);
+
+		const guarded = await ensureLowPictures(paths, {exists: async () => false, limit: 10, upload});
+
+		assert.equal(guarded.length, 10);
+	});
+
 
 	test('rows are the spares of priced cards only, never the keeper', () => {
 		const [group] = shopGroups([copy('a', {condition: 'Near Mint'}), copy('bb', {condition: 'Played'}), copy('ccc')]);
