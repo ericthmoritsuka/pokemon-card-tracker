@@ -23,6 +23,15 @@ export const RELEASES = [
 	{
 		date: '2026-12-04',
 		items: [
+			'New copies start in Near Mint and Portuguese, in the scanner, on a card page, and by hand. Change the few that are not.',
+			'In the scanner, a language you pick carries to the next cards of that scan only. The next scan starts in Portuguese again.',
+			'Once, your copies from Scarlet & Violet on that had no condition are set to Near Mint. Older cards are left as they were for you to check.',
+		],
+		version: 'v143',
+	},
+	{
+		date: '2026-12-04',
+		items: [
 			'In the Shop\'s orders, a card listed without a finish now shows its finish as soon as the Shop knows it, every time, not only on some visits.',
 			'The finish shown is the one the Shop\'s price list gives that card, so an order and the price list agree.',
 		],
