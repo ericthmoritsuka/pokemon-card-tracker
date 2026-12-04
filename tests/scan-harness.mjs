@@ -18,7 +18,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
-import {mkdir, readFile, stat, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, rename, stat, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {extname, join, normalize, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -29,6 +29,17 @@ const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const BASE = '/pokemon-card-tracker/';
 
 export const CACHE_DIR = process.env.SCAN_CACHE || '/tmp/scan-harness-cache';
+
+// Writes a cache file whole or not at all: to a file of this process's own,
+// then renamed into place. Suites run side by side share CACHE_DIR, and on a
+// cold cache one found a card image another was still writing, and the
+// camera drew a broken image.
+async function keep(file, data) {
+	const part = `${file}.${process.pid}.part`;
+
+	await writeFile(part, data);
+	await rename(part, file);
+}
 
 // ------------------------------------------------------------ integration lines
 
@@ -372,8 +383,8 @@ export async function routeTcgdex(context, net = {offline: false}) {
 
 		// Server errors are passed on but never kept.
 		if (response.status < 500) {
-			await writeFile(file, answerBody);
-			await writeFile(meta, JSON.stringify({contentType, status: response.status}));
+			await keep(file, answerBody);
+			await keep(meta, JSON.stringify({contentType, status: response.status}));
 		}
 
 		return route.fulfill({body: answerBody, contentType, headers: {'access-control-allow-origin': '*'}, status: response.status});
@@ -495,7 +506,7 @@ export async function cardImage(cardId) {
 	const response = await fetch(`${card.image}/high.webp`);
 
 	assert.ok(response.ok, `TCGdex served ${cardId}'s image (${response.status})`);
-	await writeFile(file, Buffer.from(await response.arrayBuffer()));
+	await keep(file, Buffer.from(await response.arrayBuffer()));
 
 	return file;
 }
@@ -670,7 +681,7 @@ export async function cardVideo(browser, cardId, {angle = 0.8, fill = 0.97, heig
 		}
 	}
 
-	await writeFile(file, Buffer.concat([Buffer.from(`YUV4MPEG2 W${width} H${height} F10:1 Ip A1:1 C420jpeg\nFRAME\n`), y, u, v]));
+	await keep(file, Buffer.concat([Buffer.from(`YUV4MPEG2 W${width} H${height} F10:1 Ip A1:1 C420jpeg\nFRAME\n`), y, u, v]));
 
 	return file;
 }
