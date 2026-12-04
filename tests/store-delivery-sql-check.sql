@@ -89,8 +89,8 @@ reset request.jwt.claim.sub;
 \ir ../supabase/store-hardening.sql
 \ir ../supabase/store-hardening.sql
 
-select t.ok(private.store_verify() = 'store ok', 'VERIFY: store_verify passes with version 7');
-select t.ok(private.store_hardening_version() = 7, 'VERIFY: the hardening is version 7');
+select t.ok(private.store_verify() = 'store ok', 'VERIFY: store_verify passes with version 8');
+select t.ok(private.store_hardening_version() = 8, 'VERIFY: the hardening is version 8');
 select t.ok(to_regprocedure('public.place_order(text[],text,text,text,uuid[],uuid)') is null, 'VERIFY: the six-argument place_order is gone');
 
 -- ============================================== no zones: nothing changes

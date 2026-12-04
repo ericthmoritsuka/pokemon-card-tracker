@@ -558,6 +558,7 @@ export function cardsScreen(root, {
 			grid,
 			recordsReady: () => whenAllSaved(),
 			groups: () => groups,
+			storageFilter: () => bar.state.filters.storage,
 			tiles: () => tiles,
 			visible: () => lastVisible,
 		})

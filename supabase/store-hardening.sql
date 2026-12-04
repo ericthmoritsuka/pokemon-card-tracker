@@ -69,13 +69,20 @@ $$;
 -- zones, replaces place_order(..., request_id uuid) with place_order(...,
 -- request_id uuid, delivery jsonb default null), and replaces order_status
 -- (store-bundles.sql) to say each order's delivery fee.
+-- Version 8 (Eric, 2026-12-04: LGPD) deletes a delivered order's address
+-- by itself 30 days after delivery, and an expired or cancelled order's
+-- right away (private.forget_delivered_addresses), called from
+-- release_expired, cancel_order, and store_order_deliveries; makes
+-- place_order look up a retried request_id before the delivery checks; and
+-- replaces store_orders_open (store-bundles.sql) and store_orders_delivered
+-- (store-order-stages.sql) to say each order's delivery_fee_cents.
 create or replace function private.store_hardening_version()
 returns int
 language sql
 immutable
 set search_path = ''
 as $$
-	select 7;
+	select 8;
 $$;
 
 revoke all on function private.store_hardening_version() from public, anon, authenticated;
@@ -263,6 +270,46 @@ alter table public.store_orders add column if not exists delivery_number text;
 alter table public.store_orders add column if not exists delivery_complement text;
 alter table public.store_orders add column if not exists delivery_reference text;
 alter table public.store_orders add column if not exists delivery_address_deleted_at timestamptz;
+-- v8: true when forget_delivered_addresses deleted it (30 days after
+-- delivery, or as soon as the order expired or was cancelled), false or
+-- null when the owner clicked Delete address.
+alter table public.store_orders add column if not exists delivery_address_deleted_auto boolean;
+
+-- v8: the orders whose address can still be deleted, so the lazy check on
+-- every call reads only those.
+create index if not exists store_orders_address_kept on public.store_orders (delivered_at)
+	where delivery_method = 'address' and delivery_address_deleted_at is null;
+
+-- v8 (LGPD): nulls the address lines of every order delivered more than 30
+-- days ago, and of every order that expired or was cancelled (it will
+-- never be delivered, so the address has no use left), exactly what
+-- forget_order_address nulls, and marks it automatic. The bairro, zone, and fee stay. delivered_at is set once, by
+-- mark_delivered (store-orders.sql), and never cleared, so it is the day
+-- of delivery. No cron on this project: release_expired (every public
+-- call) and store_order_deliveries (the Shop's Orders tab) run it, and
+-- cancel_order runs it for the order it cancels.
+create or replace function private.forget_delivered_addresses()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	n integer;
+begin
+	update public.store_orders o
+	set delivery_street = null, delivery_number = null, delivery_complement = null, delivery_reference = null,
+		delivery_address_deleted_at = now(), delivery_address_deleted_auto = true
+	where o.delivery_method = 'address' and o.delivery_address_deleted_at is null
+		and ((o.status = 'paid' and o.delivered_at < now() - interval '30 days')
+			or o.status in ('expired', 'cancelled'));
+
+	get diagnostics n = row_count;
+	return n;
+end;
+$$;
+
+revoke all on function private.forget_delivered_addresses() from public, anon, authenticated;
 
 -- Public: the active zones (bairro, zone, fee only), the note, and the
 -- free-delivery amount. HOTARU offers delivery only when a zone is listed.
@@ -449,13 +496,14 @@ $$;
 
 -- The delivery and address of the orders named, for the Shop's Orders tab:
 -- {code: {method, bairro, zone, fee_cents, street, number, complement,
--- reference, address_deleted_at}}. Hand-off orders are left out. Its own
+-- reference, address_deleted_at, address_deleted_auto}}. v8: first deletes
+-- the addresses forget_delivered_addresses no longer keeps. Hand-off orders are left out. Its own
 -- call rather than fields on store_orders_open and store_orders_delivered,
 -- which older scripts write again (as store-order-stages.sql explains).
 create or replace function public.store_order_deliveries(codes text[])
 returns jsonb
 language plpgsql
-stable
+volatile
 security definer
 set search_path = ''
 as $$
@@ -468,6 +516,8 @@ begin
 		raise exception 'Ask about 1 to 500 orders.' using errcode = '22023';
 	end if;
 
+	perform private.forget_delivered_addresses();
+
 	return coalesce((
 		select jsonb_object_agg(o.code, jsonb_build_object(
 			'method', o.delivery_method,
@@ -478,13 +528,142 @@ begin
 			'number', o.delivery_number,
 			'complement', o.delivery_complement,
 			'reference', o.delivery_reference,
-			'address_deleted_at', o.delivery_address_deleted_at
+			'address_deleted_at', o.delivery_address_deleted_at,
+			'address_deleted_auto', coalesce(o.delivery_address_deleted_auto, false)
 		))
 		from public.store_orders o
 		where o.code = any (codes) and o.delivery_method = 'address'
 	), '{}');
 end;
 $$;
+
+-- v8: the owner's order lists, from store-bundles.sql (store_orders_open)
+-- and store-order-stages.sql (store_orders_delivered), with each order's
+-- delivery_fee_cents. The Shop logs a sale at the order's total less this
+-- fee; it used to read the fee only from store_order_deliveries, and when
+-- that call failed it logged the fee as part of the sale. A client older
+-- than this ignores the new field. store-order-stages.sql is not refused by
+-- the M6 marker, so running it again drops the field: store_verify names it.
+create or replace function public.store_orders_open()
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	result jsonb;
+begin
+	if not private.is_store_owner() then
+		raise exception 'Only the shop owner can do this.' using errcode = '42501';
+	end if;
+
+	perform private.release_expired();
+
+	select coalesce(jsonb_agg(jsonb_build_object(
+		'code', o.code,
+		'created_at', o.created_at,
+		'delivery_fee_cents', o.delivery_fee_cents,
+		'id', o.id,
+		'items', (
+			select coalesce(jsonb_agg(jsonb_build_object(
+				'bundle_id', i.bundle_id,
+				'bundle_name', i.bundle_name,
+				'card_id', l.card_id,
+				'condition', l.condition,
+				'finish', l.finish,
+				'kind', l.kind,
+				'language', l.language,
+				'listing_id', i.listing_id,
+				'name', l.name,
+				'number', l.number,
+				'price_brl', i.price_brl,
+				'set_name', l.set_name
+			) order by i.bundle_name nulls first, l.set_name, l.number, l.name), '[]')
+			from public.store_order_items i
+			join public.store_listings l on l.id = i.listing_id
+			where i.order_id = o.id
+		),
+		'name', o.name,
+		'note', o.note,
+		'paid_at', o.paid_at,
+		'phone', o.phone,
+		'receipt_at', o.receipt_at,
+		'receipt_path', o.receipt_path,
+		'reserved_until', o.reserved_until,
+		'status', o.status,
+		'total', o.total
+	) order by o.created_at), '[]')
+	into result
+	from public.store_orders o
+	where o.status = 'pending' or (o.status = 'paid' and o.delivered_at is null);
+
+	return result;
+end;
+$$;
+
+create or replace function public.store_orders_delivered(days integer default 30)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	result jsonb;
+begin
+	if not private.is_store_owner() then
+		raise exception 'Only the shop owner can do this.' using errcode = '42501';
+	end if;
+
+	if days is null or days < 1 or days > 366 then
+		raise exception 'Days must be from 1 to 366.' using errcode = '22023';
+	end if;
+
+	select coalesce(jsonb_agg(jsonb_build_object(
+		'code', o.code,
+		'created_at', o.created_at,
+		'delivery_fee_cents', o.delivery_fee_cents,
+		'delivered_at', o.delivered_at,
+		'id', o.id,
+		'items', (
+			select coalesce(jsonb_agg(jsonb_build_object(
+				'bundle_id', i.bundle_id,
+				'bundle_name', i.bundle_name,
+				'card_id', l.card_id,
+				'condition', l.condition,
+				'finish', l.finish,
+				'kind', l.kind,
+				'language', l.language,
+				'listing_id', i.listing_id,
+				'name', l.name,
+				'number', l.number,
+				'price_brl', i.price_brl,
+				'set_name', l.set_name
+			) order by i.bundle_name nulls first, l.set_name, l.number, l.name), '[]')
+			from public.store_order_items i
+			join public.store_listings l on l.id = i.listing_id
+			where i.order_id = o.id
+		),
+		'name', o.name,
+		'note', o.note,
+		'paid_at', o.paid_at,
+		'phone', o.phone,
+		'receipt_at', o.receipt_at,
+		'receipt_path', o.receipt_path,
+		'status', o.status,
+		'total', o.total
+	) order by o.delivered_at desc), '[]')
+	into result
+	from public.store_orders o
+	where o.status = 'paid' and o.delivered_at >= now() - make_interval(days => days);
+
+	return result;
+end;
+$$;
+
+revoke all on function public.store_orders_open() from public, anon;
+revoke all on function public.store_orders_delivered(integer) from public, anon;
+grant execute on function public.store_orders_open() to authenticated;
+grant execute on function public.store_orders_delivered(integer) to authenticated;
 
 -- "Delete address" (LGPD): nulls the address lines of an order that is
 -- over (delivered, cancelled, or expired). The bairro, zone, and fee stay,
@@ -704,6 +883,25 @@ begin
 		raise exception 'The note holds up to 500 characters.' using errcode = '22023';
 	end if;
 
+	perform private.release_expired();
+
+	-- H1: one order at a time from here to commit, so two calls cannot both
+	-- pass the counts below. A shop this size closes a few orders a day.
+	perform pg_advisory_xact_lock(hashtext('store:place_order'));
+
+	-- M3: a retry of an attempt that already made an order gets that order
+	-- back, before any limit counts it against itself. v8: and before the
+	-- delivery checks, so a bairro switched off (or a zone edited) between
+	-- the attempt and its retry does not refuse an order that exists. Under the lock, so a
+	-- second call racing the first waits and then finds its order.
+	if place_order.request_id is not null then
+		select * into order_row from public.store_orders o where o.request_id = place_order.request_id;
+
+		if found then
+			return jsonb_build_object('code', order_row.code, 'receipt_token', order_row.receipt_token, 'reserved_until', order_row.reserved_until, 'total', order_row.total, 'delivery_fee', round(order_row.delivery_fee_cents / 100.0, 2));
+		end if;
+	end if;
+
 	-- v7: the delivery. Checked before anything is reserved; the fee is
 	-- settled once the items' subtotal is known.
 	if delivery is not null and jsonb_typeof(delivery) <> 'object' then
@@ -750,23 +948,6 @@ begin
 	end if;
 
 	key_client := private.client_key();
-
-	perform private.release_expired();
-
-	-- H1: one order at a time from here to commit, so two calls cannot both
-	-- pass the counts below. A shop this size closes a few orders a day.
-	perform pg_advisory_xact_lock(hashtext('store:place_order'));
-
-	-- M3: a retry of an attempt that already made an order gets that order
-	-- back, before any limit counts it against itself. Under the lock, so a
-	-- second call racing the first waits and then finds its order.
-	if place_order.request_id is not null then
-		select * into order_row from public.store_orders o where o.request_id = place_order.request_id;
-
-		if found then
-			return jsonb_build_object('code', order_row.code, 'receipt_token', order_row.receipt_token, 'reserved_until', order_row.reserved_until, 'total', order_row.total, 'delivery_fee', round(order_row.delivery_fee_cents / 100.0, 2));
-		end if;
-	end if;
 
 	if (select count(*) from public.store_orders o where o.status = 'pending' and o.phone_key = key_phone) >= private.store_limit('orders_per_phone') then
 		raise exception 'This phone already has orders waiting for payment. Pay one of them first.' using errcode = '22023';
@@ -1489,7 +1670,9 @@ $$;
 
 revoke all on function private.recheck_released(text[]) from public, anon, authenticated;
 
--- From store-orders.sql; the released cards are checked again.
+-- From store-orders.sql; the released cards are checked again. v8: also
+-- deletes the addresses of the orders it expires and of those delivered
+-- more than 30 days ago.
 create or replace function private.release_expired()
 returns void
 language plpgsql
@@ -1514,13 +1697,16 @@ begin
 	select coalesce(array_agg(back.id) filter (where back.kind = 'single'), '{}') into released from back;
 
 	perform private.recheck_released(released);
+
+	perform private.forget_delivered_addresses();
 end;
 $$;
 
 revoke all on function private.release_expired() from public, anon;
 grant execute on function private.release_expired() to authenticated;
 
--- From store-orders.sql; the released cards are checked again.
+-- From store-orders.sql; the released cards are checked again. v8: also
+-- deletes the cancelled order's address, which it no longer needs.
 create or replace function public.cancel_order(order_code text)
 returns jsonb
 language plpgsql
@@ -1551,6 +1737,8 @@ begin
 	select coalesce(array_agg(back.id) filter (where back.kind = 'single'), '{}') into released from back;
 
 	perform private.recheck_released(released);
+
+	perform private.forget_delivered_addresses();
 
 	return jsonb_build_object('code', o.code, 'status', 'cancelled');
 end;
@@ -1739,6 +1927,8 @@ declare
 begin
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.place_order(text[],text,text,text,uuid[],uuid,jsonb)'));
 	if body is null or body not like '%store_limit%' or body not like '%next_order_code%' or body not like '%request_id%' or body not like '%delivery_fee_cents%'
+		or position('if place_order.request_id is not null then' in body) = 0
+		or position('if place_order.request_id is not null then' in body) > position('We do not deliver to this bairro yet.' in body)
 		or to_regprocedure('public.place_order(text[],text,text,text,uuid[],uuid)') is not null
 		or to_regprocedure('public.place_order(text[],text,text,text,uuid[])') is not null
 		or to_regprocedure('public.place_order(text[],text,text,text)') is not null
@@ -1801,13 +1991,33 @@ begin
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('private.release_expired()'));
-	if body is null or body not like '%recheck_released%' then
+	if body is null or body not like '%recheck_released%' or body not like '%forget_delivered_addresses%' then
 		missing := array_append(missing, 'release_expired (store-hardening.sql)');
 	end if;
 
+	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.store_order_deliveries(text[])'));
+	if body is null or body not like '%forget_delivered_addresses%' or to_regprocedure('private.forget_delivered_addresses()') is null then
+		missing := array_append(missing, 'store_order_deliveries (store-hardening.sql)');
+	end if;
+
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.cancel_order(text)'));
-	if body is null or body not like '%recheck_released%' then
+	if body is null or body not like '%recheck_released%' or body not like '%forget_delivered_addresses%' then
 		missing := array_append(missing, 'cancel_order (store-hardening.sql)');
+	end if;
+
+	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('private.forget_delivered_addresses()'));
+	if body is null or body not like '%''expired'', ''cancelled''%' then
+		missing := array_append(missing, 'forget_delivered_addresses (store-hardening.sql)');
+	end if;
+
+	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.store_orders_open()'));
+	if body is null or body not like '%delivery_fee_cents%' or body not like '%bundle_name%' then
+		missing := array_append(missing, 'store_orders_open (store-bundles.sql, then store-hardening.sql)');
+	end if;
+
+	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.store_orders_delivered(integer)'));
+	if body is null or body not like '%delivery_fee_cents%' then
+		missing := array_append(missing, 'store_orders_delivered (store-order-stages.sql, then store-hardening.sql)');
 	end if;
 
 	if cardinality(missing) > 0 then

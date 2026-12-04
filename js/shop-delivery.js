@@ -4,7 +4,7 @@
 // link come from js/order-delivery.js.
 
 import {h} from './dom.js';
-import {addressDelivery, addressLines, deliveryLine, routeUrl} from './order-delivery.js';
+import {addressDeletedText, addressDelivery, addressKeptUntil, addressLines, deliveryLine, routeUrl} from './order-delivery.js';
 
 // The block of an order card, or null for a hand-off. onForget
 // (delivered orders only) offers Delete address, asked once more inline;
@@ -22,6 +22,7 @@ export function deliveryNode(order, {asks = new Map(), onForget = null} = {}) {
 
 	const lines = addressLines(delivery);
 	const route = routeUrl(delivery);
+	const kept = addressKeptUntil(order, delivery);
 	const box = h('div', {class: 'shop-order-delivery', 'data-code': order.code});
 	const status = h('p', {'aria-live': 'polite', class: 'muted shop-order-delivery-status'});
 	const ask = asks.get(order.code) || {asking: false, busy: false, error: ''};
@@ -66,7 +67,8 @@ export function deliveryNode(order, {asks = new Map(), onForget = null} = {}) {
 		box.replaceChildren(
 			h('p', {class: 'shop-order-delivery-line'}, deliveryLine(delivery)),
 			...lines.map((line) => h('p', {class: 'shop-order-address'}, line)),
-			!lines.length && delivery.address_deleted_at ? h('p', {class: 'muted shop-order-address'}, 'Address deleted') : null,
+			kept ? h('p', {class: 'muted shop-order-address-kept'}, kept) : null,
+			!lines.length && delivery.address_deleted_at ? h('p', {class: 'muted shop-order-address'}, addressDeletedText(delivery)) : null,
 			route ? h('p', null, h('a', {class: 'shop-order-route', href: route, rel: 'noopener', target: '_blank'}, 'Open route')) : null,
 			actions.length ? h('div', {class: 'shop-order-actions'}, ...actions) : null,
 			status

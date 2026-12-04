@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import {describe, test} from 'node:test';
 
-import {addressDelivery, addressLines, deliveryFee, deliveryLine, routeUrl} from '../js/order-delivery.js';
+import {addressDeletedText, addressDelivery, addressKeptUntil, addressLines, deliveryFee, deliveryLine, routeUrl} from '../js/order-delivery.js';
 import {saleFields} from '../js/shop.js';
 
 // Intl writes R$ with a no-break space.
@@ -50,5 +50,37 @@ describe('order delivery', () => {
 
 		assert.equal(saleFields({code: 'HTR-0007', delivery: delivery(), items, name: 'Ana', total: 13}).price, 5);
 		assert.equal(saleFields({code: 'HTR-0007', items, name: 'Ana', total: 5}).price, 5, 'a hand-off sale is the total, as before');
+	});
+
+	test('without order.delivery (its call failed), the fee comes from the order list\'s delivery_fee_cents', () => {
+		const card = [{kind: 'single', listing_id: 'c-1', price_brl: 50}];
+
+		assert.equal(deliveryFee({delivery_fee_cents: 800}), 8);
+		assert.equal(deliveryFee({delivery: {method: 'handoff'}, delivery_fee_cents: 800}), 0, 'a delivery read that says hand-off wins');
+		assert.equal(saleFields({code: 'HTR-0008', delivery_fee_cents: 800, items: card, name: 'Ana', total: 58}).price, 50);
+	});
+
+	test('a kit\'s discount stays in the sale, with or without a fee', () => {
+		// Two R$ 30 cards in a kit sold for R$ 50: the total, not the cards' prices.
+		const kit = [{bundle_id: 'k-1', kind: 'single', listing_id: 'c-1', price_brl: 30}, {bundle_id: 'k-1', kind: 'single', listing_id: 'c-2', price_brl: 30}];
+
+		assert.equal(saleFields({code: 'HTR-0009', delivery_fee_cents: 0, items: kit, name: 'Ana', total: 50}).price, 50);
+		assert.equal(saleFields({code: 'HTR-0010', items: kit, name: 'Ana', total: 50}).price, 50, 'an older server sends no fee');
+		assert.equal(saleFields({code: 'HTR-0011', delivery_fee_cents: 800, items: kit, name: 'Ana', total: 58}).price, 50);
+	});
+
+	test('a deleted address says whether the server deleted it 30 days after delivery', () => {
+		assert.equal(addressDeletedText(delivery({address_deleted_at: '2026-12-04T10:00:00Z', address_deleted_auto: true, street: null})), 'Address deleted automatically 30 days after delivery');
+		assert.equal(addressDeletedText(delivery({address_deleted_at: '2026-12-04T10:00:00Z', address_deleted_auto: false, street: null})), 'Address deleted');
+		assert.equal(addressDeletedText(delivery({address_deleted_at: '2026-12-04T10:00:00Z', street: null})), 'Address deleted', 'an older server sends no flag');
+	});
+
+	test('a delivered address says the day it is kept until, and only then', () => {
+		const now = new Date(2026, 11, 4, 12);
+
+		assert.equal(addressKeptUntil({delivered_at: new Date(2026, 11, 4, 12).toISOString()}, delivery(), {now}), 'Address kept until 3 Jan 2027');
+		assert.equal(addressKeptUntil({delivered_at: new Date(2026, 10, 1, 12).toISOString()}, delivery(), {now}), 'Address kept until 1 Dec');
+		assert.equal(addressKeptUntil({delivered_at: null}, delivery(), {now}), null, 'not delivered yet');
+		assert.equal(addressKeptUntil({delivered_at: new Date(2026, 10, 1, 12).toISOString()}, delivery({address_deleted_at: '2026-12-01T00:00:00Z', street: null}), {now}), null, 'already deleted');
 	});
 });

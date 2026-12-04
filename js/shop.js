@@ -525,8 +525,9 @@ export function saleFields(order, {now = new Date()} = {}) {
 		note: others.length ? `HOTARU ${order.code}, with ${others.join(', ')}` : `HOTARU ${order.code}`,
 		out: cards.map((item) => item.listing_id),
 		// A delivery fee (plans/hotaru-delivery-plan.md) is in the order's
-		// total but is not what the cards sold for.
-		price: sealed.length || deliveryFee(order) ? price : Number(order.total),
+		// total but is not what the cards sold for, so it comes off. The
+		// total, not the cards' prices, since a kit's discount is only there.
+		price: sealed.length ? price : Math.round((Number(order.total) - deliveryFee(order)) * 100) / 100,
 		who: order.name,
 	};
 }
