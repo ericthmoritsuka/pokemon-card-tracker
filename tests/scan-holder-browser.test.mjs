@@ -97,8 +97,11 @@ async function open({clock = false, holder = true, record = true, scene = holder
 	return {context, errors, page};
 }
 
+// Drawn at once, not on the camera's next 40 ms tick, which a busy machine
+// runs late: the scanner would go on seeing the scene before.
 const setScene = (page, scene) => page.evaluate((next) => {
 	window.scene = next;
+	window.drawScene();
 }, scene);
 
 const captures = (page) => page.evaluate(async () => (await import('/pokemon-card-tracker/js/scan/view.js')).scanStats.captures);
@@ -160,10 +163,12 @@ const passHand = (page, pile, dxs, ms) => page.evaluate(async ({cards, places, s
 
 	for (const dx of places) {
 		window.scene = {background: 'box', cards, hand: {dx, dy: 0.1, r: 0.3}};
+		window.drawScene();
 		await Promise.all([lookAfter(window.looks), new Promise((resolve) => setTimeout(resolve, step))]);
 	}
 
 	window.scene = {background: 'box', cards};
+	window.drawScene();
 }, {cards: pile, places: dxs, step: ms});
 
 describe('holder mode: cards dropped into a box under a phone held still', () => {
