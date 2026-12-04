@@ -28,6 +28,14 @@ import {fakeRates} from './fake-rates.mjs';
 import {FakeSupabase} from './fake-supabase.mjs';
 import {cardImage, cardVideo, fakeCameraArgs, routeTcgdex, startScanHarness} from './scan-harness.mjs';
 
+// The language the next card the picture settles starts in: the draft
+// session's pick (js/scan/session.js pickedLanguage).
+const sessionPick = (page) => page.evaluate(async () => {
+	const [draft, S] = await Promise.all([import('/pokemon-card-tracker/js/scan/draft.js'), import('/pokemon-card-tracker/js/scan/session.js')]);
+
+	return S.pickedLanguage(await draft.loadSession());
+});
+
 const require = createRequire(import.meta.url);
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
 
@@ -365,6 +373,8 @@ describe('scanner', () => {
 
 		await openTile(page, 0);
 		assert.match(await text(page, '#scan-wish-line'), /Member A wants this card\./);
+		// Near Mint to start (Eric, 2026-12-04).
+		assert.equal(await page.locator('#scan-condition').inputValue(), 'Near Mint');
 		assert.equal(await page.getAttribute(`#scan-finish-${NORMAL}`, 'aria-pressed'), 'true');
 		await page.click(`#scan-finish-${REVERSE}`);
 		assert.equal(await page.getAttribute(`#scan-finish-${REVERSE}`, 'aria-pressed'), 'true');
@@ -376,6 +386,8 @@ describe('scanner', () => {
 		await page.screenshot({path: `${SHOTS}/scan-confirm-wish.png`});
 		await page.click('#scan-sheet-close');
 		assert.equal((await tiles(page))[0].finish, 'REV');
+		// The pick is this session's: kept with the tray, for its next cards.
+		await until(async () => (await sessionPick(page)) === 'fr', 5000, 'French kept as this session\'s pick');
 		await closeApp(app);
 
 		// ---------------------------------------------------- launch 3: Spinarak, twice
@@ -501,7 +513,9 @@ describe('scanner', () => {
 			[PIKACHU, 'pt', NORMAL],
 			...spinarakLanguage.map((code) => [SPINARAK, code, NORMAL]),
 		].sort());
-		assert.ok(saved.every((entry) => entry.catalog === 'international' && !entry.condition));
+		assert.ok(saved.every((entry) => entry.catalog === 'international' && entry.condition === 'Near Mint'), 'Near Mint by default (Eric, 2026-12-04)');
+		// The tray emptied: the next session starts in Portuguese again.
+		assert.equal(await sessionPick(page), 'pt');
 		await page.screenshot({path: `${SHOTS}/scan-saved.png`});
 
 		// Undo session removes exactly those four.

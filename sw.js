@@ -167,6 +167,8 @@ const SHELL = [
 	'js/checklists-view.js',
 	'js/checklists.js',
 	'js/collection.js',
+	'js/condition-backfill.js',
+	'js/copy-defaults.js',
 	'js/copy-sheet.js',
 	'js/corners.js',
 	'js/dom.js',

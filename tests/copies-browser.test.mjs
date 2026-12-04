@@ -575,7 +575,7 @@ describe('copies on card detail', () => {
 		assert.equal(await page.locator('#copy-sheet-title').textContent(), 'Add a copy');
 		assert.equal(await page.locator('#copy-language').inputValue(), 'pt', 'the language the card is viewed in');
 		assert.equal(await page.locator('#copy-finish').inputValue(), variantOf(pt, 'Normal'), 'the plain print first');
-		assert.equal(await page.locator('#copy-condition').inputValue(), '');
+		assert.equal(await page.locator('#copy-condition').inputValue(), 'Near Mint', 'Near Mint first (Eric, 2026-12-04)');
 		await page.screenshot({path: '/tmp/copies-add-sheet.png'});
 
 		await page.fill('#copy-count', '25');
@@ -615,6 +615,31 @@ describe('copies on card detail', () => {
 		// Undo on the toast takes back what was just added.
 		await page.locator('.toast', {hasText: 'Added 1 English copy.'}).locator('button', {hasText: 'Undo'}).click();
 		await page.waitForSelector('.copies-head h3:has-text("Your copies (3)")');
+		await done();
+	});
+
+	test('Add a copy starts in Near Mint and Portuguese whatever language the card is viewed in; a Japanese record keeps Japanese (Eric, 2026-12-04)', async () => {
+		const {done, page} = await phone();
+
+		await page.goto(url(`cards/en/${en.id}`));
+		await page.waitForSelector('#copy-add');
+		await page.click('#copy-add');
+		await page.waitForSelector('#copy-sheet[open]');
+		assert.equal(await page.locator('#copy-language').inputValue(), 'pt');
+		assert.equal(await page.locator('#copy-condition').inputValue(), 'Near Mint');
+		await page.click('#copy-add-save');
+		await page.waitForSelector('.copies-head h3:has-text("Your copies (1)")');
+
+		const [entry] = await entries(page);
+
+		assert.deepEqual([entry.language, entry.condition], ['pt', 'Near Mint']);
+
+		await page.goto(url('cards/ja/tst1-020'));
+		await page.waitForSelector('#copy-add');
+		await page.click('#copy-add');
+		await page.waitForSelector('#copy-sheet[open]');
+		assert.equal(await page.locator('#copy-language').inputValue(), 'ja', 'no Portuguese print on a Japanese record');
+		assert.equal(await page.locator('#copy-condition').inputValue(), 'Near Mint');
 		await done();
 	});
 
