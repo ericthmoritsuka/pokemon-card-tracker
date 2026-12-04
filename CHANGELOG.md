@@ -15,6 +15,20 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-03 (v140)
+
+- **v140:** brightness beside the torch. `68d70aa` `83aac0c`
+  - New (Eric asked for a torch dimmer; a web page can only turn the torch on or off): where the camera offers exposure
+    compensation, a sun beside the torch opens a strip with a slider in the camera's steps, a step either side, and the
+    value in EV. Exposure stays continuous (manual exposure gave black frames on some phones, the note removed in
+    `512f2ed`). Each lens starts at 0 and keeps its own value (`card-tracker:scan-brightness`); tap to focus keeps it.
+  - New: a camera without exposure compensation shows no sun, and This camera says why; `cameraDetails` logs the range,
+    step, and setting.
+  - Changed: the chips at the camera's foot keep 8 px clear of the holder chip; on a narrow phone the lens chip goes up
+    a row and the strip sits above it.
+  - Suite: 191 files, 2,789 pass, 3 fail at -P 3 (scan-holder #1, scan-retry #10, shop-orders #15), all 3 files pass
+    alone. scan-holder #1 fails 2 of 3 under load on c59093b too.
+
 ### 2026-12-03 (v139)
 
 - **v139:** the card shows while it is read, a lens button over the camera, and the camera's numbers. `40e3ccc` `a2c2889` `b7c1849` `89dbde8`
