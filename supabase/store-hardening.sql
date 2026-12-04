@@ -69,13 +69,16 @@ $$;
 -- zones, replaces place_order(..., request_id uuid) with place_order(...,
 -- request_id uuid, delivery jsonb default null), and replaces order_status
 -- (store-bundles.sql) to say each order's delivery fee.
+-- Version 8 (Eric, 2026-12-04: LGPD) deletes a delivered order's address
+-- by itself 30 days after delivery (private.forget_delivered_addresses),
+-- called from release_expired and store_order_deliveries.
 create or replace function private.store_hardening_version()
 returns int
 language sql
 immutable
 set search_path = ''
 as $$
-	select 7;
+	select 8;
 $$;
 
 revoke all on function private.store_hardening_version() from public, anon, authenticated;
@@ -263,6 +266,42 @@ alter table public.store_orders add column if not exists delivery_number text;
 alter table public.store_orders add column if not exists delivery_complement text;
 alter table public.store_orders add column if not exists delivery_reference text;
 alter table public.store_orders add column if not exists delivery_address_deleted_at timestamptz;
+-- v8: true when forget_delivered_addresses deleted it (30 days after
+-- delivery), false or null when the owner clicked Delete address.
+alter table public.store_orders add column if not exists delivery_address_deleted_auto boolean;
+
+-- v8: the orders whose address can still be deleted, so the lazy check on
+-- every call reads only those.
+create index if not exists store_orders_address_kept on public.store_orders (delivered_at)
+	where delivery_method = 'address' and delivery_address_deleted_at is null;
+
+-- v8 (LGPD): nulls the address lines of every order delivered more than 30
+-- days ago, exactly what forget_order_address nulls, and marks it
+-- automatic. The bairro, zone, and fee stay. delivered_at is set once, by
+-- mark_delivered (store-orders.sql), and never cleared, so it is the day
+-- of delivery. No cron on this project: release_expired (every public
+-- call) and store_order_deliveries (the Shop's Orders tab) run it.
+create or replace function private.forget_delivered_addresses()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	n integer;
+begin
+	update public.store_orders o
+	set delivery_street = null, delivery_number = null, delivery_complement = null, delivery_reference = null,
+		delivery_address_deleted_at = now(), delivery_address_deleted_auto = true
+	where o.delivery_method = 'address' and o.delivery_address_deleted_at is null
+		and o.status = 'paid' and o.delivered_at < now() - interval '30 days';
+
+	get diagnostics n = row_count;
+	return n;
+end;
+$$;
+
+revoke all on function private.forget_delivered_addresses() from public, anon, authenticated;
 
 -- Public: the active zones (bairro, zone, fee only), the note, and the
 -- free-delivery amount. HOTARU offers delivery only when a zone is listed.
@@ -449,13 +488,14 @@ $$;
 
 -- The delivery and address of the orders named, for the Shop's Orders tab:
 -- {code: {method, bairro, zone, fee_cents, street, number, complement,
--- reference, address_deleted_at}}. Hand-off orders are left out. Its own
+-- reference, address_deleted_at, address_deleted_auto}}. v8: first deletes
+-- the addresses delivered more than 30 days ago. Hand-off orders are left out. Its own
 -- call rather than fields on store_orders_open and store_orders_delivered,
 -- which older scripts write again (as store-order-stages.sql explains).
 create or replace function public.store_order_deliveries(codes text[])
 returns jsonb
 language plpgsql
-stable
+volatile
 security definer
 set search_path = ''
 as $$
@@ -468,6 +508,8 @@ begin
 		raise exception 'Ask about 1 to 500 orders.' using errcode = '22023';
 	end if;
 
+	perform private.forget_delivered_addresses();
+
 	return coalesce((
 		select jsonb_object_agg(o.code, jsonb_build_object(
 			'method', o.delivery_method,
@@ -478,7 +520,8 @@ begin
 			'number', o.delivery_number,
 			'complement', o.delivery_complement,
 			'reference', o.delivery_reference,
-			'address_deleted_at', o.delivery_address_deleted_at
+			'address_deleted_at', o.delivery_address_deleted_at,
+			'address_deleted_auto', coalesce(o.delivery_address_deleted_auto, false)
 		))
 		from public.store_orders o
 		where o.code = any (codes) and o.delivery_method = 'address'
@@ -1489,7 +1532,8 @@ $$;
 
 revoke all on function private.recheck_released(text[]) from public, anon, authenticated;
 
--- From store-orders.sql; the released cards are checked again.
+-- From store-orders.sql; the released cards are checked again. v8: also
+-- deletes the addresses delivered more than 30 days ago.
 create or replace function private.release_expired()
 returns void
 language plpgsql
@@ -1514,6 +1558,8 @@ begin
 	select coalesce(array_agg(back.id) filter (where back.kind = 'single'), '{}') into released from back;
 
 	perform private.recheck_released(released);
+
+	perform private.forget_delivered_addresses();
 end;
 $$;
 
@@ -1801,8 +1847,13 @@ begin
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('private.release_expired()'));
-	if body is null or body not like '%recheck_released%' then
+	if body is null or body not like '%recheck_released%' or body not like '%forget_delivered_addresses%' then
 		missing := array_append(missing, 'release_expired (store-hardening.sql)');
+	end if;
+
+	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.store_order_deliveries(text[])'));
+	if body is null or body not like '%forget_delivered_addresses%' or to_regprocedure('private.forget_delivered_addresses()') is null then
+		missing := array_append(missing, 'store_order_deliveries (store-hardening.sql)');
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.cancel_order(text)'));

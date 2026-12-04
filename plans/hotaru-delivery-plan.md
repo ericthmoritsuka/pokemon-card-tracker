@@ -38,9 +38,22 @@ limits, kits); `store_settings` (`store-consignment.sql`, one row); `order_statu
 1. **Privacy (LGPD).** Only the owner reads an address: never a visitor, never a public page, and
    not the buyer's Meus pedidos, which shows neither name nor phone today and so shows no address
    either (it shows the method and the fee). The browser does not keep the address after the order
-   closes. The Shop has **Delete address** on an order that is over. No delivery origin is stored
+   closes. The Shop has **Delete address** on an order that is over, and the server deletes a
+   delivered order's address by itself 30 days after delivery (decision 1a). No delivery origin is stored
    anywhere: the route link lets Maps start from the phone's own location, and Eric's home address
    appears nowhere in code, SQL, plans, tests, or commits.
+1. **1a. Automatic deletion (Eric, 2026-12-04; store-hardening.sql version 8).** 30 days after an
+   order is Delivered, `private.forget_delivered_addresses()` nulls exactly what Delete address
+   nulls (street, number, complement, reference), sets `delivery_address_deleted_at`, and sets
+   `delivery_address_deleted_auto = true`. Bairro, zone, and fee stay. The clock is
+   `store_orders.delivered_at`, which `mark_delivered` sets once and nothing clears. Only paid,
+   delivered orders are touched; pending, paid-but-undelivered, cancelled, and expired orders are
+   not. No pg_cron: it runs lazily, like expiry, from `private.release_expired()` (every public
+   call: `place_order`, `order_status`, and the others that already call it) and from
+   `store_order_deliveries` (the Shop's Orders tab), over a partial index of the addresses still
+   kept. The Shop reads "Address kept until <date>" under a delivered address and "Address deleted
+   automatically 30 days after delivery" once the server has deleted it ("Address deleted" after
+   a manual delete).
 1. **Where zones are edited: HOTARU's `admin.html`, a new Entrega tab.** That is where Eric already
    manages what the store shows (sealed products, featured, blog); the tracker's Shop handles cards,
    kits, consignment, and orders. The Shop reads deliveries but does not edit zones.
@@ -167,7 +180,6 @@ fee is not what the cards sold for.
 - No distance or map lookup: the fee is the bairro's zone, nothing more.
 - No delivery scheduling: the note tells buyers the days and times, and Eric arranges the rest by
   phone, as today.
-- No automatic deletion of addresses yet (section 9, decision 4).
 
 ## 8. Files
 
@@ -195,9 +207,9 @@ quintas, depois das 18h". Empty shows nothing.
 **3. Free delivery from what amount?** On the items' subtotal, fee excluded. Example: R$ 100,00.
 Empty means never free.
 
-**4. Address retention.** Delete address exists on delivered orders (and on cancelled or expired
-ones in SQL). Should addresses also be deleted automatically N days after Delivered (for example,
-30)? That would be a scheduled job or a sweep inside an owner call; not built until he says.
+**4. Address retention.** Decided 2026-12-04: deleted automatically 30 days after Delivered
+(decision 1a, version 8). Tested by `tests/store-address-autodelete-sql-check.sh`, which also
+upgrades a version 7 database.
 
 **Steps for Eric:** run `store-hardening.sql`; optionally run the suggested seed; edit the zones,
 note, and free amount in admin's Entrega tab; turn on the bairros he delivers to.

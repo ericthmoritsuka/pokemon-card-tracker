@@ -1135,6 +1135,26 @@ describe('Shop orders', () => {
 		await context.close();
 	});
 
+	// store-hardening.sql v8 (Eric, 2026-12-04, LGPD): the server deletes a
+	// delivered address 30 days after delivery.
+	test('a delivered address says the day it is kept until, and one the server deleted says so', async () => {
+		const base = openOrders()[0];
+		const kept = {...base, code: 'HTR-0005', delivered_at: hours(-3), id: '00000000-0000-4000-8000-000000000005', total: 17};
+		const gone = {...base, code: 'HTR-0006', delivered_at: hours(-24 * 29), id: '00000000-0000-4000-8000-000000000006', total: 17};
+		const deliveries = {'HTR-0005': boaVista(), 'HTR-0006': {...boaVista(), address_deleted_at: hours(-1), address_deleted_auto: true, complement: null, number: null, reference: null, street: null}};
+		const {context, errors, page} = await ownerPhone({delivered: [kept, gone], deliveries});
+
+		await openShop(page);
+		await showStage(page, 'delivered');
+		await order(page, 'HTR-0005').locator('.shop-order-address-kept').waitFor(TIMEOUT);
+		assert.match(await text(order(page, 'HTR-0005').locator('.shop-order-address-kept')), /^Address kept until \d{1,2} [A-Z][a-z]{2}( \d{4})?$/);
+		assert.equal(await text(order(page, 'HTR-0006').locator('.shop-order-address')), 'Address deleted automatically 30 days after delivery');
+		assert.equal(await order(page, 'HTR-0006').locator('.shop-order-address-kept').count(), 0);
+		assert.equal(await order(page, 'HTR-0006').locator('.shop-order-forget').count(), 0);
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
 	// A card's record arriving after the orders were drawn redraws them
 	// (refreshOrderFinishes); the open "Delete this address for good?" stays
 	// open through it and still deletes (2026-12-04).
