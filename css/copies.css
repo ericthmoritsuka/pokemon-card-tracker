@@ -122,7 +122,9 @@ button.copy-row:has(.copy-title),
 	color: inherit;
 	display: inline;
 	font-size: inherit;
-	white-space: nowrap;
+	/* A long binder name wraps rather than pushing the page sideways at
+	   360 px; a short place still fits on one line. */
+	white-space: normal;
 	width: auto;
 }
 
