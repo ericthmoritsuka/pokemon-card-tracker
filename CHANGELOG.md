@@ -15,6 +15,17 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-04 (v142)
+
+- **v142:** Shop order lines name a copy's finish every time. `69d7a77` `4815b17` `e592779`
+  - Fixed: a copy listed without a finish is named on its order line by the card's only priced finish, as the Shop's
+    price rows name it, once the card's record is read. The orders were drawn once, so the line named it only when
+    the record was read first (`refreshOrderFinishes`). Found by shop-orders-browser failing alone after v141.
+  - Tests: the scripted card drops in the scanner browser tests move on after 60 ms or at the scanner's second look,
+    so a busy machine no longer shows a card standing still in mid-air; the blurred-capture checks read the wait in
+    the page (`a2c733e` `f19451d`, tests only, on master since `d7d26e7`).
+  - Suite: 192 files, 2,789 pass, 12 fail at -P 3, all in photos-browser (its load cascade), which passes alone.
+
 ### 2026-12-03 (v141)
 
 - **v141:** delivery by bairro in Shop orders, for HOTARU's local delivery (`plans/hotaru-delivery-plan.md`). `748200f`
