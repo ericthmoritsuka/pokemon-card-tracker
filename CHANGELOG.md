@@ -15,6 +15,24 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-04 (v145)
+
+- **v145:** One pocket per form, safer account switch, settings that agree, faster sync, phone fixes. `cc31a68` `34142d3` `18dd3b2` `057c586` `6da3349` `5a2e71a` `311d1b8` `aec62ff` `77c0221` `231e8e9` `54ac913` `5181f09` `bf7c328` `c9ef652` `0f6e1f2` `42b7681` `16a2ece` `22aa28c`
+  - New (Eric's Meowstic #678 and Pyroar #668): a checklist binder's "One pocket per form" switch gives ♂ and ♀ (and
+    Alolan, Galarian, Hisuian, Paldean forms) a pocket each, side by side (`js/forms.js`). Gender for Meowstic and Pyroar
+    comes from a table of card ids judged from the art (TCGdex marks none); a copy whose form is unknown goes in the first
+    pocket, and a stored form pocket is kept while another phone's card index catches up. Older apps ignore `forms`.
+  - Fixed (whole-app review): a sync never merges a phone document that belongs to another account (`belongsTo` in
+    `js/sync.js`), and a failed account switch is retried at the next trigger. Settings with equal stamps are decided by
+    content and stamped after both, so phones on v143 and v145 converge instead of rewriting each other.
+  - Faster: a sync merge skips serializing entries equal on both sides (about 2.5x on 3000 copies), and search folds
+    each distinct text once. Binders save only changed Pokédex records.
+  - Fixed at 360 px: the card page no longer scrolls sideways on a long binder name, the Shop tabs keep the Orders count
+    inside, and the Shop's delivery box no longer shows the text "null" (since v141).
+  - SQL v8 (still to run by Eric): a retried checkout whose order expired or was cancelled places a new order;
+    order_status names each item's listing_id.
+  - Suite: 200 files, 194 pass at -P 3; six browser files lost Chromium together under load and pass alone.
+
 ### 2026-12-04 (v144)
 
 - **v144:** Condition filter, steady rule collections, list binder fix, buyer address cleanup. `d19b22c` `7cc4a2a` `adb8411` `465a702` `97eeccc` `2e2fe73` `c17b881` `1e4a55d` `7686402` `f0cb8ec`
