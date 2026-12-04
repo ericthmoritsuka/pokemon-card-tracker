@@ -191,6 +191,7 @@ select t.err($$select delivery_street from public.store_orders$$, '42501', 'PRIV
 select t.err($$select public.store_order_deliveries(array['HTR-0001'])$$, '42501', 'PRIVACY: a visitor cannot call the owner''s delivery read');
 select t.ok((select bool_and(not (o::text ~* 'aurora|street|reference|complement|perto da ponte')) from jsonb_array_elements(public.order_status(array[(select (j ->> 'receipt_token')::uuid from t.v where k = 'd1')])) o), 'PRIVACY: the buyer''s order page carries no address');
 select t.ok((select (o ->> 'delivery_fee')::numeric = 8 and o ->> 'delivery_method' = 'address' from jsonb_array_elements(public.order_status(array[(select (j ->> 'receipt_token')::uuid from t.v where k = 'd1')])) o), 'PRIVACY: the buyer''s order page says the method and fee');
+select t.ok((select bool_and(i ->> 'listing_id' is not null) and count(*) > 0 from jsonb_array_elements(public.order_status(array[(select (j ->> 'receipt_token')::uuid from t.v where k = 'd1')])) o, jsonb_array_elements(o -> 'items') i), 'STATUS: the buyer''s order page names each item''s listing_id');
 set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
 select t.err($$select public.store_order_deliveries(array['HTR-0001'])$$, '42501', 'PRIVACY: a non-owner cannot read deliveries');
