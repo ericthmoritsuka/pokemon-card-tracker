@@ -249,6 +249,22 @@ describe('planImport', () => {
 		assert.equal(third.cards[0].language, 'en');
 	});
 
+	test('a copy imported before import stamps keeps a language corrected in the app', () => {
+		const at = '2026-09-01T10:00:00.000Z';
+		const old = {...row(1, {language: 'pt'}), created_at: at, deleted_at: null, id: 'old-copy', updated_at: at};
+		const edited = stampEntry(old, {...old, language: 'en', language_source: 'manual', updated_at: '2026-09-05T10:00:00.000Z'});
+
+		assert.equal(Object.keys(edited.field_stamps).some((key) => key.startsWith('import:')), false, 'built with no import stamps');
+
+		const again = planImport([edited], [row(1, {language: 'pt'})], {now: NOW});
+
+		assert.equal(again.cards[0].language, 'en', 'the hand-set language stays');
+
+		const untouched = planImport([old], [row(1, {language: 'en'})], {now: NOW});
+
+		assert.equal(untouched.cards[0].language, 'en', 'a copy with no field stamp takes the import');
+	});
+
 	test('new rows keep the export order, one millisecond apart', async () => {
 		const rows = [row(3), row(1), row(2)];
 		const {cards} = planImport([], rows, {ids: await idsFor(rows), now: NOW});

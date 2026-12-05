@@ -654,11 +654,21 @@ const blank = (value) => value === undefined || value === null || value === '';
 // variant_id and finish_raw go together: a copy holding a variant keeps no
 // raw finish, and language_source follows language.
 function importTakes(existing, next) {
-	const handEdited = (key) => {
-		const stamp = fieldStamp(existing, key);
-		const wrote = fieldStamp(existing, `import:${key}`);
+	// A field with its own stamp (changed after the copy's history began)
+	// is hand-edited unless an import wrote it at or after that stamp. A copy
+	// imported before import stamps existed has none, so any stamped field
+	// counts as a hand edit; a field with no stamp still takes the import.
+	const own = (key) => {
+		const stamps = existing.field_stamps;
+		const value = stamps && typeof stamps === 'object' ? stamps[key] : null;
 
-		return Boolean(stamp && wrote) && Date.parse(stamp) > Date.parse(wrote);
+		return value && fieldStamp(existing, key) === value ? value : null;
+	};
+	const handEdited = (key) => {
+		const stamp = own(key);
+		const wrote = own(`import:${key}`);
+
+		return Boolean(stamp) && (!wrote || Date.parse(stamp) > Date.parse(wrote));
 	};
 	const out = {};
 
