@@ -510,6 +510,73 @@ insert into t.v select 'cpc5', public.place_order(t.cards(27, 40), 'Eva', 'p4');
 select t.ok((select j ? 'code' from t.v where k = 'cpc5'), 'CARDS: no client key (SQL Editor) is not limited');
 rollback;
 
+-- ================================== CFIP (client_key uses cf-connecting-ip)
+
+-- A client can send its own X-Forwarded-For, so its first entry is forged
+-- at will; Cloudflare's cf-connecting-ip is not. Two requests with
+-- different forged first entries but one cf-connecting-ip are one client,
+-- for orders_per_client and cards_per_client. Without cf-connecting-ip the
+-- first x-forwarded-for entry is the client, as before. Rolled back.
+begin;
+update public.store_listings set status = 'available', order_id = null where kind = 'single' and status = 'reserved';
+update public.store_orders set status = 'cancelled' where status = 'pending';
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(1, 40));
+create function t.msg(stmt text) returns text language plpgsql as $$
+begin
+	execute stmt;
+	return null;
+exception when others then
+	return sqlstate || ' ' || sqlerrm;
+end $$;
+grant execute on function t.msg(text) to anon;
+set local role anon;
+delete from t.v where k like 'cf%';
+
+-- orders_per_client: two orders under one real address, the third refused
+-- although each request forged a new first x-forwarded-for entry.
+set local request.headers = '{"cf-connecting-ip": "192.0.2.50", "x-forwarded-for": "10.1.1.1, 192.0.2.50"}';
+insert into t.v select 'cf1', public.place_order(t.cards(1, 1), 'Fabi', 'f1');
+set local request.headers = '{"cf-connecting-ip": "192.0.2.50", "x-forwarded-for": "10.2.2.2, 192.0.2.50"}';
+insert into t.v select 'cf2', public.place_order(t.cards(2, 2), 'Fabi', 'f2');
+select t.ok((select count(*) = 2 from t.v where k in ('cf1', 'cf2') and j ? 'code'), 'CFIP: two orders under one cf-connecting-ip go through');
+set local request.headers = '{"cf-connecting-ip": "192.0.2.50", "x-forwarded-for": "10.3.3.3, 192.0.2.50"}';
+select t.ok(t.msg($$select public.place_order(t.cards(3, 3), 'Fabi', 'f3')$$) = '22023 This connection already has orders waiting for payment. Pay one of them first.', 'CFIP: a forged x-forwarded-for does not escape orders_per_client');
+rollback;
+
+begin;
+update public.store_listings set status = 'available', order_id = null where kind = 'single' and status = 'reserved';
+update public.store_orders set status = 'cancelled' where status = 'pending';
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(1, 40));
+create function t.msg(stmt text) returns text language plpgsql as $$
+begin
+	execute stmt;
+	return null;
+exception when others then
+	return sqlstate || ' ' || sqlerrm;
+end $$;
+grant execute on function t.msg(text) to anon;
+set local role anon;
+delete from t.v where k like 'cf%';
+
+-- cards_per_client: 15 cards under one real address, then 6 more under a
+-- new forged first entry are refused.
+set local request.headers = '{"cf-connecting-ip": "192.0.2.51", "x-forwarded-for": "10.4.4.4"}';
+insert into t.v select 'cf3', public.place_order(t.cards(1, 15), 'Gil', 'g1');
+select t.ok((select j ? 'code' from t.v where k = 'cf3'), 'CFIP: 15 cards under one cf-connecting-ip go through');
+set local request.headers = '{"cf-connecting-ip": "192.0.2.51", "x-forwarded-for": "10.5.5.5"}';
+select t.ok(t.msg($$select public.place_order(t.cards(16, 21), 'Gil', 'g2')$$) = '22023 This connection is holding too many cards in unpaid orders. Pay one of them first.', 'CFIP: a forged x-forwarded-for does not escape cards_per_client');
+
+-- No cf-connecting-ip (or an empty one): the first x-forwarded-for entry
+-- is the client, as before, so a different entry is a different client
+-- and the same entry is the same one.
+set local request.headers = '{"x-forwarded-for": "198.51.100.30, 192.0.2.51"}';
+insert into t.v select 'cf4', public.place_order(t.cards(22, 22), 'Hugo', 'h1');
+set local request.headers = '{"cf-connecting-ip": "", "x-forwarded-for": "198.51.100.30"}';
+insert into t.v select 'cf5', public.place_order(t.cards(23, 23), 'Hugo', 'h2');
+select t.ok((select count(*) = 2 from t.v where k in ('cf4', 'cf5') and j ? 'code'), 'CFIP: without cf-connecting-ip, x-forwarded-for still names the client');
+select t.ok(t.msg($$select public.place_order(t.cards(24, 24), 'Hugo', 'h3')$$) = '22023 This connection already has orders waiting for payment. Pay one of them first.', 'CFIP: without cf-connecting-ip, orders_per_client counts by x-forwarded-for as before');
+rollback;
+
 -- ================================================ kits with sealed units
 
 -- Eric, 2026-11-30: a kit mixes cards and sealed units in any proportion,

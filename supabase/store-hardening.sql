@@ -104,7 +104,8 @@ revoke all on function private.store_hardening_version() from public, anon, auth
 --   orders_per_phone    pending orders one phone (digits and letters only,
 --                       lowercased) may hold
 --   orders_per_client   pending orders one client (a salted hash of the
---                       first x-forwarded-for address) may hold
+--                       cf-connecting-ip address, else the first
+--                       x-forwarded-for address) may hold
 --   cards_per_client    cards one client's pending orders together may
 --                       hold (v9), so a few connections cannot fill
 --                       reserved_cards with unpaid orders
@@ -141,7 +142,10 @@ revoke all on private.store_secret from public, anon, authenticated;
 -- H1: who is ordering, without storing who it is. The phone key strips
 -- everything but letters and digits ("(81) 9 9999-0000" and "81999990000"
 -- are one buyer; HOTARU also takes a ramal, so letters stay). The client
--- key is null when PostgREST passes no address, as in the SQL Editor.
+-- key hashes cf-connecting-ip, which Cloudflare sets to the real address
+-- and a client cannot forge, and falls back to the first x-forwarded-for
+-- entry (which a client can forge) only when that header is absent. It is
+-- null when PostgREST passes no address, as in the SQL Editor.
 alter table public.store_orders add column if not exists phone_key text;
 alter table public.store_orders add column if not exists client_key text;
 
@@ -178,7 +182,13 @@ begin
 			headers := null;
 	end;
 
-	address := nullif(btrim(split_part(coalesce(headers->>'x-forwarded-for', ''), ',', 1)), '');
+	-- Cloudflare sets cf-connecting-ip to the real address and overwrites any
+	-- value the client sends; the first x-forwarded-for entry is the
+	-- client's to forge (supabase discussion 34647), so it is used only when
+	-- cf-connecting-ip is absent or empty.
+	address := coalesce(
+		nullif(btrim(coalesce(headers->>'cf-connecting-ip', '')), ''),
+		nullif(btrim(split_part(coalesce(headers->>'x-forwarded-for', ''), ',', 1)), ''));
 
 	if address is null then
 		return null;
@@ -2002,6 +2012,11 @@ begin
 		or to_regprocedure('public.place_order(text[],text,text,text)') is not null
 	then
 		missing := array_append(missing, 'place_order (store-bundles.sql, then store-hardening.sql)');
+	end if;
+
+	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('private.client_key()'));
+	if body is null or body not like '%cf-connecting-ip%' then
+		missing := array_append(missing, 'client_key (store-hardening.sql)');
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.store_catalog()'));

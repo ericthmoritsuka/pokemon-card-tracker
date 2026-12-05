@@ -4814,8 +4814,9 @@ store-hardening. The decisions:
 
 - **H1, what a visitor can reserve.** `place_order` refuses (22023, a short English message, as
   its other refusals) a third pending order from one phone (letters and digits only, lowercased,
-  since HOTARU takes a ramal), a third from one client (a salted SHA-256 of the first
-  `x-forwarded-for` address; the address itself is never stored), and any order that would put
+  since HOTARU takes a ramal), a third from one client (a salted SHA-256 of the
+  `cf-connecting-ip` address, which Cloudflare sets and a client cannot forge, else of the first
+  `x-forwarded-for` address, which a client can; the address itself is never stored), and any order that would put
   more than 60 cards in pending orders altogether. A lock makes concurrent orders count one at a
   time. The numbers live in `private.store_limit`. The 48-hour hold stays, because HOTARU's pages
   promise it. What is left: an attacker with many addresses and phones can still fill the 60, so
