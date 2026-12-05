@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs every store script in the order Eric ran them, then
 # supabase/store-hardening.sql twice, against a throwaway Postgres container,
-# and checks each review fix (H1, H2, H3, M4, M5, M6, the developer review M3, and the v8 stale request, the v9 card limit, the cf-connecting-ip client key, and receipted orders that never expire) failing before and
+# and checks each review fix (H1, H2, H3, M4, M5, M6, the developer review M3, and the v8 stale request, the v9 card limit, the cf-connecting-ip client key, receipted orders that never expire, and released copies Not for sale or starred) failing before and
 # passing after (tests/store-hardening-sql-check.sql). Needs Docker or
 # Podman. Nothing touches the real Supabase project. The errors it prints
 # from store-orders.sql ("store-hardening.sql has run") are the refusal it
@@ -100,6 +100,10 @@ mutation_check PAID 's/o\.reserved_until < now() and o\.receipt_at is null/o.res
 
 # Revival: mark_paid no longer revives an expired order.
 mutation_check PAID "s/if o.status = 'expired' then/if false then/"
+
+# Released copies: recheck_released puts back a copy set Not for sale, or one of a starred card.
+mutation_check RELEASE "s/if entry -> 'for_sale' = 'false'::jsonb/if false and entry -> 'for_sale' = 'false'::jsonb/"
+mutation_check RELEASE "s/= any (favorites))/= any ('{}'::text[]))/"
 
 # Kits with sealed units (Eric, 2026-11-30): save_bundle refuses sealed units again.
 mutation_check SEALED "s/or (l.kind = 'sealed' and (l.status = 'available'/or (false and (l.status = 'available'/"

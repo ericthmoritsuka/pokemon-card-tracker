@@ -1639,6 +1639,15 @@ grant execute on function public.store_sync(jsonb, boolean) to authenticated;
 -- owner, setup.sql), with every other copy on sale, reserved, or sold
 -- counted as leaving; one that fails is withdrawn instead. Same rules and
 -- key as store_sync above. Returns how many were withdrawn.
+-- v9: it also applies the client's listed rule (js/shop.js: listed =
+-- spares whose for_sale is not false, plus copies marked true; a spare is
+-- never a favorite, js/wishlist.js favoriteCards), which store_sync leaves
+-- to the client because the client sends only what it lists. A released
+-- copy Eric set Not for sale (for_sale false), or a copy of a starred card
+-- (any live copy with is_favorite true under the same catalog and card_id)
+-- not itself marked For sale, is withdrawn rather than put back on sale,
+-- so a copy comes back only if the Shop would list it now. Strict only:
+-- it can withdraw, never list.
 create or replace function private.recheck_released(released text[])
 returns int
 language plpgsql
@@ -1651,6 +1660,7 @@ declare
 	live jsonb;
 	counts jsonb;
 	held text[];
+	favorites text[];
 	leaving jsonb := '{}';
 	pulled text[] := '{}';
 	listing_id text;
@@ -1686,6 +1696,13 @@ begin
 	cross join lateral jsonb_array_elements(case when jsonb_typeof(b.value -> 'slots') = 'array' then b.value -> 'slots' else '[]' end) s
 	where private.listing_invariant_live(b.value) and coalesce(s.value ->> 'entry_id', '') <> '';
 
+	-- v9: the starred cards, as js/wishlist.js favoriteKey (catalog, empty
+	-- is 'international', and card_id).
+	select coalesce(array_agg(distinct coalesce(nullif(c.value ->> 'catalog', ''), 'international') || '|' || (c.value ->> 'card_id')), '{}')
+	into favorites
+	from jsonb_array_elements(cards) c
+	where private.listing_invariant_live(c.value) and c.value -> 'is_favorite' = 'true'::jsonb;
+
 	-- Every other copy out of the house: on sale, in an order, or sold.
 	for listing_id in
 		select l.id from public.store_listings l
@@ -1699,6 +1716,16 @@ begin
 		entry := live -> listing_id;
 
 		if entry is null then
+			pulled := pulled || listing_id;
+
+			continue;
+		end if;
+
+		-- v9: taken off sale, or a favorite not marked For sale.
+		if entry -> 'for_sale' = 'false'::jsonb
+			or (entry -> 'for_sale' is distinct from 'true'::jsonb
+				and (coalesce(nullif(entry ->> 'catalog', ''), 'international') || '|' || (entry ->> 'card_id')) = any (favorites))
+		then
 			pulled := pulled || listing_id;
 
 			continue;
@@ -2170,6 +2197,11 @@ begin
 		or to_regprocedure('public.store_sync(jsonb)') is not null
 	then
 		missing := array_append(missing, 'store_sync (store-hardening.sql)');
+	end if;
+
+	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('private.recheck_released(text[])'));
+	if body is null or body not like '%''for_sale'' = ''false''::jsonb%' or body not like '%is_favorite%' then
+		missing := array_append(missing, 'recheck_released (store-hardening.sql)');
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('private.release_expired()'));

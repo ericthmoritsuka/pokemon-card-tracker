@@ -375,6 +375,30 @@ reset role;
 select t.ok(coalesce((select status from public.store_listings where id = 'pocket'), 'withdrawn') <> 'available', 'QA5: a cancelled order never puts a card in a pocket back on sale');
 set role authenticated;
 
+-- v9: a released copy comes back only if the Shop would list it now. A
+-- copy set Not for sale, or a copy of a starred card, is withdrawn; a plain
+-- spare with a twin at home comes back. Rolled back.
+begin;
+reset role;
+update public.documents set doc = jsonb_set(doc, '{cards}', (doc -> 'cards') || $cards$[
+	{"id": "nfs-a", "card_id": "sv01-011", "language": "en", "variant_id": "holo"},
+	{"id": "nfs-b", "card_id": "sv01-011", "language": "en", "variant_id": "holo", "for_sale": false},
+	{"id": "fav-a", "card_id": "sv01-012", "language": "en", "variant_id": "holo", "is_favorite": true},
+	{"id": "fav-b", "card_id": "sv01-012", "language": "en", "variant_id": "holo"},
+	{"id": "ok-a", "card_id": "sv01-013", "language": "en", "variant_id": "holo"},
+	{"id": "ok-b", "card_id": "sv01-013", "language": "en", "variant_id": "holo"}
+]$cards$::jsonb);
+insert into public.store_orders (id, code, name, phone, total, reserved_until, status)
+values ('20000000-0000-0000-0000-000000000004', 'HTR-9004', 'Buyer B', '000', 15, now() - interval '1 hour', 'pending');
+insert into public.store_listings (id, kind, card_id, catalog, language, name, price_brl, status, order_id)
+select x, 'single', 'x', 'international', 'en', x, 5, 'reserved', '20000000-0000-0000-0000-000000000004'
+from unnest(array['nfs-b', 'fav-b', 'ok-b']) x;
+select private.release_expired();
+select t.ok((select status from public.store_listings where id = 'nfs-b') = 'withdrawn', 'RELEASE: a released copy set Not for sale is withdrawn');
+select t.ok((select status from public.store_listings where id = 'fav-b') = 'withdrawn', 'RELEASE: a released copy of a starred card is withdrawn');
+select t.ok((select status from public.store_listings where id = 'ok-b') = 'available', 'RELEASE: a released spare with a twin at home still comes back');
+rollback;
+
 -- No document at all: every single is skipped.
 reset role;
 delete from t.v where k = 'doc';
