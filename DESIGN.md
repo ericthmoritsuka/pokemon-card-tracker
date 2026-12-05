@@ -4876,8 +4876,11 @@ store-hardening. The decisions:
   it; without one, v127 gets PGRST202 ("Publishing is not set up yet: run supabase/store.sql") and
   changes nothing, which fails closed. `release_expired` and `cancel_order` pass each released
   single through `private.recheck_released` (the owner's document, every other copy on sale,
-  reserved, or sold counted as leaving) and withdraw one that fails. `store_verify` checks all
-  three. There is no app-version gate: `supabase/min-client.sql` refuses saves from apps older than
+  reserved, or sold counted as leaving) and withdraw one that fails. Since store-hardening v9 a
+  released copy also fails when it was set Not for sale (`for_sale: false`) or its card is
+  starred and the copy is not marked For sale (the Shop's own rule, `js/shop.js` listed and
+  `js/wishlist.js` favoriteCards), so an order that expires never puts such a copy back on HOTARU.
+  `store_verify` checks all three. There is no app-version gate: `supabase/min-client.sql` refuses saves from apps older than
   merge_version 2, which v127 is not, so it cannot force v127 devices to update; dropping the old
   signature is what stops them publishing, and each device updates on its next reload.
 - **Version 4 of the guard** (2026-11-27, HOTARU developer review M3, an idempotent checkout).
