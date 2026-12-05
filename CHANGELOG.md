@@ -15,6 +15,15 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-05 (store script v9)
+
+- **Store script v9** (`supabase/store-hardening.sql`, run by Eric on 2026-12-05, "store ok"). `7c4b617` `2484778` `4ecc758` `0d6e429` `9d19f73` `f4cae8d`
+  - Added: one connection holds at most 20 cards in unpaid orders (`cards_per_client`), keyed by `cf-connecting-ip`.
+  - Changed: unpaid orders together hold up to 100 cards (was 60).
+  - Fixed: an order with a receipt no longer expires before Eric decides, and `mark_paid` revives an expired order
+    whose cards are still free.
+  - Fixed: a released copy set Not for sale, or of a starred card, is withdrawn instead of going back on sale.
+
 ### 2026-12-05 (v152)
 
 - **v152:** English first for Asian prints in binders, and a fixed name order. `ced4d7d` `49c6280` `af332b2` `8d23618` `fe36883` `372b262` `e91b09d`
