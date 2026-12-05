@@ -5323,7 +5323,7 @@ export function unplacedView(root) {
 			viewing,
 		},
 		meta: [group.info.number ? `#${group.info.number}` : null, group.info.setName].filter(Boolean).join(' · '),
-		names: group.info.name,
+		names: group.info.shown,
 		route: group.info.route,
 	}));
 
@@ -5398,6 +5398,9 @@ export function unplacedView(root) {
 		draw();
 	}
 
+	// The English names of Japanese and Korean prints, read after the
+	// first draw.
+	loadedSpeciesNames(() => alive && load());
 	const stop = onChange(() => alive && load());
 	// A twin found, or the twins on the phone read after the first draw:
 	// the tiles of those cards, once a frame. A new photo or pin is a save,
