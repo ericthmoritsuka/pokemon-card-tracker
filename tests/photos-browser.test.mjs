@@ -14,6 +14,7 @@
 
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {deflateSync} from 'node:zlib';
 import {after, before, describe, test} from 'node:test';
 
 import {fakeRates} from './fake-rates.mjs';
@@ -27,6 +28,52 @@ const VIEWPORT = {height: 740, width: 360};
 const SHOTS = process.env.SHOTS || '/tmp';
 const IMAGE = 'https://assets.tcgdex.net/en/me/me01/001';
 
+// A 63 x 88 grey PNG, built here so the test needs no image file.
+const STAND_IN_PNG = (() => {
+	const crcTable = Array.from({length: 256}, (_, n) => {
+		let c = n;
+
+		for (let k = 0; k < 8; k++) {
+			c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+		}
+
+		return c >>> 0;
+	});
+	const crc = (bytes) => {
+		let c = 0xffffffff;
+
+		for (const byte of bytes) {
+			c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8);
+		}
+
+		return (c ^ 0xffffffff) >>> 0;
+	};
+	const chunk = (type, data) => {
+		const body = Buffer.concat([Buffer.from(type), data]);
+		const length = Buffer.alloc(4);
+		const sum = Buffer.alloc(4);
+
+		length.writeUInt32BE(data.length);
+		sum.writeUInt32BE(crc(body));
+
+		return Buffer.concat([length, body, sum]);
+	};
+	const header = Buffer.alloc(13);
+
+	header.writeUInt32BE(63, 0);
+	header.writeUInt32BE(88, 4);
+	header[8] = 8;
+	header[9] = 0;
+
+	const rows = Buffer.alloc(88 * 64, 0x99);
+
+	for (let y = 0; y < 88; y++) {
+		rows[y * 64] = 0;
+	}
+
+	return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+})();
+
 let harness;
 let browser;
 const images = {};
@@ -35,14 +82,20 @@ before(async () => {
 	harness = await startHarness();
 	browser = await chromium.launch({args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']});
 
+	// Under load (the full suite runs several files at once) a fetch can time
+	// out, so each size gets a few tries before the stand-ins take over.
 	for (const size of ['high', 'low']) {
-		try {
-			const response = await fetch(`${IMAGE}/${size}.webp`);
+		images[size] = null;
 
-			images[size] = response.ok ? Buffer.from(await response.arrayBuffer()) : null;
-		}
-		catch {
-			images[size] = null;
+		for (let attempt = 0; attempt < 3 && !images[size]; attempt++) {
+			try {
+				const response = await fetch(`${IMAGE}/${size}.webp`, {signal: AbortSignal.timeout(15000)});
+
+				images[size] = response.ok ? Buffer.from(await response.arrayBuffer()) : null;
+			}
+			catch {
+				images[size] = null;
+			}
 		}
 	}
 
@@ -72,12 +125,16 @@ async function device(fake, user, {offline}) {
 	// answer carries CORS headers, changes from minute to minute, and a
 	// refused fetch logs an error the steps check for.
 	await context.route('https://api.tcgdex.net/**', (route) => route.fulfill({body: '{}', contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, status: 404}));
+	// With TCGdex unreachable, the official image is a plain card-shaped PNG
+	// rather than a 404, which would turn every official tile into a card back
+	// and break the count of card backs below.
 	await context.route('https://assets.tcgdex.net/**', (route) => {
 		const size = route.request().url().endsWith('/low.webp') ? 'low' : 'high';
+		const body = images[size] || images.high || images.low;
 
-		return images[size]
-			? route.fulfill({body: images[size], contentType: 'image/webp', headers: {'access-control-allow-origin': '*'}})
-			: route.fulfill({status: 404});
+		return body
+			? route.fulfill({body, contentType: 'image/webp', headers: {'access-control-allow-origin': '*'}})
+			: route.fulfill({body: STAND_IN_PNG, contentType: 'image/png', headers: {'access-control-allow-origin': '*'}});
 	});
 
 	if (user) {
@@ -320,7 +377,9 @@ describe('own photos and the carousel', () => {
 		assert.equal(info.width, 600);
 		assert.equal(info.height, 840);
 		assert.equal(info.type, 'image/webp');
-		assert.ok(info.bytes > 20 * 1024 && info.bytes < 140 * 1024, `about 80 KB, got ${info.bytes}`);
+		// The drawn stand-in card (TCGdex unreachable) is flat colour and
+		// compresses to a few KB, so only the real card art sets a floor.
+		assert.ok(info.bytes > (images.high ? 20 * 1024 : 0) && info.bytes < 140 * 1024, `about 80 KB, got ${info.bytes}`);
 
 		await page.waitForFunction(() => window.H.store.pendingUploads().size === 0);
 
