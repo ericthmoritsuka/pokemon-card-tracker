@@ -811,6 +811,13 @@ export const hepburn = (text) => readRuns(text, isKana, hepburnRun);
 
 const hasScript = (text) => /[^\x00-\x7f♀♂’]/.test(String(text || '').normalize('NFKC'));
 
+// A name on one line, English first: "Aerodactyl (プテラ)" for an Asian
+// print whose English name is known, else the original alone. names is
+// cardNames' {english, original}.
+export function englishFirst({english, original}) {
+	return english && english !== original ? `${english} (${original})` : String(original || '');
+}
+
 // What a card shows: {english, original, reading}.
 //   english   the English name, or null when none was found
 //   original  the name as printed
@@ -820,13 +827,6 @@ const hasScript = (text) => /[^\x00-\x7f♀♂’]/.test(String(text || '').norm
 // tables may be null while the species names are still loading; Korean
 // readings need no tables, and Japanese ones wait for them, so a Pokémon
 // never shows a kana reading that turns into PokeAPI's a moment later.
-// A name on one line, English first: "Aerodactyl (プテラ)" for an Asian
-// print whose English name is known, else the original alone. names is
-// cardNames' {english, original}.
-export function englishFirst({english, original}) {
-	return english && english !== original ? `${english} (${original})` : String(original || '');
-}
-
 export function cardNames({category = null, dexId = null, lang, name}, tables) {
 	const original = String(name || '');
 
