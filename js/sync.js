@@ -824,6 +824,23 @@ function backfillConditions() {
 	return backfillRun;
 }
 
+// The first run of the "New in <binder>" dialog (js/binder-add.js) marks
+// every automatic binder seen up to now, once per phone, so a person who
+// updates is not shown every copy he already owns. Later binders get
+// seen_at when they are made, or on their first opening.
+const SEEN_SEEDED = 'binder-seen-seeded';
+
+async function seedBindersSeen() {
+	if (await readMeta(SEEN_SEEDED)) {
+		return;
+	}
+
+	const {markBindersSeen} = await import('./binders.js');
+
+	await markBindersSeen(null);
+	await writeMeta(SEEN_SEEDED, new Date().toISOString());
+}
+
 export function startSync() {
 	onUser(handleUser);
 	watchSession();
@@ -831,6 +848,10 @@ export function startSync() {
 		// Tried again at the next start, and on every sync.
 	});
 	repairGenerated();
+	seedBindersSeen().catch(() => {
+		// Tried again at the next start; a binder opened before then is
+		// marked seen on opening instead (js/binders-view.js).
+	});
 
 	onChange((doc, {source}) => {
 		if (source !== 'local' || !currentUser()) {

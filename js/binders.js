@@ -1657,6 +1657,9 @@ export function createGeneratedBinder(fields, rule, snapshot, {languages, picks 
 			id: newId(),
 			...(order === null ? {} : {order}),
 			rule: checked,
+			// Seen from the start, so its first opening shows no "New in"
+			// dialog for the copies it was made with (js/binder-add.js).
+			seen_at: at,
 			slots: [],
 			snapshot: {...snapshot, at},
 			updated_at: at,
@@ -1747,6 +1750,36 @@ export function saveRefresh(id, {languages, page_count: pageCount, snapshot}) {
 		const [saved] = await saveBinders(stamped([next]));
 
 		return saved;
+	});
+}
+
+// Marks automatic binders seen up to `at` (the "New in" dialog,
+// js/binder-add.js): seen_at moves only forward, and js/merge.js keeps the
+// later time, so a phone that saw them later wins on every device. ids:
+// binder ids, or null for every automatic binder that has no seen_at yet
+// (the first run of the feature, so nobody is flooded with every copy he
+// owns). Resolves the binders saved.
+export function markBindersSeen(ids, at = nowIso()) {
+	return serial(async () => {
+		const wanted = ids ? new Set(ids) : null;
+		const changed = [];
+
+		for (const binder of liveBinders(await allBinders())) {
+			if (!isGenerated(binder) || (wanted ? !wanted.has(binder.id) : Boolean(binder.seen_at))) {
+				continue;
+			}
+
+			if (binder.seen_at && Date.parse(binder.seen_at) >= Date.parse(at)) {
+				continue;
+			}
+
+			const next = copyOf(binder, nowIso());
+
+			next.seen_at = at;
+			changed.push(next);
+		}
+
+		return saveBinders(stamped(changed));
 	});
 }
 
