@@ -1537,6 +1537,12 @@ describe('binders from a list in the browser', {skip: chromium ? false : 'Playwr
 		await waitForPocket(page, spreadPocket(1, 1), {picked: 'true'});
 		doc = await localDoc(page);
 		assert.equal(doc.binders[0].page_count, 2);
+		// The new Pikachu is new here since the binder was made: "New in"
+		// lists it (js/binders-view.js showNews), and closing it goes on.
+		await page.waitForSelector('#binder-news-sheet[open]', {timeout: 15000});
+		assert.deepEqual(await page.locator('#binder-news-sheet [data-kind="main"] li .binder-news-where').allTextContents(), [' · #025 Pikachu, page 2']);
+		await page.click('#binder-news-sheet-close');
+		await page.waitForSelector('#binder-news-sheet', {state: 'detached'});
 		await page.screenshot({path: `${SHOTS}/refreshed-360.png`});
 		await waitForPocket(page, spreadPocket(1, 4), {kind: 'card', label: 'Squirtle: Test Splash'});
 		await page.click('#bs-zoom-next');

@@ -506,8 +506,8 @@ describe('every path that adds copies goes through the helper', () => {
 		const source = async (file) => readFile(new URL(`../${file}`, import.meta.url), 'utf8');
 		const importView = await source('js/import-view.js');
 
-		assert.match(importView, /applyImport\(saving\);\s*\/\/[^\n]*\n\s*placeAdded\(counts\.entries\)/, 'the monprice import, and a shared file through the same Save');
-		assert.match(importView, /applyOwnImport\(parsed\.rows, \{revive\}\);\s*placeAdded\(counts\.entries\)/, 'the own CSV restore');
+		assert.match(importView, /applyImport\(saving\);\s*\/\/[^\n]*\n\s*(?:const placing = )?placeAdded\(counts\.entries\)/, 'the monprice import, and a shared file through the same Save');
+		assert.match(importView, /applyOwnImport\(parsed\.rows, \{revive\}\);\s*(?:const placing = )?placeAdded\(counts\.entries\)/, 'the own CSV restore');
 		assert.match(await source('js/start-over.js'), /planAfterAdding\(next, added/, 'Start over');
 		assert.match(await source('js/copy-sheet.js'), /result = await addCopies\(/, 'Add a copy on the card page');
 		assert.match(await source('js/copy-sheet.js'), /return addCopies\(Array\.from/, 'the copy steppers (addAlike)');
