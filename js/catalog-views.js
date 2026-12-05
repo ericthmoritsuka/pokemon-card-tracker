@@ -45,7 +45,7 @@ import {addToWishlist, listWishlist, markedForSale, sparesFor} from './wishlist.
 import {listingByCopy, salePrice, shopGroups, shopKey} from './shop.js';
 import {checkShopOwner, setConsignPick, setShopTab, shopOwnerKnown, wantsConsignPick} from './shop-owner.js';
 import {kitNamesText} from './kits.js';
-import {kitNamesFor, withdrawListings, withdrawNoticeText} from './store-publish.js';
+import {HELD_TEXT, heldByOrder, kitNamesFor, withdrawListings, withdrawNoticeText} from './store-publish.js';
 import {isCustomId} from './custom-card.js';
 import {customCardView} from './custom-card-view.js';
 import {artistLink, setGoalControl} from './goals-view.js';
@@ -102,14 +102,18 @@ async function takeOffHotaru(entries) {
 	}
 
 	try {
-		const gone = await withdrawListings(priced.map((entry) => entry.id));
+		const ids = priced.map((entry) => entry.id);
+		const gone = await withdrawListings(ids);
 
 		if (gone.length) {
 			// A kit holding one of them left HOTARU with it (v114).
 			const kits = await kitNamesFor(gone);
 			const kitLine = kits.length ? ` ${kitNamesText(kits).replace(/^k/, 'K')} left HOTARU too.` : '';
 
-			toast(`Starred and taken off HOTARU (${copiesText(gone.length)}).${kitLine}`);
+			toast(`Starred and taken off HOTARU (${copiesText(gone.length)}).${kitLine}${await heldByOrder(ids, gone) ? ` ${HELD_TEXT}` : ''}`);
+		}
+		else if (await heldByOrder(ids, gone)) {
+			toast(`Starred. ${HELD_TEXT}`);
 		}
 	}
 	catch (err) {

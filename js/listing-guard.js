@@ -17,6 +17,59 @@ import {salePrice} from './shop.js';
 import {loadOnePrintings} from './wishlist.js';
 
 const QUEUE_KEY = 'cardTracker.withdrawQueue';
+const TRIES_KEY = 'cardTracker.withdrawTries';
+
+// How many sends an id that stays held gets before the queue lets it go:
+// the Shop's next automatic publish still withdraws it.
+export const MAX_TRIES = 30;
+
+// The ids still to send after a withdraw (review, v148). store_withdraw
+// takes only available rows down, so a copy an unpaid order holds
+// ('reserved') comes back when that order ends: it stays queued. An id
+// withdrawn, or no longer on HOTARU as available or reserved (sold,
+// withdrawn, gone), leaves the queue. status is listingStatus's answer, or
+// null when it could not be read, which keeps every id not withdrawn.
+// tries counts the sends per id; an id past MAX_TRIES is dropped.
+export function stillQueued(sent, withdrawn, status, tries = {}) {
+	const down = new Set(withdrawn || []);
+
+	return sent.filter((id) => {
+		if (down.has(id)) {
+			return false;
+		}
+
+		if (status && status[id] !== 'available' && status[id] !== 'reserved') {
+			return false;
+		}
+
+		return (tries[id] || 0) < MAX_TRIES;
+	});
+}
+
+function readTries() {
+	try {
+		const tries = JSON.parse(localStorage.getItem(TRIES_KEY) || '{}');
+
+		return tries && typeof tries === 'object' ? tries : {};
+	}
+	catch {
+		return {};
+	}
+}
+
+function keepTries(tries) {
+	try {
+		if (Object.keys(tries).length) {
+			localStorage.setItem(TRIES_KEY, JSON.stringify(tries));
+		}
+		else {
+			localStorage.removeItem(TRIES_KEY);
+		}
+	}
+	catch {
+		// Not kept: the count starts again.
+	}
+}
 
 // The priced copies free to sell in doc.
 export function sellableIds(doc) {
@@ -57,7 +110,7 @@ function keepQueue(ids) {
 
 let started = false;
 
-export function startListingGuard({withdraw = null, owner = null} = {}) {
+export function startListingGuard({withdraw = null, owner = null, status = null} = {}) {
 	if (started) {
 		return;
 	}
@@ -85,8 +138,26 @@ export function startListingGuard({withdraw = null, owner = null} = {}) {
 
 			const call = withdraw || (await import('./store-publish.js')).withdrawListings;
 
-			await call(ids);
-			keepQueue(readQueue().filter((id) => !ids.includes(id)));
+			const withdrawn = await call(ids);
+			const ask = status || (await import('./store-publish.js')).listingStatus;
+			const left = ids.filter((id) => !(withdrawn || []).includes(id));
+			const held = left.length ? await ask(left).catch(() => null) : {};
+			const before = readTries();
+			const tries = {};
+
+			for (const id of left) {
+				tries[id] = (before[id] || 0) + 1;
+			}
+
+			const kept = stillQueued(ids, withdrawn, held, tries);
+			const keptTries = {};
+
+			for (const id of kept) {
+				keptTries[id] = tries[id];
+			}
+
+			keepTries(keptTries);
+			keepQueue([...readQueue().filter((id) => !ids.includes(id)), ...kept]);
 		}
 		catch {
 			// Kept for the next change or the next time online.

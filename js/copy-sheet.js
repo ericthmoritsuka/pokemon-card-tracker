@@ -50,7 +50,7 @@ import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 import {setAddAndSell, shopOwnerKnown, wantsAddAndSell} from './shop-owner.js';
 import {toast} from './shell.js';
 import {kitNamesText} from './kits.js';
-import {kitNamesFor, withdrawListings} from './store-publish.js';
+import {HELD_TEXT, heldByOrder, kitNamesFor, withdrawListings} from './store-publish.js';
 
 // The most copies one Add sheet makes: enough for a box of the same card,
 // few enough that a slip of the thumb cannot add thousands (Q-08).
@@ -797,7 +797,9 @@ export function openEditSheet({card, catalog, entries, finishes, forSale = null,
 		try {
 			const gone = await withdrawListings(kept);
 
-			return gone.length ? ` Taken off HOTARU (${plural(gone.length, 'copy', 'copies')}).` : '';
+			const held = await heldByOrder(kept, gone) ? ` ${HELD_TEXT}` : '';
+
+			return `${gone.length ? ` Taken off HOTARU (${plural(gone.length, 'copy', 'copies')}).` : ''}${held}`;
 		}
 		catch {
 			return ' It leaves HOTARU the next time you open the Shop online.';

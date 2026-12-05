@@ -408,6 +408,30 @@ export async function withdrawListings(ids) {
 	return data || [];
 }
 
+// What a toast adds when a copy taken off sale is held by an unpaid order,
+// which store_withdraw leaves alone (review, v148); js/listing-guard.js
+// withdraws it if that order ends.
+export const HELD_TEXT = "It's in an unpaid order; it comes off HOTARU if that order ends.";
+
+// Whether any of ids that withdrawListings did not take down is held by an
+// order (listing_status 'reserved'). False when that cannot be read.
+export async function heldByOrder(ids, withdrawn = [], {status = listingStatus} = {}) {
+	const left = (ids || []).filter((id) => !withdrawn.includes(id));
+
+	if (!left.length) {
+		return false;
+	}
+
+	try {
+		const states = await status(left);
+
+		return left.some((id) => states[id] === 'reserved');
+	}
+	catch {
+		return false;
+	}
+}
+
 // The names of the kits that are on and hold any of the copies ids
 // (plans/hotaru-bundles-plan.md sections 6 and 7), for the owner's card
 // page: store_bundles_admin (supabase/store-bundles.sql). An empty list when
