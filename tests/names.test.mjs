@@ -9,7 +9,7 @@ import {describe, test} from 'node:test';
 
 import {speciesNamesQuery, speciesTablesFrom} from '../js/checklists.js';
 import {FLAGS, MAX_FLAGS, flagPlan} from '../js/flags.js';
-import {cardNames, cardSearchTerms, hepburn, resolvePokemon, romanizeKorean, searchKey, speciesSearchTerms, stripSuffix} from '../js/names.js';
+import {cardNames, cardSearchTerms, englishFirst, hepburn, resolvePokemon, romanizeKorean, searchKey, speciesSearchTerms, stripSuffix} from '../js/names.js';
 
 // Species names as PokeAPI gives them (checked 2026-10-01), for the few
 // species these tests use.
@@ -343,5 +343,19 @@ describe('flagPlan', () => {
 		assert.equal(flagPlan(['pt', 'en', 'ja']).more, 0);
 		assert.equal(flagPlan(['pt', 'pt', 'en']).items.length, 2, 'a language counts once');
 		assert.equal(flagPlan([]).label, '');
+	});
+});
+
+describe('englishFirst, a binder pocket\'s name on one line', () => {
+	test('a Japanese or Korean print reads English first, the original in parentheses', () => {
+		assert.equal(englishFirst(cardNames({dexId: [142], lang: 'ja', name: 'プテラ'}, TABLES)), 'Aerodactyl (プテラ)');
+		assert.equal(englishFirst(cardNames({lang: 'ko', name: '프테라VSTAR'}, TABLES)), 'Aerodactyl VSTAR (프테라VSTAR)');
+	});
+
+	test('the original alone when no English name is known, and an English name as it is', () => {
+		assert.equal(englishFirst(cardNames({lang: 'ko', name: '니트로 불꽃 에너지'}, TABLES)), '니트로 불꽃 에너지');
+		assert.equal(englishFirst(cardNames({lang: 'ja', name: 'プテラ'}, null)), 'プテラ', 'names not read yet');
+		assert.equal(englishFirst(cardNames({lang: 'en', name: 'Aerodactyl'}, TABLES)), 'Aerodactyl');
+		assert.equal(englishFirst({english: 'Boss\'s Orders', original: 'ボスの指令'}), 'Boss\'s Orders (ボスの指令)', 'a twin\'s English name');
 	});
 });
