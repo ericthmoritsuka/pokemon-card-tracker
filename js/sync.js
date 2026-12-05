@@ -826,7 +826,7 @@ function backfillConditions() {
 
 // The first run of the "New in <binder>" dialog (js/binder-add.js) marks
 // every automatic binder seen up to now, once per phone, so a person who
-// updates is not shown every copy he already owns. Later binders get
+// updates is not shown every copy they already own. Later binders get
 // seen_at when they are made, or on their first opening.
 const SEEN_SEEDED = 'binder-seen-seeded';
 

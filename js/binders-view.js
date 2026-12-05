@@ -2355,7 +2355,7 @@ function binderScreen(root, source, id, pageParam) {
 	// the binder seen up to when it opened, on every device (seen_at merges
 	// max-wins). A binder never marked seen (made on an older app, or before
 	// this phone's first run) is marked seen now, with no dialog, so nobody
-	// is shown every copy he owns. Nothing new: no dialog and no save.
+	// is shown every copy they own. Nothing new: no dialog and no save.
 	function showNews(stored, snapshot) {
 		if (gen.newsDone || source.readOnly || !snapshot || !gen.items) {
 			return;

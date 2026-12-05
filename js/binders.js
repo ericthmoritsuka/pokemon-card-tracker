@@ -1757,7 +1757,7 @@ export function saveRefresh(id, {languages, page_count: pageCount, snapshot}) {
 // js/binder-add.js): seen_at moves only forward, and js/merge.js keeps the
 // later time, so a phone that saw them later wins on every device. ids:
 // binder ids, or null for every automatic binder that has no seen_at yet
-// (the first run of the feature, so nobody is flooded with every copy he
+// (the first run of the feature, so nobody is flooded with every copy they
 // owns). Resolves the binders saved.
 export function markBindersSeen(ids, at = nowIso()) {
 	return serial(async () => {

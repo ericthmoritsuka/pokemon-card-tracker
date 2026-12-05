@@ -23,6 +23,16 @@ export const RELEASES = [
 	{
 		date: '2026-12-05',
 		items: [
+			'When new cards land in automatic binders, the scanner, Add, imports, and Trades say which binders and how many, with a link to the list.',
+			'Opening an automatic binder lists the cards added since you last looked: the ones that took a pocket, and other versions of a card already shown.',
+			'Close that list on one phone and your other phones do not show it again.',
+			'A card page now names the automatic binder pocket each copy is in, as it already did for hand-made binders.',
+		],
+		version: 'v151',
+	},
+	{
+		date: '2026-12-05',
+		items: [
 			'With One pocket per form on, a regional or ♀ card added to a binder goes to its own form pocket, and a card picked into the wrong pocket no longer hides it everywhere.',
 			'A binder made from a filter keeps its pages when the phone cannot read card details, instead of saving a layout with cards missing.',
 			'Moving pockets in a hand-made binder no longer pulls a card out of another binder.',
