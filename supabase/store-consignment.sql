@@ -13,7 +13,7 @@
 -- Run it after supabase/store.sql, store-orders.sql, store-sealed.sql,
 -- store-bundles.sql, and store-own-pictures.sql. Where: Supabase dashboard,
 -- SQL Editor, New query. Paste this whole file and click Run. Running it
--- again is safe.
+-- again is safe before store-hardening.sql has run.
 --
 -- To check it worked: Table Editor lists store_settings, store_consignors,
 -- store_consignments, and store_payouts; Database, Functions lists
@@ -22,7 +22,8 @@
 -- This script replaces two functions an earlier script also defines:
 -- mark_paid (store-orders.sql) and private.is_store_path
 -- (store-own-pictures.sql). Whichever script ran last wins, so after running
--- one of those again, run this one again too.
+-- one of those again, run this one again too. Once store-hardening.sql has
+-- run, this script refuses to run (see the prerequisite below).
 --
 -- The rules (Eric, 2026-11-26):
 --   - The commission comes out of the sale price: the buyer pays the price,
@@ -39,6 +40,19 @@
 --     the consignor.
 
 -- ----------------------------------------------------------- prerequisite
+
+-- store-hardening.sql redefines private.is_store_path (v8 adds the small
+-- copies, .low.webp), so once that file has run, this one refuses to run
+-- rather than silently undo it. To rerun it on purpose, put
+-- `set store.allow_rerun = on;` above it, then run every later store script
+-- and store-hardening.sql again (DESIGN.md, Store Hardening).
+do $$
+begin
+	if to_regprocedure('private.store_hardening_version()') is not null and coalesce(current_setting('store.allow_rerun', true), '') <> 'on' then
+		raise exception 'store-hardening.sql has run, and this older script would undo it. To rerun it on purpose, put "set store.allow_rerun = on;" above it, then run store-hardening.sql again.';
+	end if;
+end;
+$$;
 
 do $$
 begin

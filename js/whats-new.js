@@ -23,7 +23,18 @@ export const RELEASES = [
 	{
 		date: '2026-12-04',
 		items: [
+			'After a save that skips cards you already own, the next scan session starts in Portuguese again, as every new session should.',
+			'A tap to focus that the camera refuses no longer leaves the lens out of focus until the scanner reopens.',
+			'A chosen camera lens that will not open is forgotten, so the scanner opens the main lens right away instead of trying it every time.',
+			'Switching lenses resets the torch button, keeps each lens\'s brightness, and a lens that reports nothing about focus is no longer called fixed focus.',
+		],
+		version: 'v147',
+	},
+	{
+		date: '2026-12-04',
+		items: [
 			'Publishing to HOTARU also saves a small version of each card and product picture, so the store\'s pages load faster on a phone. It happens in the background and never holds up a publish.',
+			'The small pictures are made once per visit, and one that cannot be made is tried again the next day, so opening the Shop stays quick on mobile data.',
 		],
 		version: 'v146',
 	},

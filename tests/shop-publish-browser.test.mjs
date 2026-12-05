@@ -66,6 +66,8 @@ function fakeStore() {
 	const types = new Map();
 	const served = new Map();
 	const sealed = [];
+	// The store_sealed calls and the HEAD checks of small copies made.
+	const counts = {heads: 0, sealed: 0};
 	let calls = 0;
 	// Copy ids the server's listing invariant refuses (supabase/
 	// store-hardening.sql), each with its reason.
@@ -78,6 +80,7 @@ function fakeStore() {
 
 	return {
 		calls: () => calls,
+		counts,
 		fail,
 		listings,
 		lowFail,
@@ -169,6 +172,10 @@ async function attachStore(page, store, {owner = true} = {}) {
 		const path = decodeURIComponent(new URL(route.request().url()).pathname.split('/object/public/store/')[1]);
 		const photo = store.served.get(path);
 
+		if (route.request().method() === 'HEAD') {
+			store.counts.heads++;
+		}
+
 		if (photo) {
 			return route.fulfill({body: photo.body, contentType: photo.type, status: 200});
 		}
@@ -177,7 +184,11 @@ async function attachStore(page, store, {owner = true} = {}) {
 	});
 	// store_sealed (supabase/store-sealed.sql), whose photos the publish
 	// gives small copies too.
-	await page.route(/\/rest\/v1\/rpc\/store_sealed$/, (route) => route.fulfill({body: JSON.stringify(store.sealed), contentType: 'application/json', status: 200}));
+	await page.route(/\/rest\/v1\/rpc\/store_sealed$/, (route) => {
+		store.counts.sealed++;
+
+		return route.fulfill({body: JSON.stringify(store.sealed), contentType: 'application/json', status: 200});
+	});
 	await page.route('**/functions/v1/tcgdex-image?**', (route) => {
 		const path = new URL(route.request().url()).searchParams.get('path');
 
@@ -476,6 +487,27 @@ describe('Shop publishing', () => {
 		await context.close();
 	});
 
+	test('the small-copy fill runs once per app session: a later publish makes no store_sealed call and no checks', async () => {
+		const {context, errors, page, store} = await ownerPhone();
+
+		store.listings.set('c-04', {id: 'c-04', image_path: 'tcgdex/en/tsa/tsa1/004.webp', price_brl: 2.3, status: 'available'});
+		await openShop(page);
+		await waitFor(() => store.lowStored.has('tcgdex/en/tsa/tsa1/004.low.webp'));
+		assert.equal(store.counts.sealed, 1);
+
+		const heads = store.counts.heads;
+		const syncs = store.calls();
+
+		await page.fill(`${CHARMANDER_EN} .shop-price-input`, '2,40');
+		await page.click('#shop-save-all');
+		await waitFor(() => store.calls() > syncs);
+		await page.waitForTimeout(500);
+		assert.equal(store.counts.sealed, 1, 'no second store_sealed call');
+		assert.equal(store.counts.heads, heads, 'no second round of checks');
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
 	test('a small copy that cannot be read never holds the publish, and is tried again on the next one', async () => {
 		const {context, errors, page, store} = await ownerPhone();
 
@@ -486,11 +518,27 @@ describe('Shop publishing', () => {
 		await publishNew(page);
 		await waitLine(page, /^On HOTARU: 1 card, 1 copy\.$/);
 		assert.equal(store.listings.get('c-04').image_path, 'tcgdex/en/tsa/tsa1/004.webp', 'the listing has its picture');
-		await waitFor(() => store.relayed.filter((path) => path.endsWith('/low.webp')).length >= 2);
+		await waitFor(() => store.relayed.filter((path) => path.endsWith('/low.webp')).length >= 1);
 		assert.deepEqual(store.uploads, ['tcgdex/en/tsa/tsa1/004.webp'], 'no small copy was sent');
 
-		// The relay answers again: the next publish makes the small copy.
+		// Opened again within a day, the failed copy is not asked for.
+		await openShop(page);
+		await waitLine(page, /^On HOTARU: 1 card, 1 copy\.$/);
+		await page.waitForTimeout(500);
+		assert.equal(store.relayed.filter((path) => path.endsWith('/low.webp')).length, 1, 'the failure is remembered for a day');
+
+		// A day later, with the relay answering again, the next publish
+		// makes the small copy.
 		store.lowFail.relay = false;
+		await page.evaluate(() => {
+			const tried = JSON.parse(localStorage.getItem('shop.lowTried') || '{}');
+
+			for (const low of Object.keys(tried)) {
+				tried[low] -= 24 * 60 * 60 * 1000;
+			}
+
+			localStorage.setItem('shop.lowTried', JSON.stringify(tried));
+		});
 		await openShop(page);
 		await waitFor(() => store.lowStored.has('tcgdex/en/tsa/tsa1/004.low.webp'));
 		assert.deepEqual(store.uploads, ['tcgdex/en/tsa/tsa1/004.webp', 'tcgdex/en/tsa/tsa1/004.low.webp']);

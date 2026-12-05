@@ -262,9 +262,11 @@ select t.err($$select private.store_verify()$$, 'P0001', 'VERIFY: store_verify n
 \ir ../supabase/store-hardening.sql
 select t.ok(private.store_verify() = 'store ok', 'VERIFY: version 8 puts the fee back');
 
--- store-consignment.sql run again puts back the narrower path rule, and
--- is named.
+-- store-consignment.sql run again on purpose puts back the narrower path
+-- rule, and is named.
+set store.allow_rerun = on;
 \ir ../supabase/store-consignment.sql
+reset store.allow_rerun;
 select t.err($$select private.store_verify()$$, 'P0001', 'VERIFY: store_verify names an is_store_path without the small copies');
 \ir ../supabase/store-hardening.sql
 select t.ok(private.store_verify() = 'store ok', 'VERIFY: version 8 puts the small copies back');

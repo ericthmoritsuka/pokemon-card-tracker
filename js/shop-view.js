@@ -52,7 +52,7 @@ import {checkShopOwner, onShopOwner, setAddAndSell, setConsignPick, setShopTab, 
 import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 import {announceOrders, cancelOrder, DELIVERED_DAYS, deliveredErrorText, deliveredOrders, forgetAddress, keepOrderChecks, markDelivered, markPaid, openOrders, ORDER_CHECKS_EVENT, orderChecks, orderErrorText, receiptLink, setOrderCheck, syncOrderChecks, unsavedChecks} from './store-orders.js';
 import {PROBLEM_TEXT, keptByChoice, listingProblems} from './listing-invariant.js';
-import {backfillLowPictures, listingStatus, publishErrorText, serverSkipped, syncListings, uploadOwnPicture, uploadPicture} from './store-publish.js';
+import {backfillLowPictures, listingStatus, lowFillDue, publishErrorText, serverSkipped, syncListings, uploadOwnPicture, uploadPicture} from './store-publish.js';
 import {onSyncStatus, syncStatus} from './sync.js';
 import {favoriteCards, favoriteKey, loadOnePrintings} from './wishlist.js';
 
@@ -1902,7 +1902,12 @@ export function shopView(root) {
 			// never holds the publish.
 			const listingPictures = Object.values(states || {}).map((one) => one && one.image_path).filter(Boolean);
 
-			listSealed().then((products) => backfillLowPictures([...listingPictures, ...products.flatMap((product) => (Array.isArray(product.photos) ? product.photos : []))]), () => backfillLowPictures(listingPictures));
+			// Once per app session (store-publish.js lowFillDue), so the
+			// Shop opened again makes no store_sealed call and no checks.
+			if (lowFillDue()) {
+				listSealed().then((products) => backfillLowPictures([...listingPictures, ...products.flatMap((product) => (Array.isArray(product.photos) ? product.photos : []))]), () => backfillLowPictures(listingPictures));
+			}
+
 			drawMarks();
 
 			// A card counts as on HOTARU while any listed copy is (QA shop 10:

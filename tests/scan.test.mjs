@@ -650,6 +650,23 @@ describe('Done and Undo', () => {
 		assert.deepEqual(S.takeUndo(session, AT), [], 'a second undo removes nothing');
 	});
 
+	test('a save that skips owned cards and empties the tray drops the language picks', () => {
+		const session = S.newSession(AT, 's1');
+		const owned = S.ownedIndex([entry('e1', 'sv08.5-003')]);
+
+		scanned(session, 'sv08.5-003');
+		scanned(session, 'swsh3-102', {cand: candidate('swsh3-102', {official: '189'}), variants: SPINARAK});
+		session.picks = {last: 'en', western: 'en'};
+
+		const rows = S.entriesToSave(session, owned, {skipOwned: true});
+		const saved = rows.map((row, i) => ({entryId: `entry-${i}`, itemId: row.itemId}));
+
+		S.afterSave(session, saved, AT, ['item-1']);
+		assert.deepEqual(session.items, [], 'the skipped card leaves the tray with the saved one');
+		assert.equal('picks' in session, false, 'the emptied tray starts the next card in Portuguese');
+		assert.deepEqual(S.takeUndo(session, AT), ['entry-0'], 'Undo session takes back only the saved entry');
+	});
+
 	test('a tray card with copies saves that many alike entries and counts them everywhere (Eric, 2026-10-09)', () => {
 		const session = S.newSession(AT, 's1');
 		const owned = S.ownedIndex([entry('e1', 'sv08.5-003')]);

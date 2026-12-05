@@ -432,17 +432,28 @@ export function pictureBaseOf(path) {
 // between publishes) are skipped, exists(lowPath) says whether the bucket
 // has one already, and upload(base, path) makes it: base is the TCGdex
 // picture address for a tcgdex/... path, null for an own or sealed photo. Nothing here throws:
-// a failed check or copy leaves the picture for the next publish, and
+// a failed check or copy leaves the picture for a later publish, and
 // HOTARU shows the full photo meanwhile. Resolves to the low paths it
 // copied, in the order of paths.
-export async function ensureLowPictures(paths, {concurrency = 4, done = new Set(), exists, limit = 1000, upload}) {
+//
+// A failed one is remembered in tried (a Map of low path to the time it
+// failed, which the caller keeps on the phone) and skipped for retryAfter,
+// so a relay or bucket that refuses small copies is not asked again on
+// every publish. skipTcgdex() turning true (the relay refused a low
+// picture) stops the TCGdex pictures still waiting in this call.
+export const LOW_RETRY_MS = 24 * 60 * 60 * 1000;
+
+export async function ensureLowPictures(paths, {concurrency = 4, done = new Set(), exists, limit = 1000, now = Date.now, retryAfter = LOW_RETRY_MS, skipTcgdex = () => false, tried = new Map(), upload}) {
 	const todo = [];
+	const at0 = now();
 
 	for (const path of new Set(paths)) {
 		const low = lowPicturePath(path);
 		const base = pictureBaseOf(path);
+		const failed = tried.get(low);
+		const waiting = typeof failed === 'number' && at0 - failed < retryAfter;
 
-		if (low && (base || !path.startsWith('tcgdex/')) && !done.has(low) && todo.length < limit) {
+		if (low && (base || !path.startsWith('tcgdex/')) && !done.has(low) && !waiting && todo.length < limit) {
 			todo.push({base, low, path});
 		}
 	}
@@ -455,20 +466,30 @@ export async function ensureLowPictures(paths, {concurrency = 4, done = new Set(
 			const at = next++;
 			const {base, low, path} = todo[at];
 
+			if (base && skipTcgdex()) {
+				continue;
+			}
+
 			try {
 				if (await exists(low)) {
 					done.add(low);
+					tried.delete(low);
 
 					continue;
 				}
 
 				if (await upload(base, path)) {
 					done.add(low);
+					tried.delete(low);
 					copied[at] = low;
+				}
+				else {
+					tried.set(low, now());
 				}
 			}
 			catch {
-				// Left for the next publish.
+				// Left for a publish after retryAfter.
+				tried.set(low, now());
 			}
 		}
 	}
@@ -661,4 +682,22 @@ export function unchangedRow(listing) {
 	}
 
 	return row;
+}
+
+// When the background fill of small copies runs (store-publish.js
+// backfillLowPictures): once per app session, and again only after a
+// picture was uploaded in it. due() says whether the next publish fills,
+// start() marks a fill begun, uploaded() marks a new picture.
+export function lowFillGate() {
+	let due = true;
+
+	return {
+		due: () => due,
+		start() {
+			due = false;
+		},
+		uploaded() {
+			due = true;
+		},
+	};
 }

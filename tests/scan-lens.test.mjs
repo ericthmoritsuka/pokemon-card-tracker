@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import test, {describe} from 'node:test';
 
-import {backLenses, cameraLines, exposureRange, exposureText, framePoint, lensInfo, lensName, pickLens, sensorPoint, snapExposure} from '../js/scan/camera.js';
+import {backLenses, cameraLines, exposureRange, exposureText, framePoint, lensInfo, lensName, pickLens, sensorPoint, snapExposure, startCamera} from '../js/scan/camera.js';
 
 // What Android Chrome lists on a Samsung phone once the camera is allowed,
 // in the order a phone may list them: an ultra-wide ahead of the main lens.
@@ -173,6 +173,17 @@ describe('lensInfo and lensName', () => {
 		assert.deepEqual(lensName(lenses, 1, info), {detail: '12 MP · fixed focus', name: 'Lens 2'});
 	});
 
+	test('a lens that reports no focus modes is not called fixed focus', () => {
+		for (const caps of [null, {height: {max: 3000}, width: {max: 4000}}]) {
+			const info = lensInfo(caps, null, 'camera2 2, facing back');
+
+			assert.equal(info.autofocus, null, 'autofocus is not known');
+			assert.equal(lensName(lenses, 1, info).detail.includes('fixed focus'), false);
+		}
+
+		assert.equal(lensInfo({focusMode: ['manual']}).autofocus, false, 'manual only is fixed focus as reported');
+	});
+
 	test('a lens not seen yet has only its name; without camera2 names there is no Main', () => {
 		assert.deepEqual(lensName(lenses, 1), {detail: '', name: 'Lens 2'});
 		assert.deepEqual(lensName([{deviceId: 'a', label: 'Back Camera'}, {deviceId: 'b', label: 'Back Ultra Wide Camera'}], 0), {detail: '', name: 'Lens 1'});
@@ -226,5 +237,118 @@ describe('brightness: exposureRange, snapExposure, exposureText', () => {
 		assert.equal(exposureText(0), '0');
 		assert.equal(exposureText(-4 / 3), '-1.3');
 		assert.equal(exposureText(undefined), '0');
+	});
+});
+
+// A fake camera for startCamera in Node: lenses by deviceId, each a track
+// that records its applyConstraints calls. failing: deviceIds that will not
+// open. Returns the opens asked for and the tracks made.
+function fakeCamera({caps = {}, failing = [], settings = {}, apply = null} = {}) {
+	const opens = [];
+	const tracks = [];
+	const devices = [
+		{deviceId: 'main', kind: 'videoinput', label: 'camera2 0, facing back'},
+		{deviceId: 'uw', kind: 'videoinput', label: 'camera2 2, facing back'},
+	];
+	const mediaDevices = {
+		enumerateDevices: async () => devices,
+		getSupportedConstraints: () => ({pointsOfInterest: false}),
+		getUserMedia: async (constraints) => {
+			const exact = constraints.video.deviceId ? constraints.video.deviceId.exact : null;
+
+			opens.push(exact);
+
+			if (failing.includes(exact)) {
+				throw Object.assign(new Error('busy'), {name: 'NotReadableError'});
+			}
+
+			const now = {deviceId: exact || 'main', ...settings};
+			const track = {
+				applied: [],
+				async applyConstraints(set) {
+					track.applied.push(set);
+
+					if (apply) {
+						await apply(set, now);
+					}
+				},
+				getCapabilities: () => caps,
+				getSettings: () => now,
+				label: exact === 'uw' ? 'camera2 2, facing back' : 'camera2 0, facing back',
+				stop() {},
+			};
+
+			tracks.push(track);
+
+			return {getTracks: () => [track], getVideoTracks: () => [track]};
+		},
+	};
+
+	Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {mediaDevices}, writable: true});
+
+	return {opens, tracks};
+}
+
+const fakeVideo = () => ({async play() {}, setAttribute() {}, srcObject: null, videoHeight: 480, videoWidth: 640});
+
+describe('startCamera with a chosen lens that will not open', () => {
+	test('falls back once, without trying the chosen lens again, and says so', async () => {
+		const {opens} = fakeCamera({failing: ['uw']});
+		const camera = await startCamera(fakeVideo(), {lens: 'uw'});
+
+		assert.deepEqual(opens, ['uw', null], 'two opens, not four');
+		assert.equal(camera.chosenFailed, true);
+		camera.stop();
+	});
+
+	test('a chosen lens that opens is not reported failed', async () => {
+		const {opens} = fakeCamera();
+		const camera = await startCamera(fakeVideo(), {lens: 'uw'});
+
+		assert.deepEqual(opens, ['uw']);
+		assert.equal(camera.chosenFailed, false);
+		camera.stop();
+	});
+});
+
+describe('focusAt never leaves the lens in manual focus', () => {
+	const caps = {focusMode: ['manual', 'continuous']};
+	const last = (track) => track.applied[track.applied.length - 1];
+
+	test('a rejected focus set asks for continuous focus alone, then rethrows', async () => {
+		const {tracks} = fakeCamera({caps: {...caps, exposureCompensation: {max: 2, min: -2, step: 1}}, apply: async (set, now) => {
+			const one = set.advanced && set.advanced[0];
+
+			if (one && one.focusMode === 'manual') {
+				now.focusMode = 'manual';
+			}
+			else if (one && one.focusMode === 'continuous' && Object.keys(one).length > 1) {
+				throw new Error('OverconstrainedError');
+			}
+			else if (one && one.focusMode === 'continuous') {
+				now.focusMode = 'continuous';
+			}
+		}});
+		const camera = await startCamera(fakeVideo());
+
+		await assert.rejects(camera.focusAt({x: 0.5, y: 0.5}), /OverconstrainedError/);
+		assert.deepEqual(last(tracks[0]), {advanced: [{focusMode: 'continuous'}]});
+		assert.equal(tracks[0].getSettings().focusMode, 'continuous');
+	});
+
+	test('a focus set skipped silently (still manual) asks for continuous alone', async () => {
+		const {tracks} = fakeCamera({caps: {...caps, exposureCompensation: {max: 2, min: -2, step: 1}}, apply: async (set, now) => {
+			const one = set.advanced && set.advanced[0];
+
+			// Chrome skips the whole set it cannot meet; only a lone mode lands.
+			if (one && Object.keys(one).length === 1 && one.focusMode) {
+				now.focusMode = one.focusMode;
+			}
+		}});
+		const camera = await startCamera(fakeVideo());
+
+		assert.equal(await camera.focusAt(null), true);
+		assert.deepEqual(last(tracks[0]), {advanced: [{focusMode: 'continuous'}]});
+		assert.equal(tracks[0].getSettings().focusMode, 'continuous');
 	});
 });

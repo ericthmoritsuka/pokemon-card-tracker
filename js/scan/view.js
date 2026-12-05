@@ -2447,7 +2447,7 @@ export function scanView(root) {
 			scanLog.setOutcome(item.id, {kind: 'skipped', why: 'already owned'});
 		}
 
-		S.afterSave(session, saved);
+		S.afterSave(session, saved, undefined, skipped.map((item) => item.id));
 		// Which scans Undo session takes back, for the scan log.
 		session.lastSave.items = saved.map((row) => row.itemId);
 
@@ -2459,10 +2459,6 @@ export function scanView(root) {
 		if (after.got.length) {
 			// And the wishes back to wanted.
 			session.lastSave.got = after.got;
-		}
-
-		for (const item of skipped) {
-			S.removeItem(session, item.id);
 		}
 
 		for (const id of leaving) {
@@ -4581,6 +4577,13 @@ export function scanView(root) {
 		}
 
 		camera = started;
+
+		// The lens chosen would not open: forget it, so later opens go
+		// straight to the main lens.
+		if (started.chosenFailed) {
+			rememberLens(null);
+		}
+
 		cameraOpenedAt = performance.now();
 		sinceOpen.clear();
 
@@ -4697,6 +4700,8 @@ export function scanView(root) {
 
 	function drawCameraControls() {
 		torchButton.hidden = !camera.torchSupported;
+		// A new lens opens with its torch off (stopping a track turns it off).
+		torchButton.setAttribute('aria-pressed', String(Boolean(camera.torch)));
 		drawLensButton();
 		drawBrightness();
 		fitFoot();
@@ -4766,6 +4771,13 @@ export function scanView(root) {
 			camera.stop();
 			camera = null;
 		}
+
+		// A brightness ask in flight or queued belongs to the camera stopped:
+		// the next camera's own (its saved value) must not wait on it.
+		brightnessBusy = false;
+		brightnessNext = null;
+		brightnessAsked = null;
+		brightnessRun++;
 
 		geometry = null;
 
@@ -5841,6 +5853,9 @@ export function scanView(root) {
 	let brightnessBusy = false;
 	let brightnessNext = null;
 	let brightnessAsked = null;
+	// Bumped as a camera stops, so an ask for the old camera that finishes
+	// late leaves the new camera's state alone.
+	let brightnessRun = 0;
 
 	// The value a step goes from: the last asked for while the camera is
 	// still taking it, so quick taps add up.
@@ -5868,6 +5883,8 @@ export function scanView(root) {
 		brightnessBusy = true;
 		brightnessAsked = value;
 
+		const run = brightnessRun;
+
 		try {
 			const set = await running.setExposure(value);
 
@@ -5881,8 +5898,14 @@ export function scanView(root) {
 			setNote('The brightness could not be changed.');
 		}
 		finally {
-			brightnessBusy = false;
-			brightnessAsked = null;
+			if (run === brightnessRun) {
+				brightnessBusy = false;
+				brightnessAsked = null;
+			}
+		}
+
+		if (run !== brightnessRun) {
+			return;
 		}
 
 		if (camera === running) {
