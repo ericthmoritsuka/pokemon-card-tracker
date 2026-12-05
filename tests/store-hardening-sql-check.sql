@@ -65,7 +65,7 @@ end $$;
 grant execute on all functions in schema t to anon, authenticated;
 create table t.v (k text primary key, j jsonb);
 grant all on t.v to anon, authenticated;
--- Listing IDs c001 to c080, R$ 5 each.
+-- Listing IDs c001 to c140, R$ 5 each.
 create function t.cards(a int, b int) returns text[] language sql immutable as
 	$$ select array_agg('c' || lpad(n::text, 3, '0') order by n) from generate_series(a, b) n $$;
 grant execute on function t.cards(int, int) to anon, authenticated;
@@ -80,7 +80,7 @@ set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select public.store_sync((
 	select jsonb_agg(jsonb_build_object('id', 'c' || lpad(n::text, 3, '0'), 'card_id', 'x-' || n, 'catalog', 'international', 'language', 'en', 'name', 'Card ' || n, 'price_brl', 5))
-	from generate_series(1, 80) n
+	from generate_series(1, 140) n
 ));
 insert into t.v select 'etb', public.save_product('{"name": "ETB", "price_brl": 300, "quantity": 2}');
 reset role;
@@ -158,13 +158,15 @@ reset request.headers;
 reset role;
 select t.ok((select count(*) = 0 from public.store_orders where client_key like '%198.51.100.9%'), 'H1: the client key is a hash, not the address');
 
--- Global: pending orders hold at most 60 cards (5 held now).
+-- Global: pending orders hold at most 100 cards (5 held now).
 set role anon;
 select public.place_order(t.cards(10, 29), 'C', 'c1');
 select public.place_order(t.cards(30, 49), 'C', 'c2');
-select t.err($$select public.place_order(t.cards(50, 65), 'D', 'd1')$$, '22023', 'H1: an order past 60 reserved cards is refused');
-select t.ok(public.place_order(t.cards(50, 64), 'D', 'd1') ? 'code', 'H1: an order up to exactly 60 cards goes through');
-select t.err($$select public.place_order(t.cards(70, 70), 'E', 'e1')$$, '22023', 'H1: the 61st card is refused');
+select public.place_order(t.cards(50, 64) || t.cards(100, 104), 'D', 'd1');
+select public.place_order(t.cards(105, 124), 'D', 'd2');
+select t.err($$select public.place_order(t.cards(125, 140), 'D', 'd3')$$, '22023', 'H1: an order past 100 reserved cards is refused');
+select t.ok(public.place_order(t.cards(125, 139), 'D', 'd3') ? 'code', 'H1: an order up to exactly 100 cards goes through');
+select t.err($$select public.place_order(t.cards(70, 70), 'E', 'e1')$$, '22023', 'H1: the 101st card is refused');
 
 -- Eric cancels one, and orders flow again.
 set role authenticated;

@@ -129,7 +129,7 @@ as $$
 		when 'orders_per_phone' then 2
 		when 'orders_per_client' then 2
 		when 'cards_per_client' then 20
-		when 'reserved_cards' then 60
+		when 'reserved_cards' then 100
 		when 'receipts_per_order' then 3
 	end;
 $$;

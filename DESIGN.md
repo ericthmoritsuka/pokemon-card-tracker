@@ -4817,9 +4817,9 @@ store-hardening. The decisions:
   since HOTARU takes a ramal), a third from one client (a salted SHA-256 of the
   `cf-connecting-ip` address, which Cloudflare sets and a client cannot forge, else of the first
   `x-forwarded-for` address, which a client can; the address itself is never stored), and any order that would put
-  more than 60 cards in pending orders altogether. A lock makes concurrent orders count one at a
+  more than 100 cards in pending orders altogether. A lock makes concurrent orders count one at a
   time. The numbers live in `private.store_limit`. The 48-hour hold stays, because HOTARU's pages
-  promise it. What is left: an attacker with many addresses and phones can still fill the 60, so
+  promise it. What is left: an attacker with many addresses and phones can still fill the 100, so
   the catalog never vanishes wholesale but checkout can stall until Eric cancels; a Turnstile check
   in an Edge Function is the next step if that happens.
 - **H2, order codes.** Four digits until 9999, then as many as the number needs (`HTR-10000`):
