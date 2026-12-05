@@ -15,6 +15,14 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-05 (v152)
+
+- **v152:** English first for Asian prints in binders, and a fixed name order. `ced4d7d` `49c6280` `af332b2` `8d23618` `fe36883` `372b262` `e91b09d`
+  - Changed: binder pockets, the pocket viewer, Edit pocket, pickers, unplaced copies, and the New in list name a
+    Japanese, Korean, or Chinese print English first with the original in parentheses (`englishFirst`, `oneLineName`).
+  - Fixed: a binder in name order sorted by each phone's viewing language; it now sorts by the catalog's base name
+    (`fixedName`, restoring 51a8e10).
+
 ### 2026-12-05 (v151)
 
 - **v151:** Where new copies land in automatic binders. `5fd2ace` `5c79d6a` `a6964c4` `066e299` `a601acc` `6fd3fa1` `be648a9` `0ab188d`
