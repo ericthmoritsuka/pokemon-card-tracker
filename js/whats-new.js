@@ -21,7 +21,7 @@ import {toast} from './shell.js';
 // Newest first. items are short sentences, three or four per release.
 export const RELEASES = [
 	{
-		date: '2026-12-05',
+		date: '2026-12-04',
 		items: [
 			'After a save that skips cards you already own, the next scan session starts in Portuguese again, as every new session should.',
 			'A tap to focus that the camera refuses no longer leaves the lens out of focus until the scanner reopens.',
