@@ -24,6 +24,7 @@ export const RELEASES = [
 		date: '2026-12-04',
 		items: [
 			'Publishing to HOTARU also saves a small version of each card and product picture, so the store\'s pages load faster on a phone. It happens in the background and never holds up a publish.',
+			'The small pictures are made once per visit, and one that cannot be made is tried again the next day, so opening the Shop stays quick on mobile data.',
 		],
 		version: 'v146',
 	},
