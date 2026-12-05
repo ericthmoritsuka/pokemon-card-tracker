@@ -591,6 +591,14 @@ export function gapText(gaps, {online = true} = {}) {
 				: 'Some Pokédex numbers are not on this phone yet, so Pokédex order is not settled.';
 		}
 
+		// Card details a rule or filter matches on (js/binder-sources.js
+		// readDetails): which cards belong is not settled yet.
+		if (gap.kind === 'details') {
+			return online
+				? 'Some card details could not be read in time, so which cards belong is not settled yet.'
+				: 'Some card details are not on this phone yet, so which cards belong is not settled.';
+		}
+
 		const name = printsName(gap.catalog);
 
 		if (gap.kind === 'sets') {

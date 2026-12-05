@@ -25,7 +25,7 @@
 
 import {cardIndex, cardKnownMissing, catalogLanguage, catalogFor, changedDetailRecords, detailRecords, indexKey, priceRecords, saveToCardIndex, setDetails, setIdOfCard, setsNeedingDetails, viewingLanguage} from './catalog.js';
 import {checklistDex, dexLabel, isChecklist, listByDex, nameOf, pokemonNames, resolveOwned, sortChecklists, speciesNames, spriteUrl, validDex} from './checklists.js';
-import {collectionEntries, fillDetails, itemFor, ruleMatches, sortCollections} from './collections.js';
+import {collectionEntries, itemFor, ruleMatches, sortCollections} from './collections.js';
 import {isLive, placeFold, storedPlaces} from './collection.js';
 import {customRecord} from './custom-card.js';
 import {computeGoal, describeGoal, isGoal, sortGoals} from './goals.js';
@@ -454,6 +454,19 @@ export async function readDexNumbers(copies, index, {isAlive = () => true, onRea
 	return {index: saved || index, unread: sets.length - read};
 }
 
+// The card details a rule collection or a filter matches on (region needs
+// Pokédex numbers; type, rarity), read as readDexNumbers reads them: at most
+// waitMs, and a set that failed is not asked again for retryMs (Refresh,
+// force, asks again). Resolves {index, gap}: gap {kind: 'details', count}
+// when some sets' details are still not on the phone, so the list is
+// incomplete and the binder keeps its stored pages (layoutWaits) rather
+// than saving a layout without those cards' pockets.
+export async function readDetails(cards, index, {force = false, isAlive = () => true, onReading = () => {}, retryMs = null, waitMs = DEX_WAIT_MS} = {}) {
+	const read = await readDexNumbers((cards || []).filter(isLive), index, {isAlive, onReading, retryMs: retryMs === null ? (force ? 0 : DEX_RETRY_MS) : retryMs, waitMs}).catch(() => ({index, unread: 1}));
+
+	return {gap: read.unread ? {count: read.unread, kind: 'details'} : null, index: read.index || index};
+}
+
 // An Asian print whose record has no Pokédex number takes the numbers its
 // printed name gives (js/names.js dexFromName), as a checklist reads it
 // (js/checklists.js recordDex), from the species names saved on the phone.
@@ -654,7 +667,14 @@ async function loadListItems(clean, doc, {dexRetryMs = null, dexWaitMs = DEX_WAI
 		}
 
 		if (collection.kind === 'rule') {
-			known = (await fillDetails(cards, known, isAlive).catch(() => null)) || known;
+			const read = await readDetails(cards, known, {force, isAlive, onReading, retryMs: dexRetryMs, waitMs: dexWaitMs});
+
+			known = read.index;
+
+			if (read.gap) {
+				incomplete = true;
+				gaps = [...gaps, read.gap];
+			}
 		}
 
 		build = (from) => cardItems(collectionEntries(collection, doc.cards, from), from);
@@ -679,7 +699,14 @@ async function loadListItems(clean, doc, {dexRetryMs = null, dexWaitMs = DEX_WAI
 		items = build(known);
 	}
 	else {
-		known = (await fillDetails(cards, known, isAlive).catch(() => null)) || known;
+		const read = await readDetails(cards, known, {force, isAlive, onReading, retryMs: dexRetryMs, waitMs: dexWaitMs});
+
+		known = read.index;
+
+		if (read.gap) {
+			incomplete = true;
+			gaps = [...gaps, read.gap];
+		}
 
 		const rule = clean.source.filter;
 		const fits = cards.filter((entry) => ruleMatches(rule, itemFor(entry, known.get(indexKey(entry.catalog || 'international', entry.card_id)) || null)));
