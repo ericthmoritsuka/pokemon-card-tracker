@@ -992,7 +992,7 @@ export async function moveCardInfo(pairs, patches = []) {
 const OWN_COMPARED = [
 	'card_id', 'catalog', 'variant_id', 'finish_raw', 'fallback', 'language', 'import_key',
 	'name_local', 'set_name_local', 'condition', 'notes', 'price_manual', 'number_local', 'set_code',
-	'storage',
+	'storage', 'is_favorite', 'sale_price', 'for_sale', 'dex_number',
 ];
 
 const day = (value) => (value ? String(value).slice(0, 10) : null);
@@ -1007,7 +1007,7 @@ function sameField(key, a, b) {
 		return priceText(a) === priceText(b);
 	}
 
-	if (key === 'fallback') {
+	if (key === 'fallback' || key === 'is_favorite') {
 		return Boolean(a) === Boolean(b);
 	}
 

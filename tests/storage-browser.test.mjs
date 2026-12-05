@@ -426,13 +426,13 @@ describe('Stored in on My Cards', () => {
 			await collection.applyOwnImport(parseOwnCsv(text).rows);
 
 			return {
-				header: text.split('\r\n')[0].split(';').pop(),
+				header: text.split('\r\n')[0].split(';').includes('storage'),
 				places: (await collection.listPlaces()).map((one) => one.name),
 				storage: (await collection.listCards()).map((card) => card.storage ?? null),
 			};
 		});
 
-		assert.equal(result.header, 'storage');
+		assert.equal(result.header, true, 'the export has a storage column');
 		assert.deepEqual(result.storage, ['Box A; top shelf', null]);
 		assert.deepEqual(result.places, ['Box A; top shelf'], 'the re-import saves the place too');
 		await done();

@@ -486,7 +486,7 @@ export function importView(root) {
 				leftOut.length
 					? leftOutLine
 					: null,
-				h('p', {class: 'muted'}, 'Export CSV first to keep a file of every copy as it is now.'),
+				h('p', {class: 'muted'}, 'Export CSV first to keep a file of every copy (trades, binders and photos are not in it).'),
 				h('div', {class: 'actions'}, exportButton, exportStatus),
 				h('div', {class: 'actions'}, go, cancel),
 			].filter(Boolean));

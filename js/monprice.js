@@ -207,6 +207,22 @@ function readPrice(text) {
 
 const isoOrNull = (text) => (text && !Number.isNaN(Date.parse(text)) ? text : null);
 
+// A for_sale cell: Yes true, No false, empty null (the spare rule).
+function ownForSale(text) {
+	if (/^(yes|true|1)$/i.test(text)) {
+		return true;
+	}
+
+	return /^(no|false|0)$/i.test(text) ? false : null;
+}
+
+// A dex_number cell: a whole number above zero, else null.
+function ownDex(text) {
+	const value = Number(text);
+
+	return text && Number.isInteger(value) && value > 0 ? value : null;
+}
+
 // The rows of the app's own CSV, one per copy: {line, id, created_at,
 // ...entry fields} for js/collection.js planOwnImport, and the rows it
 // cannot use, with their reason. A field whose column the file lacks (an
@@ -317,6 +333,21 @@ export function parseOwnCsv(text) {
 			storage: optional('storage'),
 			variant_id: variantId,
 		};
+
+		// The v149 columns, each only when the file has it: an older file's
+		// rows stay exactly as before, and the fields stay as they are.
+		const later = {
+			dex_number: () => ownDex(cell('dex_number')),
+			for_sale: () => ownForSale(cell('for_sale')),
+			is_favorite: () => (/^(yes|true|1)$/i.test(cell('is_favorite')) ? true : null),
+			sale_price: () => readPrice(cell('sale_price')) || null,
+		};
+
+		for (const [name, read] of Object.entries(later)) {
+			if (has(name)) {
+				row[name] = read();
+			}
+		}
 
 		if (problems.length) {
 			errors.push({...row, languageRaw, name: cell('name'), number: cell('number'), reason: problems.join('; '), setName: cell('set')});
