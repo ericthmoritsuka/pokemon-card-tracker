@@ -395,14 +395,14 @@ describe('planOwnImport', () => {
 		const rows = rowsOf(ownLine(1), ownLine(2));
 		const first = planOwnImport([], rows, {now: OWN_NOW});
 
-		assert.deepEqual(first.counts, {added: 2, revived: 0, skippedDeleted: 0, unchanged: 0, updated: 0});
+		assert.deepEqual(first.counts, {added: 2, revived: 0, skippedDeleted: 0, skippedLeft: 0, unchanged: 0, updated: 0});
 		assert.deepEqual(first.cards.map((card) => card.id), [ownId(1), ownId(2)]);
 		assert.equal(first.cards[0].created_at, '2026-09-01T10:00:00.000Z');
 		assert.equal('line' in first.cards[0], false, 'only entry fields are kept');
 
 		const second = planOwnImport(first.cards, rows, {now: OWN_NOW + 1000});
 
-		assert.deepEqual(second.counts, {added: 0, revived: 0, skippedDeleted: 0, unchanged: 2, updated: 0});
+		assert.deepEqual(second.counts, {added: 0, revived: 0, skippedDeleted: 0, skippedLeft: 0, unchanged: 2, updated: 0});
 		assert.deepEqual(second.statuses, ['unchanged', 'unchanged']);
 		assert.deepEqual(second.cards, first.cards);
 	});
@@ -448,7 +448,7 @@ describe('planOwnImport', () => {
 		const rows = rowsOf(ownLine(1), ownLine(2));
 		const kept = planOwnImport(deleted, rows, {now: OWN_NOW + 3600000});
 
-		assert.deepEqual(kept.counts, {added: 0, revived: 0, skippedDeleted: 1, unchanged: 1, updated: 0});
+		assert.deepEqual(kept.counts, {added: 0, revived: 0, skippedDeleted: 1, skippedLeft: 0, unchanged: 1, updated: 0});
 		assert.deepEqual(kept.statuses, ['deleted', 'unchanged']);
 		assert.ok(kept.cards[0].deleted_at);
 
@@ -458,6 +458,24 @@ describe('planOwnImport', () => {
 		assert.equal(back.cards[0].deleted_at, null);
 		assert.ok(back.cards[0].restored_at > deleted[0].deleted_at, 'restored after the delete, so the merge keeps it');
 		assert.equal(back.cards.length, 2);
+	});
+
+	test('Bring back revives a copy deleted by hand, never one sold, traded, or removed by Start over', () => {
+		const {cards} = planOwnImport([], rowsOf(ownLine(1), ownLine(2), ownLine(3)), {now: OWN_NOW});
+		const at = '2026-10-03T12:30:00.000Z';
+		const gone = [
+			{...cards[0], deleted_at: at, left_via: 'move-1', updated_at: at},
+			{...cards[1], deleted_at: at, updated_at: at},
+			{...cards[2], deleted_at: at, removed_by: {at, run: 'run-1'}, updated_at: at},
+		];
+		const back = planOwnImport(gone, rowsOf(ownLine(1), ownLine(2), ownLine(3)), {now: OWN_NOW + 3600000, revive: true});
+
+		assert.deepEqual(back.statuses, ['left', 'revived', 'left']);
+		assert.equal(back.counts.revived, 1);
+		assert.equal(back.counts.skippedLeft, 2);
+		assert.ok(back.cards[0].deleted_at, 'the sold copy stays gone');
+		assert.equal(back.cards[1].deleted_at, null, 'the hand-deleted copy comes back');
+		assert.ok(back.cards[2].deleted_at, 'the Start over copy stays gone');
 	});
 
 	test('a row whose import key a live copy holds is that copy, never a second one', () => {
@@ -473,7 +491,7 @@ describe('planOwnImport', () => {
 		const folded = {...live, deleted_at: '2026-09-02T10:00:00.000Z', id: ownId(1), merged_into: 'keeper', updated_at: '2026-09-02T10:00:00.000Z'};
 		const {cards, counts} = planOwnImport([folded, live], rowsOf(ownLine(1)), {now: OWN_NOW});
 
-		assert.deepEqual(counts, {added: 0, revived: 0, skippedDeleted: 0, unchanged: 1, updated: 0});
+		assert.deepEqual(counts, {added: 0, revived: 0, skippedDeleted: 0, skippedLeft: 0, unchanged: 1, updated: 0});
 		assert.equal(cards.length, 2);
 	});
 });

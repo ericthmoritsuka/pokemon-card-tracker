@@ -650,6 +650,7 @@ export function importView(root) {
 		const updated = by('updated');
 		const unchanged = by('unchanged');
 		const deleted = by('deleted');
+		const left = by('left');
 		const hand = parsed.rows.filter((row) => row.catalog === 'custom');
 		let revive = false;
 
@@ -688,6 +689,9 @@ export function importView(root) {
 				h('p', null, `${plural(deleted.length, 'copy was', 'copies were')} deleted on this phone and ${deleted.length === 1 ? 'stays' : 'stay'} deleted.`),
 				h('label', null, reviveBox, deleted.length === 1 ? ' Bring it back' : ` Bring all ${formatCount(deleted.length)} back`)
 			) : null,
+			left.length ? h('div', {class: 'notice', id: 'import-left'},
+				h('p', null, `${plural(left.length, 'copy', 'copies')} left through a sale/trade/Start over; not brought back.`)
+			) : null,
 			parsed.errors.length ? parseErrors(parsed.errors) : null,
 			h('div', {class: 'actions'}, save, saveStatus),
 		].filter(Boolean));
@@ -712,6 +716,10 @@ export function importView(root) {
 
 				if (counts.skippedDeleted) {
 					saveStatus.append(` ${plural(counts.skippedDeleted, 'copy was', 'copies were')} deleted earlier and stayed deleted.`);
+				}
+
+				if (counts.skippedLeft) {
+					saveStatus.append(` ${plural(counts.skippedLeft, 'copy', 'copies')} left through a sale/trade/Start over; not brought back.`);
 				}
 
 				saveStatus.after(h('a', {class: 'button primary wide', 'data-link': 'cards', href: `${BASE}cards`}, 'Open My Cards'));

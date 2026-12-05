@@ -1054,9 +1054,10 @@ export function planOwnImport(cards, rows, {notesOf = null, now = Date.now(), re
 	const out = [...cards];
 	const byId = new Map(out.map((card, i) => [card.id, i]));
 	const byKey = entriesByKey(out);
-	const counts = {added: 0, revived: 0, skippedDeleted: 0, unchanged: 0, updated: 0};
+	const counts = {added: 0, revived: 0, skippedDeleted: 0, skippedLeft: 0, unchanged: 0, updated: 0};
 	// Each row's outcome, in order: added, unchanged, updated, deleted (left
-	// deleted), or revived.
+	// deleted), left (gone through a move or Start over, never revived), or
+	// revived.
 	const statuses = [];
 
 	const stampChange = (i, patch, base = out[i]) => {
@@ -1107,6 +1108,18 @@ export function planOwnImport(cards, rows, {notesOf = null, now = Date.now(), re
 		}
 
 		const entry = out[i];
+
+		// A copy that left through a sale, trade, or gift (left_via names
+		// the move, undone or not), or that Start over or its Undo removed
+		// (removed_by), never comes back by Bring back: reviving it would
+		// count it twice or undo the move behind the owner's back. Only a
+		// copy deleted by hand may.
+		if (!isLive(entry) && (entry.left_via || entry.removed_by)) {
+			counts.skippedLeft++;
+			statuses.push('left');
+
+			return;
+		}
 
 		if (!isLive(entry)) {
 			if (!revive) {
