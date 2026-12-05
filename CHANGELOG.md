@@ -15,6 +15,20 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-04 (v147)
+
+- **v147:** Scanner fixes from the v138 to v142 review. `49a9738` `5ab375b` `bc596a7` `8514032` `cbedaa8` `a982f49`
+  - Fixed: a save with Skip cards I own that empties the tray now drops the language picks, so the next session starts
+    in Portuguese (`afterSave` removes the skipped cards before its empty-tray check).
+  - Fixed: tap to focus never leaves the lens in manual focus; when the camera refuses or skips the focus request,
+    continuous focus is asked for alone (`focusAt` in `js/scan/camera.js`).
+  - Fixed: a chosen lens that will not open is forgotten, so later opens go straight to the main lens (2 camera opens
+    instead of 4 on every start). A lens that reports no focus modes is no longer labelled fixed focus.
+  - Fixed: switching lenses resets the torch button, and a brightness request for the old lens no longer drops the new
+    lens's saved brightness.
+  - Tests: the photo tests serve stand-in card art when TCGdex is unreachable, which caused the recurring
+    photos-browser failure under load. Suite: 200 of 200 files pass.
+
 ### 2026-12-04 (v146)
 
 - **v146:** Small pictures for HOTARU's grids. `cf77197` `a4228ce` `c6128df` `65e8204` `2587ce3` `19e218a` `85ab593`
