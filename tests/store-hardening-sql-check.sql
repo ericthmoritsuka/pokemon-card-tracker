@@ -65,7 +65,7 @@ end $$;
 grant execute on all functions in schema t to anon, authenticated;
 create table t.v (k text primary key, j jsonb);
 grant all on t.v to anon, authenticated;
--- Listing IDs c001 to c080, R$ 5 each.
+-- Listing IDs c001 to c140, R$ 5 each.
 create function t.cards(a int, b int) returns text[] language sql immutable as
 	$$ select array_agg('c' || lpad(n::text, 3, '0') order by n) from generate_series(a, b) n $$;
 grant execute on function t.cards(int, int) to anon, authenticated;
@@ -80,7 +80,7 @@ set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select public.store_sync((
 	select jsonb_agg(jsonb_build_object('id', 'c' || lpad(n::text, 3, '0'), 'card_id', 'x-' || n, 'catalog', 'international', 'language', 'en', 'name', 'Card ' || n, 'price_brl', 5))
-	from generate_series(1, 80) n
+	from generate_series(1, 140) n
 ));
 insert into t.v select 'etb', public.save_product('{"name": "ETB", "price_brl": 300, "quantity": 2}');
 reset role;
@@ -158,13 +158,15 @@ reset request.headers;
 reset role;
 select t.ok((select count(*) = 0 from public.store_orders where client_key like '%198.51.100.9%'), 'H1: the client key is a hash, not the address');
 
--- Global: pending orders hold at most 60 cards (5 held now).
+-- Global: pending orders hold at most 100 cards (5 held now).
 set role anon;
 select public.place_order(t.cards(10, 29), 'C', 'c1');
 select public.place_order(t.cards(30, 49), 'C', 'c2');
-select t.err($$select public.place_order(t.cards(50, 65), 'D', 'd1')$$, '22023', 'H1: an order past 60 reserved cards is refused');
-select t.ok(public.place_order(t.cards(50, 64), 'D', 'd1') ? 'code', 'H1: an order up to exactly 60 cards goes through');
-select t.err($$select public.place_order(t.cards(70, 70), 'E', 'e1')$$, '22023', 'H1: the 61st card is refused');
+select public.place_order(t.cards(50, 64) || t.cards(100, 104), 'D', 'd1');
+select public.place_order(t.cards(105, 124), 'D', 'd2');
+select t.err($$select public.place_order(t.cards(125, 140), 'D', 'd3')$$, '22023', 'H1: an order past 100 reserved cards is refused');
+select t.ok(public.place_order(t.cards(125, 139), 'D', 'd3') ? 'code', 'H1: an order up to exactly 100 cards goes through');
+select t.err($$select public.place_order(t.cards(70, 70), 'E', 'e1')$$, '22023', 'H1: the 101st card is refused');
 
 -- Eric cancels one, and orders flow again.
 set role authenticated;
@@ -339,7 +341,7 @@ select t.ok((select status from public.store_listings where id = 'pair-1') = 'av
 select t.ok(t.sync(array['pair-1', 'flip-a'], true) -> 'flip-a' ->> 'status' = 'available', 'H2: relist true (Publish changes) revives it');
 reset role;
 select t.ok(to_regprocedure('public.store_sync(jsonb)') is null, 'H2: the one-argument store_sync is gone, so a v127 client fails closed');
-select t.ok(private.store_hardening_version() = 8, 'M6: the guard is at version 8');
+select t.ok(private.store_hardening_version() = 9, 'M6: the guard is at version 9');
 
 -- QA shop 5: a card an expired or cancelled order puts back passes the
 -- invariant first. flip-a is on sale; flip-b comes back from an order.
@@ -374,6 +376,30 @@ select public.cancel_order('HTR-9003');
 reset role;
 select t.ok(coalesce((select status from public.store_listings where id = 'pocket'), 'withdrawn') <> 'available', 'QA5: a cancelled order never puts a card in a pocket back on sale');
 set role authenticated;
+
+-- v9: a released copy comes back only if the Shop would list it now. A
+-- copy set Not for sale, or a copy of a starred card, is withdrawn; a plain
+-- spare with a twin at home comes back. Rolled back.
+begin;
+reset role;
+update public.documents set doc = jsonb_set(doc, '{cards}', (doc -> 'cards') || $cards$[
+	{"id": "nfs-a", "card_id": "sv01-011", "language": "en", "variant_id": "holo"},
+	{"id": "nfs-b", "card_id": "sv01-011", "language": "en", "variant_id": "holo", "for_sale": false},
+	{"id": "fav-a", "card_id": "sv01-012", "language": "en", "variant_id": "holo", "is_favorite": true},
+	{"id": "fav-b", "card_id": "sv01-012", "language": "en", "variant_id": "holo"},
+	{"id": "ok-a", "card_id": "sv01-013", "language": "en", "variant_id": "holo"},
+	{"id": "ok-b", "card_id": "sv01-013", "language": "en", "variant_id": "holo"}
+]$cards$::jsonb);
+insert into public.store_orders (id, code, name, phone, total, reserved_until, status)
+values ('20000000-0000-0000-0000-000000000004', 'HTR-9004', 'Buyer B', '000', 15, now() - interval '1 hour', 'pending');
+insert into public.store_listings (id, kind, card_id, catalog, language, name, price_brl, status, order_id)
+select x, 'single', 'x', 'international', 'en', x, 5, 'reserved', '20000000-0000-0000-0000-000000000004'
+from unnest(array['nfs-b', 'fav-b', 'ok-b']) x;
+select private.release_expired();
+select t.ok((select status from public.store_listings where id = 'nfs-b') = 'withdrawn', 'RELEASE: a released copy set Not for sale is withdrawn');
+select t.ok((select status from public.store_listings where id = 'fav-b') = 'withdrawn', 'RELEASE: a released copy of a starred card is withdrawn');
+select t.ok((select status from public.store_listings where id = 'ok-b') = 'available', 'RELEASE: a released spare with a twin at home still comes back');
+rollback;
 
 -- No document at all: every single is skipped.
 reset role;
@@ -470,6 +496,193 @@ select t.ok(t.with_rid('b4b4b4b4-0000-4000-8000-000000000001') = 1 and (select t
 -- The new order is pending: replaying again returns it, one order.
 insert into t.v select 'st3', public.place_order(array[t.m3(2)], 'Rita', 'r1', null, '{}', 'b4b4b4b4-0000-4000-8000-000000000001');
 select t.ok((select a.j = b.j from t.v a, t.v b where a.k = 'st2' and b.k = 'st3') and t.pending() = 1, 'STALE: a pending order''s request_id replayed returns the same code, one order');
+rollback;
+
+-- ======================================== CARDS (v9 cards_per_client)
+
+-- One connection holds at most 20 cards across its pending orders. A
+-- different client, the SQL Editor (no client key), and a retry of an order
+-- already placed are not refused. Rolled back, from a shop with no pending
+-- orders.
+begin;
+update public.store_listings set status = 'available', order_id = null where kind = 'single' and status = 'reserved';
+update public.store_orders set status = 'cancelled' where status = 'pending';
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(1, 40));
+create function t.msg(stmt text) returns text language plpgsql as $$
+begin
+	execute stmt;
+	return null;
+exception when others then
+	return sqlstate || ' ' || sqlerrm;
+end $$;
+grant execute on function t.msg(text) to anon;
+set local role anon;
+set local request.headers = '{"x-forwarded-for": "198.51.100.20"}';
+delete from t.v where k like 'cpc%';
+
+insert into t.v select 'cpc1', public.place_order(t.cards(1, 15), 'Caio', 'p1', null, '{}', 'c5c5c5c5-0000-4000-8000-000000000001');
+select t.ok((select j ? 'code' from t.v where k = 'cpc1'), 'CARDS: a client places an order of 15 cards');
+select t.ok(t.msg($$select public.place_order(t.cards(16, 21), 'Caio', 'p2')$$) = '22023 This connection is holding too many cards in unpaid orders. Pay one of them first.', 'CARDS: 15 held plus 6 more is refused with the per-connection message');
+insert into t.v select 'cpc2', public.place_order(t.cards(16, 20), 'Caio', 'p2');
+select t.ok((select j ? 'code' from t.v where k = 'cpc2'), 'CARDS: 15 held plus 5 more goes through');
+-- 20 held: a retry of the 15-card order returns it, not refused.
+insert into t.v select 'cpc3', public.place_order(t.cards(1, 15), 'Caio', 'p1', null, '{}', 'c5c5c5c5-0000-4000-8000-000000000001');
+select t.ok((select a.j = b.j from t.v a, t.v b where a.k = 'cpc1' and b.k = 'cpc3'), 'CARDS: a retry of an order already placed is not refused');
+set local request.headers = '{"x-forwarded-for": "198.51.100.21"}';
+insert into t.v select 'cpc4', public.place_order(t.cards(21, 26), 'Dora', 'p3');
+select t.ok((select j ? 'code' from t.v where k = 'cpc4'), 'CARDS: a different client is not affected');
+reset request.headers;
+insert into t.v select 'cpc5', public.place_order(t.cards(27, 40), 'Eva', 'p4');
+select t.ok((select j ? 'code' from t.v where k = 'cpc5'), 'CARDS: no client key (SQL Editor) is not limited');
+rollback;
+
+-- ================================== CFIP (client_key uses cf-connecting-ip)
+
+-- A client can send its own X-Forwarded-For, so its first entry is forged
+-- at will; Cloudflare's cf-connecting-ip is not. Two requests with
+-- different forged first entries but one cf-connecting-ip are one client,
+-- for orders_per_client and cards_per_client. Without cf-connecting-ip the
+-- first x-forwarded-for entry is the client, as before. Rolled back.
+begin;
+update public.store_listings set status = 'available', order_id = null where kind = 'single' and status = 'reserved';
+update public.store_orders set status = 'cancelled' where status = 'pending';
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(1, 40));
+create function t.msg(stmt text) returns text language plpgsql as $$
+begin
+	execute stmt;
+	return null;
+exception when others then
+	return sqlstate || ' ' || sqlerrm;
+end $$;
+grant execute on function t.msg(text) to anon;
+set local role anon;
+delete from t.v where k like 'cf%';
+
+-- orders_per_client: two orders under one real address, the third refused
+-- although each request forged a new first x-forwarded-for entry.
+set local request.headers = '{"cf-connecting-ip": "192.0.2.50", "x-forwarded-for": "10.1.1.1, 192.0.2.50"}';
+insert into t.v select 'cf1', public.place_order(t.cards(1, 1), 'Fabi', 'f1');
+set local request.headers = '{"cf-connecting-ip": "192.0.2.50", "x-forwarded-for": "10.2.2.2, 192.0.2.50"}';
+insert into t.v select 'cf2', public.place_order(t.cards(2, 2), 'Fabi', 'f2');
+select t.ok((select count(*) = 2 from t.v where k in ('cf1', 'cf2') and j ? 'code'), 'CFIP: two orders under one cf-connecting-ip go through');
+set local request.headers = '{"cf-connecting-ip": "192.0.2.50", "x-forwarded-for": "10.3.3.3, 192.0.2.50"}';
+select t.ok(t.msg($$select public.place_order(t.cards(3, 3), 'Fabi', 'f3')$$) = '22023 This connection already has orders waiting for payment. Pay one of them first.', 'CFIP: a forged x-forwarded-for does not escape orders_per_client');
+rollback;
+
+begin;
+update public.store_listings set status = 'available', order_id = null where kind = 'single' and status = 'reserved';
+update public.store_orders set status = 'cancelled' where status = 'pending';
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(1, 40));
+create function t.msg(stmt text) returns text language plpgsql as $$
+begin
+	execute stmt;
+	return null;
+exception when others then
+	return sqlstate || ' ' || sqlerrm;
+end $$;
+grant execute on function t.msg(text) to anon;
+set local role anon;
+delete from t.v where k like 'cf%';
+
+-- cards_per_client: 15 cards under one real address, then 6 more under a
+-- new forged first entry are refused.
+set local request.headers = '{"cf-connecting-ip": "192.0.2.51", "x-forwarded-for": "10.4.4.4"}';
+insert into t.v select 'cf3', public.place_order(t.cards(1, 15), 'Gil', 'g1');
+select t.ok((select j ? 'code' from t.v where k = 'cf3'), 'CFIP: 15 cards under one cf-connecting-ip go through');
+set local request.headers = '{"cf-connecting-ip": "192.0.2.51", "x-forwarded-for": "10.5.5.5"}';
+select t.ok(t.msg($$select public.place_order(t.cards(16, 21), 'Gil', 'g2')$$) = '22023 This connection is holding too many cards in unpaid orders. Pay one of them first.', 'CFIP: a forged x-forwarded-for does not escape cards_per_client');
+
+-- No cf-connecting-ip (or an empty one): the first x-forwarded-for entry
+-- is the client, as before, so a different entry is a different client
+-- and the same entry is the same one.
+set local request.headers = '{"x-forwarded-for": "198.51.100.30, 192.0.2.51"}';
+insert into t.v select 'cf4', public.place_order(t.cards(22, 22), 'Hugo', 'h1');
+set local request.headers = '{"cf-connecting-ip": "", "x-forwarded-for": "198.51.100.30"}';
+insert into t.v select 'cf5', public.place_order(t.cards(23, 23), 'Hugo', 'h2');
+select t.ok((select count(*) = 2 from t.v where k in ('cf4', 'cf5') and j ? 'code'), 'CFIP: without cf-connecting-ip, x-forwarded-for still names the client');
+select t.ok(t.msg($$select public.place_order(t.cards(24, 24), 'Hugo', 'h3')$$) = '22023 This connection already has orders waiting for payment. Pay one of them first.', 'CFIP: without cf-connecting-ip, orders_per_client counts by x-forwarded-for as before');
+rollback;
+
+-- ======================================= PAID (a paid buyer keeps the cards)
+
+-- v9: an order with a receipt never expires; it waits for Eric. One
+-- without a receipt still expires. mark_paid revives an expired order whose
+-- cards are all still available, and refuses one whose card was resold.
+-- Rolled back, from a shop with no pending orders.
+begin;
+update public.store_listings set status = 'available', order_id = null where kind = 'single' and status = 'reserved';
+update public.store_orders set status = 'cancelled' where status = 'pending';
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(50, 60));
+create function t.msg(stmt text) returns text language plpgsql as $$
+begin
+	execute stmt;
+	return null;
+exception when others then
+	return sqlstate || ' ' || sqlerrm;
+end $$;
+grant execute on function t.msg(text) to anon, authenticated;
+create function t.st(c text) returns text language sql stable security definer as
+	$$ select o.status from public.store_orders o where o.code = c $$;
+grant execute on function t.st(text) to anon, authenticated;
+create function t.lst(a int, b int) returns text[] language sql stable security definer as
+	$$ select array_agg(distinct l.status) from public.store_listings l where l.id = any (t.cards(a, b)) $$;
+grant execute on function t.lst(int, int) to anon, authenticated;
+delete from t.v where k like 'pd%';
+
+set local role anon;
+insert into t.v select 'pd1', public.place_order(t.cards(50, 51), 'Ines', 'i1');
+insert into t.v select 'pd2', public.place_order(t.cards(52, 52), 'Joao', 'j1');
+reset role;
+insert into storage.objects (bucket_id, name) select 'store-receipts', (j ->> 'receipt_token') || '/r1.jpg' from t.v where k = 'pd1';
+set local role anon;
+select public.attach_receipt((j ->> 'receipt_token')::uuid, (j ->> 'receipt_token') || '/r1.jpg') from t.v where k = 'pd1';
+reset role;
+-- Both holds run out; the receipt came three days ago.
+update public.store_orders set reserved_until = now() - interval '1 day', receipt_at = now() - interval '3 days'
+where code = (select j ->> 'code' from t.v where k = 'pd1');
+update public.store_orders set reserved_until = now() - interval '1 minute'
+where code = (select j ->> 'code' from t.v where k = 'pd2');
+
+set local role anon;
+insert into t.v select 'pd1s', public.order_status(array[(select (j ->> 'receipt_token')::uuid from t.v where k = 'pd1')]);
+select t.ok((select j -> 0 ->> 'status' = 'pending' from t.v where k = 'pd1s'), 'PAID: order_status says pending for a receipted order past its deadline');
+select t.ok(t.st((select j ->> 'code' from t.v where k = 'pd1')) = 'pending' and t.lst(50, 51) = '{reserved}', 'PAID: release_expired leaves a receipted order pending, its cards reserved');
+select t.ok(public.receipt_upload_open((select j ->> 'receipt_token' from t.v where k = 'pd1') || '/r2.jpg'), 'PAID: a receipted order past its deadline still takes a receipt');
+select t.ok(t.st((select j ->> 'code' from t.v where k = 'pd2')) = 'expired', 'PAID: an order without a receipt still expires');
+reset role;
+
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t.ok(t.msg(format('select public.mark_paid(%L)', (select j ->> 'code' from t.v where k = 'pd1'))) is null, 'PAID: a receipted order past its deadline can be marked paid');
+select t.ok(t.lst(50, 51) = '{sold}', 'PAID: its cards end sold');
+reset role;
+
+-- Revival: the expired order's card is still on sale (the listing
+-- invariant may have withdrawn it with no document here, so put it back).
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(52, 52));
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t.ok(t.msg(format('select public.mark_paid(%L)', (select j ->> 'code' from t.v where k = 'pd2'))) is null, 'PAID: an expired order whose cards are still available can be marked paid');
+select t.ok(t.st((select j ->> 'code' from t.v where k = 'pd2')) = 'paid' and t.lst(52, 52) = '{sold}', 'PAID: the revived order is paid and its cards end sold');
+reset role;
+
+-- An expired order whose card was resold is refused, and nothing changes.
+set local role anon;
+insert into t.v select 'pd3', public.place_order(t.cards(53, 54), 'Lia', 'l1');
+reset role;
+update public.store_orders set reserved_until = now() - interval '1 minute' where code = (select j ->> 'code' from t.v where k = 'pd3');
+set local role anon;
+select public.order_status(array[(select (j ->> 'receipt_token')::uuid from t.v where k = 'pd3')]);
+reset role;
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(53, 54));
+set local role anon;
+insert into t.v select 'pd4', public.place_order(t.cards(54, 54), 'Mia', 'm1');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t.ok(t.msg(format('select public.mark_paid(%L)', (select j ->> 'code' from t.v where k = 'pd3'))) like '22023 Order % expired, and some of its cards were sold or withdrawn meanwhile, so it cannot be marked paid.', 'PAID: an expired order whose card was resold is refused, naming why');
+select t.ok(t.st((select j ->> 'code' from t.v where k = 'pd3')) = 'expired' and t.lst(53, 53) = '{available}' and t.lst(54, 54) = '{reserved}', 'PAID: the refused revival changes nothing');
+reset role;
 rollback;
 
 -- ================================================ kits with sealed units

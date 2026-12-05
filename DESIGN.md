@@ -4848,11 +4848,12 @@ store-hardening. The decisions:
 
 - **H1, what a visitor can reserve.** `place_order` refuses (22023, a short English message, as
   its other refusals) a third pending order from one phone (letters and digits only, lowercased,
-  since HOTARU takes a ramal), a third from one client (a salted SHA-256 of the first
-  `x-forwarded-for` address; the address itself is never stored), and any order that would put
-  more than 60 cards in pending orders altogether. A lock makes concurrent orders count one at a
+  since HOTARU takes a ramal), a third from one client (a salted SHA-256 of the
+  `cf-connecting-ip` address, which Cloudflare sets and a client cannot forge, else of the first
+  `x-forwarded-for` address, which a client can; the address itself is never stored), and any order that would put
+  more than 100 cards in pending orders altogether. A lock makes concurrent orders count one at a
   time. The numbers live in `private.store_limit`. The 48-hour hold stays, because HOTARU's pages
-  promise it. What is left: an attacker with many addresses and phones can still fill the 60, so
+  promise it. What is left: an attacker with many addresses and phones can still fill the 100, so
   the catalog never vanishes wholesale but checkout can stall until Eric cancels; a Turnstile check
   in an Edge Function is the next step if that happens.
 - **H2, order codes.** Four digits until 9999, then as many as the number needs (`HTR-10000`):
@@ -4865,7 +4866,14 @@ store-hardening. The decisions:
   `admin.js` ships and an old admin tab keeps working (with the old risk) until reloaded. SQL first
   is the order to follow.
 - **M4, a receipt keeps the order.** `attach_receipt` moves the deadline to at least 48 hours from
-  then; it never shortens it.
+  then; it never shortens it. From version 9 a pending order with a receipt never expires:
+  `release_expired` skips it, so it keeps its cards (and `order_status` keeps saying `pending`)
+  until Eric marks it paid or cancels it, and `receipt_order_open` keeps its receipt link open
+  past the deadline. `mark_paid` (redefined in the hardening from store-consignment.sql) also
+  revives an order that expired without a receipt when every listing it held (singles and kit
+  rows, known from `store_order_items`) is still available: the cards are reserved again and the
+  order is marked paid. If any was sold, reserved, or withdrawn meanwhile it refuses, saying so.
+  The address lines an expired delivery order lost do not come back.
 - **M5, receipt uploads.** At most 3 files under one order's token, checked in
   `receipt_upload_open`, which the bucket's insert policy calls. A Storage policy sees a name, not
   a size, so the size stays bounded by the bucket's 5 MB file limit: at most 15 MB per order.
@@ -4902,8 +4910,11 @@ store-hardening. The decisions:
   it; without one, v127 gets PGRST202 ("Publishing is not set up yet: run supabase/store.sql") and
   changes nothing, which fails closed. `release_expired` and `cancel_order` pass each released
   single through `private.recheck_released` (the owner's document, every other copy on sale,
-  reserved, or sold counted as leaving) and withdraw one that fails. `store_verify` checks all
-  three. There is no app-version gate: `supabase/min-client.sql` refuses saves from apps older than
+  reserved, or sold counted as leaving) and withdraw one that fails. Since store-hardening v9 a
+  released copy also fails when it was set Not for sale (`for_sale: false`) or its card is
+  starred and the copy is not marked For sale (the Shop's own rule, `js/shop.js` listed and
+  `js/wishlist.js` favoriteCards), so an order that expires never puts such a copy back on HOTARU.
+  `store_verify` checks all three. There is no app-version gate: `supabase/min-client.sql` refuses saves from apps older than
   merge_version 2, which v127 is not, so it cannot force v127 devices to update; dropping the old
   signature is what stops them publishing, and each device updates on its next reload.
 - **Version 4 of the guard** (2026-11-27, HOTARU developer review M3, an idempotent checkout).

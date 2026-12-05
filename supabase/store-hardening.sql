@@ -83,13 +83,24 @@ $$;
 -- replaces private.is_store_path (store-consignment.sql) to allow the small
 -- copies of own and sealed photos, <name>.low.webp (js/shop.js
 -- lowPicturePath), which HOTARU's grids show.
+-- Version 9 (Eric, 2026-12-04) adds the cards_per_client limit: one
+-- client's pending orders hold at most 20 cards together (place_order), so
+-- fake unpaid orders from a few connections cannot fill reserved_cards.
+-- It also keys a client by cf-connecting-ip, which Cloudflare sets and a
+-- client cannot forge, before the first x-forwarded-for entry (client_key).
+-- And a paid buyer never loses the cards: release_expired no longer expires
+-- a pending order that has a receipt (it waits for Eric to mark it paid or
+-- cancel it), receipt_order_open keeps such an order's receipt link open,
+-- and mark_paid (redefined here from store-consignment.sql) revives an
+-- expired order whose cards are all still available, refusing one whose
+-- cards were sold or withdrawn meanwhile.
 create or replace function private.store_hardening_version()
 returns int
 language sql
 immutable
 set search_path = ''
 as $$
-	select 8;
+	select 9;
 $$;
 
 revoke all on function private.store_hardening_version() from public, anon, authenticated;
@@ -101,7 +112,11 @@ revoke all on function private.store_hardening_version() from public, anon, auth
 --   orders_per_phone    pending orders one phone (digits and letters only,
 --                       lowercased) may hold
 --   orders_per_client   pending orders one client (a salted hash of the
---                       first x-forwarded-for address) may hold
+--                       cf-connecting-ip address, else the first
+--                       x-forwarded-for address) may hold
+--   cards_per_client    cards one client's pending orders together may
+--                       hold (v9), so a few connections cannot fill
+--                       reserved_cards with unpaid orders
 --   reserved_cards      cards all pending orders together may hold
 --   receipts_per_order  files the receipts bucket takes under one order
 create or replace function private.store_limit(name text)
@@ -113,7 +128,8 @@ as $$
 	select case name
 		when 'orders_per_phone' then 2
 		when 'orders_per_client' then 2
-		when 'reserved_cards' then 60
+		when 'cards_per_client' then 20
+		when 'reserved_cards' then 100
 		when 'receipts_per_order' then 3
 	end;
 $$;
@@ -134,7 +150,10 @@ revoke all on private.store_secret from public, anon, authenticated;
 -- H1: who is ordering, without storing who it is. The phone key strips
 -- everything but letters and digits ("(81) 9 9999-0000" and "81999990000"
 -- are one buyer; HOTARU also takes a ramal, so letters stay). The client
--- key is null when PostgREST passes no address, as in the SQL Editor.
+-- key hashes cf-connecting-ip, which Cloudflare sets to the real address
+-- and a client cannot forge, and falls back to the first x-forwarded-for
+-- entry (which a client can forge) only when that header is absent. It is
+-- null when PostgREST passes no address, as in the SQL Editor.
 alter table public.store_orders add column if not exists phone_key text;
 alter table public.store_orders add column if not exists client_key text;
 
@@ -171,7 +190,13 @@ begin
 			headers := null;
 	end;
 
-	address := nullif(btrim(split_part(coalesce(headers->>'x-forwarded-for', ''), ',', 1)), '');
+	-- Cloudflare sets cf-connecting-ip to the real address and overwrites any
+	-- value the client sends; the first x-forwarded-for entry is the
+	-- client's to forge (supabase discussion 34647), so it is used only when
+	-- cf-connecting-ip is absent or empty.
+	address := coalesce(
+		nullif(btrim(coalesce(headers->>'cf-connecting-ip', '')), ''),
+		nullif(btrim(split_part(coalesce(headers->>'x-forwarded-for', ''), ',', 1)), ''));
 
 	if address is null then
 		return null;
@@ -797,7 +822,8 @@ grant execute on function public.order_status(uuid[]) to anon, authenticated;
 --   H1: before reserving, it takes a lock so concurrent orders count one at
 --       a time, then refuses (22023) when the phone or the client already
 --       holds orders_per_phone / orders_per_client pending orders, or when
---       pending orders would hold more than reserved_cards cards. HOTARU
+--       pending orders would hold more than reserved_cards cards (v9: or
+--       the client's would hold more than cards_per_client). HOTARU
 --       shows the message as it shows "An order holds 1 to 20 cards.".
 --   H2: the order's ID is made first and the cards are reserved under it
 --       (store_listings.order_id has no foreign key). The order row, and so
@@ -973,6 +999,19 @@ begin
 		raise exception 'This connection already has orders waiting for payment. Pay one of them first.' using errcode = '22023';
 	end if;
 
+	-- v9: the cards one client's pending orders hold, counted like the
+	-- shop-wide total below (kit cards are in wanted), so a few connections
+	-- cannot fill reserved_cards with unpaid orders. A retried request_id
+	-- returned above, so it is never refused here.
+	if key_client is not null and (
+		select count(*)
+		from public.store_listings l
+		join public.store_orders o on o.id = l.order_id
+		where l.status = 'reserved' and o.status = 'pending' and o.client_key = key_client
+	) + cardinality(wanted) > private.store_limit('cards_per_client') then
+		raise exception 'This connection is holding too many cards in unpaid orders. Pay one of them first.' using errcode = '22023';
+	end if;
+
 	select count(*) into held
 	from public.store_listings l
 	join public.store_orders o on o.id = l.order_id
@@ -1071,7 +1110,9 @@ grant execute on function public.place_order(text[], text, text, text, uuid[], u
 
 -- M5: whether an order still takes a receipt, by its token. Split out of
 -- receipt_upload_open so attach_receipt can record the file that was the
--- last one allowed.
+-- last one allowed. v9: a pending order with a receipt stays open past
+-- reserved_until, since release_expired no longer expires it; the
+-- receipts_per_order cap still bounds its files.
 create or replace function private.receipt_order_open(token uuid)
 returns boolean
 language sql
@@ -1082,7 +1123,7 @@ as $$
 	select exists (
 		select 1
 		from public.store_orders o
-		where o.receipt_token = token and o.status = 'pending' and o.reserved_until > now()
+		where o.receipt_token = token and o.status = 'pending' and (o.reserved_until > now() or o.receipt_at is not null)
 	);
 $$;
 
@@ -1598,6 +1639,15 @@ grant execute on function public.store_sync(jsonb, boolean) to authenticated;
 -- owner, setup.sql), with every other copy on sale, reserved, or sold
 -- counted as leaving; one that fails is withdrawn instead. Same rules and
 -- key as store_sync above. Returns how many were withdrawn.
+-- v9: it also applies the client's listed rule (js/shop.js: listed =
+-- spares whose for_sale is not false, plus copies marked true; a spare is
+-- never a favorite, js/wishlist.js favoriteCards), which store_sync leaves
+-- to the client because the client sends only what it lists. A released
+-- copy Eric set Not for sale (for_sale false), or a copy of a starred card
+-- (any live copy with is_favorite true under the same catalog and card_id)
+-- not itself marked For sale, is withdrawn rather than put back on sale,
+-- so a copy comes back only if the Shop would list it now. Strict only:
+-- it can withdraw, never list.
 create or replace function private.recheck_released(released text[])
 returns int
 language plpgsql
@@ -1610,6 +1660,7 @@ declare
 	live jsonb;
 	counts jsonb;
 	held text[];
+	favorites text[];
 	leaving jsonb := '{}';
 	pulled text[] := '{}';
 	listing_id text;
@@ -1645,6 +1696,13 @@ begin
 	cross join lateral jsonb_array_elements(case when jsonb_typeof(b.value -> 'slots') = 'array' then b.value -> 'slots' else '[]' end) s
 	where private.listing_invariant_live(b.value) and coalesce(s.value ->> 'entry_id', '') <> '';
 
+	-- v9: the starred cards, as js/wishlist.js favoriteKey (catalog, empty
+	-- is 'international', and card_id).
+	select coalesce(array_agg(distinct coalesce(nullif(c.value ->> 'catalog', ''), 'international') || '|' || (c.value ->> 'card_id')), '{}')
+	into favorites
+	from jsonb_array_elements(cards) c
+	where private.listing_invariant_live(c.value) and c.value -> 'is_favorite' = 'true'::jsonb;
+
 	-- Every other copy out of the house: on sale, in an order, or sold.
 	for listing_id in
 		select l.id from public.store_listings l
@@ -1658,6 +1716,16 @@ begin
 		entry := live -> listing_id;
 
 		if entry is null then
+			pulled := pulled || listing_id;
+
+			continue;
+		end if;
+
+		-- v9: taken off sale, or a favorite not marked For sale.
+		if entry -> 'for_sale' = 'false'::jsonb
+			or (entry -> 'for_sale' is distinct from 'true'::jsonb
+				and (coalesce(nullif(entry ->> 'catalog', ''), 'international') || '|' || (entry ->> 'card_id')) = any (favorites))
+		then
 			pulled := pulled || listing_id;
 
 			continue;
@@ -1688,7 +1756,9 @@ revoke all on function private.recheck_released(text[]) from public, anon, authe
 
 -- From store-orders.sql; the released cards are checked again. v8: also
 -- deletes the addresses of the orders it expires and of those delivered
--- more than 30 days ago.
+-- more than 30 days ago. v9: a pending order with a receipt is never
+-- expired here: the buyer has paid, so it keeps its cards until Eric marks
+-- it paid or cancels it.
 create or replace function private.release_expired()
 returns void
 language plpgsql
@@ -1701,7 +1771,7 @@ begin
 	with gone as (
 		update public.store_orders o
 		set status = 'expired', ended_at = now()
-		where o.status = 'pending' and o.reserved_until < now()
+		where o.status = 'pending' and o.reserved_until < now() and o.receipt_at is null
 		returning o.id
 	), back as (
 		update public.store_listings l
@@ -1720,6 +1790,86 @@ $$;
 
 revoke all on function private.release_expired() from public, anon;
 grant execute on function private.release_expired() to authenticated;
+
+-- From store-consignment.sql (the live one), body unchanged, plus v9: an
+-- order that expired before Eric marked it paid (a buyer who paid without
+-- attaching a receipt) is revived when every listing it held, singles and
+-- kit rows alike, is still available and in no order. store_order_items
+-- keeps each order's listing IDs after release_expired clears
+-- store_listings.order_id, so the order's cards are known exactly. The
+-- cards are reserved under the order again, it goes back to pending, and it
+-- is marked paid as usual. If any listing was sold, reserved, or withdrawn
+-- meanwhile, nothing changes and the call is refused. The address lines of
+-- a delivery order were deleted when it expired (forget_delivered_addresses)
+-- and do not come back; the bairro, zone, and fee stay.
+create or replace function public.mark_paid(order_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	o public.store_orders%rowtype;
+	wanted int;
+	revived int;
+begin
+	if not private.is_store_owner() then
+		raise exception 'Only the shop owner can do this.' using errcode = '42501';
+	end if;
+
+	perform private.release_expired();
+
+	select * into o from public.store_orders where code = order_code for update;
+
+	if not found then
+		raise exception 'No order %.', order_code using errcode = 'P0002';
+	end if;
+
+	-- v9: revive an expired order whose cards are all still on sale.
+	if o.status = 'expired' then
+		select count(*) into wanted from public.store_order_items i where i.order_id = o.id;
+
+		update public.store_listings l
+		set status = 'reserved', order_id = o.id, updated_at = now()
+		from public.store_order_items i
+		where i.order_id = o.id and l.id = i.listing_id and l.status = 'available' and l.order_id is null;
+
+		get diagnostics revived = row_count;
+
+		if wanted = 0 or revived < wanted then
+			raise exception 'Order % expired, and some of its cards were sold or withdrawn meanwhile, so it cannot be marked paid.', order_code using errcode = '22023';
+		end if;
+
+		update public.store_orders set status = 'pending', ended_at = null where id = o.id returning * into o;
+	end if;
+
+	if o.status <> 'pending' then
+		raise exception 'Order % is %, not waiting for payment.', order_code, o.status using errcode = '22023';
+	end if;
+
+	update public.store_orders set status = 'paid', paid_at = now(), ended_at = now() where id = o.id;
+	update public.store_listings set status = 'sold', updated_at = now() where order_id = o.id and status = 'reserved';
+
+	insert into public.store_payouts (listing_id, order_id, consignor_id, sale_brl, commission_brl, payout_brl)
+	select
+		i.listing_id,
+		o.id,
+		c.consignor_id,
+		i.price_brl,
+		private.commission(i.price_brl, c.commission_pct, c.min_commission_brl),
+		i.price_brl - private.commission(i.price_brl, c.commission_pct, c.min_commission_brl)
+	from public.store_order_items i
+	join public.store_listings l on l.id = i.listing_id
+	join public.store_consignments c on c.listing_id = i.listing_id
+	where i.order_id = o.id and l.kind = 'consigned'
+	on conflict (listing_id) do nothing;
+
+	return jsonb_build_object('code', o.code, 'status', 'paid');
+end;
+$$;
+
+revoke all on function public.mark_paid(text) from public, anon;
+grant execute on function public.mark_paid(text) to authenticated;
 
 -- From store-orders.sql; the released cards are checked again. v8: also
 -- deletes the cancelled order's address, which it no longer needs.
@@ -1974,11 +2124,18 @@ begin
 		or position('if place_order.request_id is not null then' in body) > position('We do not deliver to this bairro yet.' in body)
 		or body not like '%order_row.status in (''expired'', ''cancelled'')%' or body not like '%set request_id = null%'
 		or position('perform private.release_expired();' in body) > position('if place_order.request_id is not null then' in body)
+		or body not like '%cards_per_client%' or private.store_limit('cards_per_client') is distinct from 20
+		or position('if place_order.request_id is not null then' in body) > position('cards_per_client' in body)
 		or to_regprocedure('public.place_order(text[],text,text,text,uuid[],uuid)') is not null
 		or to_regprocedure('public.place_order(text[],text,text,text,uuid[])') is not null
 		or to_regprocedure('public.place_order(text[],text,text,text)') is not null
 	then
 		missing := array_append(missing, 'place_order (store-bundles.sql, then store-hardening.sql)');
+	end if;
+
+	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('private.client_key()'));
+	if body is null or body not like '%cf-connecting-ip%' then
+		missing := array_append(missing, 'client_key (store-hardening.sql)');
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.store_catalog()'));
@@ -1997,8 +2154,8 @@ begin
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.mark_paid(text)'));
-	if body is null or body not like '%store_payouts%' then
-		missing := array_append(missing, 'mark_paid (store-consignment.sql)');
+	if body is null or body not like '%store_payouts%' or body not like '%sold or withdrawn meanwhile%' then
+		missing := array_append(missing, 'mark_paid (store-consignment.sql, then store-hardening.sql)');
 	end if;
 
 	if to_regprocedure('private.is_store_path(text)') is null
@@ -2020,6 +2177,11 @@ begin
 		missing := array_append(missing, 'receipt_upload_open (store-hardening.sql)');
 	end if;
 
+	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('private.receipt_order_open(uuid)'));
+	if body is null or body not like '%o.receipt_at is not null%' then
+		missing := array_append(missing, 'receipt_order_open (store-hardening.sql)');
+	end if;
+
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.attach_receipt(uuid,text)'));
 	if body is null or body not like '%store_hold%' then
 		missing := array_append(missing, 'attach_receipt (store-hardening.sql)');
@@ -2037,8 +2199,13 @@ begin
 		missing := array_append(missing, 'store_sync (store-hardening.sql)');
 	end if;
 
+	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('private.recheck_released(text[])'));
+	if body is null or body not like '%''for_sale'' = ''false''::jsonb%' or body not like '%is_favorite%' then
+		missing := array_append(missing, 'recheck_released (store-hardening.sql)');
+	end if;
+
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('private.release_expired()'));
-	if body is null or body not like '%recheck_released%' or body not like '%forget_delivered_addresses%' then
+	if body is null or body not like '%recheck_released%' or body not like '%forget_delivered_addresses%' or body not like '%o.receipt_at is null%' then
 		missing := array_append(missing, 'release_expired (store-hardening.sql)');
 	end if;
 
