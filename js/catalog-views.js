@@ -6,6 +6,7 @@ import {
 	cardImage,
 	cardIndex,
 	compareNumbers,
+	indexKey,
 	logoImage,
 	printedCode,
 	savedCardRecords,
@@ -51,7 +52,9 @@ import {customCardView} from './custom-card-view.js';
 import {artistLink, setGoalControl} from './goals-view.js';
 import {cardDexIds, pokemonCardsRoute} from './pokemon-cards.js';
 import {addToBinderButton} from './binder-hand.js';
-import {heldCopies} from './binders.js';
+import {heldCopies, sortBinders} from './binders.js';
+import {autoPlaces} from './binder-add.js';
+import {copyForm} from './binder-sources.js';
 import {cardHistory, historyLine, setPendingMove} from './moves.js';
 
 // Card art lives in js/tile.js with the badges; this name stays for the
@@ -1150,8 +1153,10 @@ export function setView(root, {lang, setId}) {
 // ----------------------------------------------------- card detail view
 
 // A copy's place on its row, short: "Kanto 151 p1 #6" (js/copy-sheet.js
-// placeText says it in words).
-const shortPlace = (where) => `${where.binder_name} p${where.page} #${where.position}`;
+// placeText says it in words). In an automatic binder, a copy its pocket
+// does not show is one of the pocket's other versions, and says so.
+const shortPlace = (where) => `${where.binder_name} p${where.page} #${where.position}${where.other ? ' (other version)' : ''}`;
+const longPlace = (where) => `${placeText(where)}${where.other ? ' (other version)' : ''}`;
 
 const VARIANT_TYPES = {holo: 'Holo', normal: 'Normal', reverse: 'Reverse holo'};
 
@@ -2029,6 +2034,26 @@ export function cardView(root, {lang, cardId}) {
 			// No binder places this time; the copies still show.
 		}
 
+		// Your automatic binders too, which place no copy but show one per
+		// pocket (Eric, 2026-12-05): the copy a pocket shows, and a copy
+		// that is one of its other versions, from each binder's stored
+		// layout (js/binder-add.js autoPlaces). Kept apart from placed, which
+		// also decides which copies a lower count takes away.
+		let autoPlaced = new Map();
+
+		if (!member && mine && mine.entries.length) {
+			try {
+				const doc = await loadDocument();
+				const dexIds = (record && record.dex_ids) || [];
+				const one = new Map(record ? [[indexKey(catalogFor(lang), cardId), record]] : []);
+
+				autoPlaced = autoPlaces(sortBinders(doc.binders || []), doc, mine.entries, {cardOf: (entry) => ({dexIds, form: copyForm(entry, one, dexIds.length ? dexIds : null)})});
+			}
+			catch {
+				// No automatic binder places this time.
+			}
+		}
+
 		// For the shop owner, which copies are on HOTARU and at what price,
 		// worked out as the Shop does, for Edit copy's For sale switch
 		// (plans/hotaru-for-sale-plan.md). Nobody else sells, so nobody else
@@ -2153,7 +2178,10 @@ export function cardView(root, {lang, cardId}) {
 		// the room it took keeps a plain copy's row to one line at 360 px,
 		// and Ver na Liga on the first screen.
 		const unset = (group) => group.finish === 'No finish set';
-		const placesOf = (group) => group.entries.filter((entry) => placed.has(entry.id)).map((entry) => placed.get(entry.id));
+		// Alike copies in one automatic pocket (the one shown and its spares)
+		// name it once each way.
+		const placesOf = (group) => [...new Map(group.entries.flatMap((entry) => [...(placed.has(entry.id) ? [placed.get(entry.id)] : []), ...(autoPlaced.get(entry.id) || [])])
+			.map((where) => [where.auto ? shortPlace(where) : Symbol('hand'), where])).values()];
 		const rowContent = (group) => [
 			h('span', {class: 'copy-title'},
 				[languageName(group.language), ...group.localNames].join(' · '),
@@ -2180,7 +2208,7 @@ export function cardView(root, {lang, cardId}) {
 		// the eye.
 		const rowName = (group, content) => [
 			content.map((node) => (typeof node === 'string' ? node : (node && node.textContent) || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(', '),
-			...placesOf(group).map(placeText),
+			...placesOf(group).map(longPlace),
 		].join('. ');
 		const editableRow = (group) => {
 			const content = rowContent(group);

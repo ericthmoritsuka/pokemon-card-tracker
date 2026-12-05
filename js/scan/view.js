@@ -18,6 +18,7 @@
 
 import {createBinder, deleteBinder, handBinders, heldCopies, listBinders, placements, placeOnPage, updateBinder, waitingPlaceholderList} from '../binders.js';
 import {afterAdding, undoAdding} from '../placeholder-fill.js';
+import {additionsLink} from '../binder-hand.js';
 import {setPendingMove} from '../moves.js';
 import {addCards, deleteCard, listCards, loadDocument, onChange} from '../collection.js';
 import {cardIndex, saveToCardIndex, viewingLanguage} from '../catalog.js';
@@ -1695,6 +1696,14 @@ export function scanView(root) {
 						undoAsking = true;
 						drawNote();
 					}, type: 'button'}, 'Undo session'));
+
+				// "5 went into binders: Kanto (3), Favorites (2).", a tap
+				// away from the list.
+				const link = additionsLink(session.lastSave.binders || [], {id: 'scan-binder-additions'});
+
+				if (link) {
+					children.push(link);
+				}
 			}
 		}
 
@@ -2475,6 +2484,12 @@ export function scanView(root) {
 		if (after.got.length) {
 			// And the wishes back to wanted.
 			session.lastSave.got = after.got;
+		}
+
+		// Which automatic binders the copies fall into, for the saved line
+		// (Eric, 2026-12-05).
+		if (after.binders && after.binders.length) {
+			session.lastSave.binders = after.binders;
 		}
 
 		// Each copy as saved (and placed), so Undo session keeps the ones

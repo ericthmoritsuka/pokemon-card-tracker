@@ -21,7 +21,8 @@ import {currentUser} from './auth.js';
 import {dropBinderCover, onCoversChange, paintCover, pickCoverImage, sweepCovers} from './binder-cover.js';
 import {presetFor, presetPicker} from './binder-presets.js';
 import {OVERVIEW_QUERY, SIDEWAYS_QUERY, binderSpread, spreadOfPage} from './binder-spread.js';
-import {dropHand, handCopy, takeHand} from './binder-hand.js';
+import {dropHand, handCopy, openNewsSheet, takeHand} from './binder-hand.js';
+import {binderNews} from './binder-add.js';
 import {offerCardList} from './card-swipe.js';
 import {pocketDrag} from './pocket-drag.js';
 import {
@@ -119,6 +120,7 @@ import {
 	saveListAdds,
 	undoListAdds,
 	saveListEdits,
+	markBindersSeen,
 	saveRefresh,
 	setPocketPick,
 	setPocketSkip,
@@ -1128,7 +1130,7 @@ function binderScreen(root, source, id, pageParam) {
 	// The copies in use, by copy (js/binders.js copyClaims): a pocket shows
 	// none that something above it holds.
 	let claims = new Map();
-	const gen = {busy: null, gone: false, held: null, items: null, loaded: null, names: null, partial: false, rankOf: undefined, started: false};
+	const gen = {busy: null, gone: false, held: null, items: null, loaded: null, names: null, newsDone: false, partial: false, rankOf: undefined, started: false};
 	// The printings of the owned cards, from what the phone has saved
 	// (js/catalog.js savedCardRecords), so a copy picker names a copy's
 	// finish by its printing, as My Cards does (js/tile.js entryFinish). A
@@ -1979,15 +1981,17 @@ function binderScreen(root, source, id, pageParam) {
 
 	// Pocket i's state: {key, item, shown: {entry, picked} | null, count},
 	// or null past the last pocket.
-	function listState(i) {
-		const key = listKeys()[i];
+	// keys and shown: a layout other than the one on screen (the refresh just
+	// worked out, for the "New in" dialog).
+	function listState(i, {keys = listKeys(), shown: shownMap = binder.snapshot.shown} = {}) {
+		const key = keys[i];
 
 		if (!key) {
 			return null;
 		}
 
 		const skipped = skips.get(key);
-		const stored = (binder.snapshot.shown || {})[key] || null;
+		const stored = (shownMap || {})[key] || null;
 		const pick = picks.get(key) || null;
 		const item = gen.items && gen.items.get(key);
 
@@ -2321,6 +2325,13 @@ function binderScreen(root, source, id, pageParam) {
 				binder = shownList(binder);
 				draw();
 			}
+
+			// The whole list read and the pockets settled: what is new here.
+			// Part read, the pockets read are not all there, so it waits for
+			// a later refresh (a sync, Refresh).
+			if (!loaded.partial && alive && binder && binder.id === binderId) {
+				showNews(stored, plan.snapshot);
+			}
 		}
 		catch (err) {
 			if (manual) {
@@ -2335,6 +2346,60 @@ function binderScreen(root, source, id, pageParam) {
 				refreshButton.disabled = false;
 			}
 		}
+	}
+
+	// "New in <binder> since you last looked" (Eric, 2026-12-05): the copies
+	// added since the binder's seen_at that its pockets show (Main) or hold
+	// among their other versions, once a screen, after a refresh settled
+	// (snapshot: the layout it worked out, saved or shown). Closing it marks
+	// the binder seen up to when it opened, on every device (seen_at merges
+	// max-wins). A binder never marked seen (made on an older app, or before
+	// this phone's first run) is marked seen now, with no dialog, so nobody
+	// is shown every copy he owns. Nothing new: no dialog and no save.
+	function showNews(stored, snapshot) {
+		if (gen.newsDone || source.readOnly || !snapshot || !gen.items) {
+			return;
+		}
+
+		gen.newsDone = true;
+
+		const binderId = stored.id;
+		const openedAt = nowIso();
+
+		if (!stored.seen_at) {
+			markBindersSeen([binderId], openedAt).catch(() => {});
+
+			return;
+		}
+
+		const keys = Array.isArray(snapshot.keys) ? snapshot.keys : [];
+		const news = binderNews(binder, {
+			copiesOf: (key) => (gen.items.get(key) || {}).copies || [],
+			keys,
+			seenAt: stored.seen_at,
+			shownOf: (key, i) => {
+				const state = listState(i, {keys, shown: snapshot.shown});
+
+				return state && state.shown ? state.shown.entry.id : null;
+			},
+		});
+
+		if (!news.main.length && !news.other.length) {
+			return;
+		}
+
+		const row = ({entry, key, page}) => {
+			const item = gen.items.get(key) || fallbackItem(key);
+
+			return {name: entryInfo(entry, index, viewing).name, where: `${item.kind === 'pokemon' ? `${item.number} ${item.name}` : item.name}, page ${page}`};
+		};
+
+		openNewsSheet({
+			groups: [{binderId, main: news.main.map(row), name: binder.name, other: news.other.map(row)}],
+			heads: false,
+			onClose: () => markBindersSeen([binderId], openedAt).catch(() => {}),
+			title: `New in ${binder.name} since you last looked`,
+		});
 	}
 
 	// The sheet for one pocket: every owned copy that fits, as pictures, to

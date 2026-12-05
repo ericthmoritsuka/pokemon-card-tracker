@@ -61,7 +61,9 @@
 import {addCards, isLive, loadDocument, readMeta} from './collection.js';
 import {addToTray, fillPlaceholders, handBinders, isGenerated, isPokemonWant, liveBinders, placeScanned, placements, slotsOf, sortBinders, stagedOf, takeFromTray, unplaceScanned} from './binders.js';
 import {copyOrder} from './binder-rules.js';
-import {rankerFor} from './binder-sources.js';
+import {copyForm, rankerFor} from './binder-sources.js';
+import {additionsText, binderAdditions} from './binder-add.js';
+import {cardIndex} from './catalog.js';
 import {resolveOwned} from './checklists.js';
 import {gotWishes, planGot, ungotWishes} from './wishlist.js';
 import {plural} from './format.js';
@@ -447,9 +449,39 @@ export async function undoFill(done) {
 
 // ------------------------------------------------- copies just added
 
+// Which automatic binders copies just saved fall into (js/binder-add.js
+// binderAdditions), from the document and the card index on the phone, no
+// network. Never throws: a summary that cannot be worked out is left out
+// (resolves []), since the copies are saved either way.
+export async function additionsNow(entryIds) {
+	try {
+		const ids = (entryIds || []).filter(Boolean);
+
+		if (!ids.length) {
+			return [];
+		}
+
+		const [doc, index] = await Promise.all([loadDocument(), cardIndex().catch(() => new Map())]);
+		const cardOf = (entry) => {
+			const record = index.get(`${entry.catalog || 'international'}|${entry.card_id}`);
+			const dexIds = (record && record.dex_ids) || [];
+
+			return {dexIds, form: copyForm(entry, index, dexIds.length ? dexIds : null)};
+		};
+
+		return binderAdditions(sortBinders(doc.binders || []), doc, ids, {cardOf});
+	}
+	catch {
+		return [];
+	}
+}
+
 // What a path that adds copies says about it: "3 cards went into binders.",
-// "1 wish moved to Got it."; empty when nothing happened.
-export function afterText(result) {
+// "1 wish moved to Got it.", and which automatic binders they fall into
+// ("5 went into binders: Kanto (3), Favorites (2)."; js/binder-add.js);
+// empty when nothing happened. binders false leaves that last part out, for
+// a toast that shows it as a link to the list (js/binders-view.js additionsLink).
+export function afterText(result, {binders = true} = {}) {
 	const parts = [];
 	const placed = (result && result.placed && result.placed.length) || 0;
 	const got = (result && result.got && result.got.length) || 0;
@@ -460,6 +492,10 @@ export function afterText(result) {
 
 	if (got) {
 		parts.push(`${plural(got, 'wish', 'wishes')} moved to Got it.`);
+	}
+
+	if (binders && result && result.binders && result.binders.length) {
+		parts.push(additionsText(result.binders));
 	}
 
 	return parts.join(' ');
@@ -508,7 +544,7 @@ export function planAfterAdding(doc, added, {at, fill = autoFillOn(doc), now = D
 // error}, which undoAdding takes and afterText describes.
 export async function afterAdding(entries, {fill = null, place = null} = {}) {
 	const added = (entries || []).filter((entry) => entry && entry.id);
-	const out = {error: null, got: [], placed: []};
+	const out = {binders: [], error: null, got: [], placed: []};
 
 	if (!added.length) {
 		return out;
@@ -536,6 +572,9 @@ export async function afterAdding(entries, {fill = null, place = null} = {}) {
 	catch (err) {
 		out.error = out.error || err;
 	}
+
+	// Last, so it reads the document as the fill left it.
+	out.binders = await additionsNow(added.map((entry) => entry.id));
 
 	return out;
 }

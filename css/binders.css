@@ -1555,3 +1555,32 @@ button.atb-binder {
 		color: CanvasText;
 	}
 }
+
+/* "New in <binder>" and an add's summary (js/binder-hand.js openNewsSheet):
+   each copy on a line, its pocket after it. */
+.binder-news-group + .binder-news-group {
+	margin-top: var(--space-4);
+}
+
+.binder-news-part {
+	margin: var(--space-3) 0 var(--space-1);
+}
+
+.binder-news-list {
+	margin: 0;
+	padding-left: var(--space-4);
+}
+
+.binder-news-list li + li {
+	margin-top: var(--space-1);
+}
+
+/* The summary as a link, in a toast, the scanner's saved line, or the
+   import report: a full-height target that reads as text. */
+button.link-button.binder-additions-link {
+	margin: 0;
+	min-height: var(--target);
+	padding: 0;
+	text-align: left;
+	width: auto;
+}

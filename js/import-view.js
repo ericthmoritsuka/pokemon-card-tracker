@@ -16,6 +16,7 @@ import {LARGE_COUNT, finishLabel, importEntries, isImportableFile, localPart, ma
 import {UNDO_DAYS, applyStartOver, previewStartOver, savedUndo, undoLines, undoStartOver} from './start-over.js';
 import {startOverBlockedText} from './moves.js';
 import {afterAdding, afterText, undoAdding} from './placeholder-fill.js';
+import {additionsLink} from './binder-hand.js';
 import {UNDO_MS} from './reorder.js';
 import {toast} from './shell.js';
 
@@ -142,10 +143,12 @@ function holdWhileSaving() {
 // After an import or a restore saved its copies: the placeholders waiting
 // for them are filled and the wishes they fit move to Got it
 // (js/placeholder-fill.js), said on a toast with Undo for that part (the
-// copies stay). Shared files arrive through the same Save buttons.
+// copies stay). Shared files arrive through the same Save buttons. Which
+// automatic binders they fall into goes in the report (binderReport), not
+// here. Resolves afterAdding's result.
 async function placeAdded(entries) {
 	const result = await afterAdding(entries || []);
-	const text = afterText(result);
+	const text = afterText(result, {binders: false});
 
 	if (text) {
 		toast(text, {
@@ -156,6 +159,19 @@ async function placeAdded(entries) {
 	}
 	else if (result.error) {
 		toast(`Saved, but the binder placeholders were not filled. ${errorText(result.error)}`);
+	}
+
+	return result;
+}
+
+// The import report's line on automatic binders (Eric, 2026-12-05): how
+// many of the copies saved went into each, as a link to the list, under the
+// saved counts. Nothing when none did.
+function binderReport(status, result) {
+	const link = additionsLink((result && result.binders) || [], {id: 'import-binder-additions'});
+
+	if (link && status.isConnected) {
+		status.after(h('p', {class: 'import-binders'}, link));
 	}
 }
 
@@ -608,7 +624,9 @@ export function importView(root) {
 				const counts = await applyImport(saving);
 
 				// Even when this screen was left meanwhile.
-				placeAdded(counts.entries).catch(() => {});
+				const placing = placeAdded(counts.entries);
+
+				placing.catch(() => {});
 
 				if (!alive) {
 					return;
@@ -623,6 +641,7 @@ export function importView(root) {
 					saveStatus.append(` ${plural(counts.skippedDeleted, 'copy was', 'copies were')} deleted earlier and stayed deleted.`);
 				}
 				saveStatus.after(h('a', {class: 'button primary wide', 'data-link': 'cards', href: `${BASE}cards`}, 'Open My Cards'));
+				placing.then((result) => binderReport(saveStatus, result), () => {});
 			}
 			catch (err) {
 				save.disabled = false;
@@ -704,8 +723,9 @@ export function importView(root) {
 
 			try {
 				const counts = await applyOwnImport(parsed.rows, {revive});
+				const placing = placeAdded(counts.entries);
 
-				placeAdded(counts.entries).catch(() => {});
+				placing.catch(() => {});
 
 				if (!alive) {
 					return;
@@ -723,6 +743,7 @@ export function importView(root) {
 				}
 
 				saveStatus.after(h('a', {class: 'button primary wide', 'data-link': 'cards', href: `${BASE}cards`}, 'Open My Cards'));
+				placing.then((result) => binderReport(saveStatus, result), () => {});
 			}
 			catch (err) {
 				label();

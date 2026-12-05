@@ -18,7 +18,7 @@
 // history entry, and its handToken, survive a reload).
 
 import {isLive, loadDocument} from './collection.js';
-import {addCopiesToListBinder, copyToShow, handMembersOf, listLanguagesOf, listTarget, outsideTarget, targetText} from './binder-add.js';
+import {additionsText, addCopiesToListBinder, copyToShow, handMembersOf, listLanguagesOf, listTarget, outsideTarget, targetText} from './binder-add.js';
 import {cardKey, claimIndex, isGenerated} from './binder-rules.js';
 import {copyForm} from './binder-sources.js';
 import {binderStats, copyClaims, handBinders, liveBinders, placements, sortBinders, stagedOf, undoListAdds} from './binders.js';
@@ -292,4 +292,91 @@ export function addToBinderButton({cardId, catalog, name, toast}) {
 	return h('button', {'aria-haspopup': 'dialog', class: 'small atb-open', id: 'copies-binder', onclick: () => {
 		openAddToBinder({cardId, catalog, name, toast}).catch((err) => toast(`Add to binder did not open. ${errorText(err)}`));
 	}, type: 'button'}, 'Add to binder');
+}
+
+// ------------------------------------------- new copies in automatic binders
+
+// A copy's name as the binder view names it: its saved local name, else
+// its card's name in the card index, else its card id.
+export function copyName(entry, index = new Map()) {
+	const record = index.get(`${entry.catalog || 'international'}|${entry.card_id}`);
+	const names = Object.values((record && record.localizations) || {}).map((local) => local && local.name).filter(Boolean);
+	const own = record && record.localizations && record.localizations[entry.language];
+
+	return entry.name_local || (own && own.name) || names[0] || entry.card_id;
+}
+
+// The list of copies in automatic binders, by binder, in two parts: Main
+// (each copy a pocket shows) and Other versions (copies in a pocket's list
+// that it does not show). The same list serves the "New in" dialog on
+// opening a binder and the details of an add's summary, so the two read
+// alike. groups: [{binderId, name, main: [{name, where}], other: [...]}];
+// heads: name each binder (several binders), with a link to it. Closing
+// it any way runs onClose once.
+export function openNewsSheet({groups, heads = true, id = 'binder-news-sheet', onClose = null, title}) {
+	const dialog = h('dialog', {'aria-labelledby': `${id}-title`, class: 'sheet binder-news-sheet', id});
+	const rows = (list, kind) => h('ul', {class: 'binder-news-list', 'data-kind': kind}, list.map((row) => h('li', null,
+		h('span', {class: 'binder-news-name'}, row.name),
+		h('span', {class: 'muted binder-news-where'}, ` · ${row.where}`)
+	)));
+	const part = (heading, list, kind) => (list.length ? [h('h4', {class: 'binder-news-part'}, heading), rows(list, kind)] : []);
+
+	dialog.append(
+		h('div', {class: 'sheet-head'},
+			h('h2', {id: `${id}-title`}, title),
+			h('button', {class: 'small', id: `${id}-close`, onclick: () => dialog.close(), type: 'button'}, 'Close')
+		),
+		...groups.map((group) => h('section', {class: 'binder-news-group', 'data-binder-id': group.binderId},
+			heads ? h('h3', null, h('a', {'data-link': `binders/${group.binderId}`, href: `${BASE}binders/${encodeURIComponent(group.binderId)}`, onclick: () => dialog.close()}, group.name)) : null,
+			...part('Main', group.main, 'main'),
+			...part('Other versions', group.other, 'other')
+		))
+	);
+	closeOnBackdrop(dialog, () => dialog.close());
+	dialog.addEventListener('close', () => {
+		dialog.remove();
+
+		if (onClose) {
+			const run = onClose;
+
+			onClose = null;
+			run();
+		}
+	});
+	document.getElementById(id)?.remove();
+	document.body.append(dialog);
+
+	return openDialogSheet(dialog);
+}
+
+// The details of an add's summary (js/binder-add.js binderAdditions): the
+// copies named from the document as it is when tapped.
+export async function openAdditions(groups) {
+	const [doc, index] = await Promise.all([loadDocument(), cardIndex().catch(() => new Map())]);
+	const byId = new Map((doc.cards || []).filter(isLive).map((entry) => [entry.id, entry]));
+	const row = (item) => ({name: byId.has(item.entryId) ? copyName(byId.get(item.entryId), index) : 'A copy since removed', where: `page ${item.page}, pocket ${item.position}`});
+
+	return openNewsSheet({
+		groups: groups.map((group) => ({
+			binderId: group.binderId,
+			main: group.items.filter((item) => item.main).map(row),
+			name: group.name,
+			other: group.items.filter((item) => !item.main).map(row),
+		})),
+		id: 'binder-additions-sheet',
+		title: 'In your binders',
+	});
+}
+
+// The summary after a save as a link to its details ("5 went into binders:
+// Kanto (3), Favorites (2)."), for a toast or the scanner's saved line; null
+// when no copy fell into an automatic binder.
+export function additionsLink(groups, {id = null} = {}) {
+	const text = additionsText(groups);
+
+	return text
+		? h('button', {class: 'link-button binder-additions-link', id, onclick: () => {
+			openAdditions(groups).catch(() => {});
+		}, type: 'button'}, text)
+		: null;
 }

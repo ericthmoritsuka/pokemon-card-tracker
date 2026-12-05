@@ -32,7 +32,8 @@ import {formatCount, plural} from './format.js';
 import {formatMoney, shortDate} from './prices.js';
 import {CURRENCIES, LOGGED_TEXT, TWICE_MONEY_TEXT, applyMove, cleanInPrices, editMove, liveMoves, monthTotals, moveTitle, ownPrices, parsePrice, pastCandidates, priceForInput, priceText, pricedCards, purchaseSources, sumPrices, takePendingMove, twiceOut, twiceOutText, undoMove} from './moves.js';
 import {searchKey} from './names.js';
-import {afterText, keptStartOver} from './placeholder-fill.js';
+import {additionsNow, afterText, keptStartOver} from './placeholder-fill.js';
+import {additionsLink} from './binder-hand.js';
 import {clearPurchase, clearTrade} from './scan/draft.js';
 import {plainVariantId} from './scan/finish.js';
 import {rememberMode} from './scan/trade.js';
@@ -1461,9 +1462,12 @@ export function newMoveView(root) {
 		letGoOfTray(handed, side).catch(() => {});
 		const words = [counts.out + counts.past ? `${plural(counts.out + counts.past, 'card', 'cards')} out` : null, counts.in ? `${plural(counts.in, 'card', 'cards')} in` : null].filter(Boolean).join(', ');
 		const after = afterText({got: {length: counts.got}, placed: {length: counts.filled}});
+		// Which automatic binders the copies that came in fall into (Eric,
+		// 2026-12-05), from the phone alone; never holds the toast up long.
+		const link = additionsLink(await additionsNow(move.in || []), {id: 'move-binder-additions'});
 
 		go('trades', {replace: true});
-		toast(`Saved: ${words}.${after ? ` ${after}` : ''}`, {
+		toast([`Saved: ${words}.${after ? ` ${after}` : ''}`, link ? ' ' : null, link], {
 			action: () => runUndo(move.id),
 			actionLabel: 'Undo',
 			timeout: UNDO_MS,

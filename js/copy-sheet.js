@@ -17,6 +17,7 @@
 
 import {listBinders, placements} from './binders.js';
 import {addCopies, afterText, undoAdding} from './placeholder-fill.js';
+import {additionsLink} from './binder-hand.js';
 import {
 	cardInfoOf,
 	cleanPlace,
@@ -257,11 +258,13 @@ export async function addAlike(entry, n) {
 }
 
 // The toast after copies were added: `text`, then what went into binders
-// and the wishlist, with Undo that takes all of it back.
+// and the wishlist, with Undo that takes all of it back. Which automatic
+// binders they fall into ends it as a link to the list (Eric, 2026-12-05).
 export function toastAdded(text, result) {
-	const more = afterText(result);
+	const more = afterText(result, {binders: false});
+	const link = additionsLink((result && result.binders) || [], {id: 'toast-binder-additions'});
 
-	toast(more ? `${text} ${more}` : text, {
+	toast([more ? `${text} ${more}` : text, link ? ' ' : null, link], {
 		action: async () => {
 			await undoAdding(result);
 			await deleteCards(result.added.map((entry) => entry.id)).catch(() => {});
