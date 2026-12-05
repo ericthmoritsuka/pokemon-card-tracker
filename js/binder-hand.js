@@ -196,7 +196,19 @@ export async function openAddToBinder({cardId, catalog, name = 'this card', toas
 	const record = index.get(cardKey(catalog, cardId));
 	// The copy's form, as the save routes it (planListAdds), so a form
 	// pocket's page is the one the sheet names.
-	const targets = new Map(shownCopy ? all.filter((binder) => lists.has(binder.id)).map((binder) => [binder.id, outsideTarget(listTarget(binder, {catalog, cardId, dexIds: (record && record.dex_ids) || [], form: copyForm(shownCopy, index, (record && record.dex_ids) || null), language: shownCopy.language}, {languages: listLanguagesOf(binder, doc)}), shownCopy.id, handMembersOf(binder, doc))]) : []);
+	// A binder of hand-picked collections shows one of their members first,
+	// as the save picks it (planListAdds).
+	const copyFor = new Map(shownCopy ? all.filter((binder) => lists.has(binder.id)).map((binder) => {
+		const members = handMembersOf(binder, doc);
+		const inside = members ? copies.filter((entry) => members.has(entry.id)) : [];
+
+		return [binder.id, {members, one: inside.length ? copyToShow(inside, claims) : shownCopy}];
+	}) : []);
+	const targets = new Map([...copyFor].map(([binderId, {members, one}]) => {
+		const binder = all.find((item) => item.id === binderId);
+
+		return [binderId, outsideTarget(listTarget(binder, {catalog, cardId, dexIds: (record && record.dex_ids) || [], form: copyForm(one, index, (record && record.dex_ids) || null), language: one.language}, {languages: listLanguagesOf(binder, doc)}), one.id, members)];
+	}));
 	let body;
 	let sheet = null;
 
@@ -210,7 +222,7 @@ export async function openAddToBinder({cardId, catalog, name = 'this card', toas
 			// would land after the push and undo the binder's address.
 			const left = sheet ? sheet.close() : Promise.resolve();
 
-			Promise.all([addCopiesToListBinder(binder.id, [shownCopy]), left]).then(([result]) => {
+			Promise.all([addCopiesToListBinder(binder.id, [copyFor.get(binder.id).one]), left]).then(([result]) => {
 				go(`binders/${encodeURIComponent(binder.id)}/${target.page}`);
 				toast(listAddText(binder, result), {action: listAddUndo(binder, result, toast), actionLabel: 'Undo', timeout: 8000});
 			}, (err) => toast(`Could not add it to ${binder.name}. ${errorText(err)}`));
