@@ -219,6 +219,16 @@ function failure(err, readOnly) {
 
 // ------------------------------------------------------ names and images
 
+// A pocket's item name: a card's English first (shownName), a Pokémon's
+// species name as it is.
+function itemName(item) {
+	if (!item || item.kind !== 'card') {
+		return item ? item.name : '';
+	}
+
+	return shownName(item.name, {catalog: item.catalog, category: null, cardId: item.cardId, dexId: item.dexIds || null, lang: catalogLanguage(item.catalog || 'international')});
+}
+
 // A pocket's card name: English first, with the original in parentheses,
 // for a Japanese, Korean, or Chinese print (js/catalog-views.js
 // oneLineName). A hand-made card's name is its own.
@@ -2452,7 +2462,7 @@ function binderScreen(root, source, id, pageParam) {
 			}
 
 			if (panel) {
-				sheet.querySelector('#sheet-title').textContent = state.item.kind === 'pokemon' ? `${state.item.number} ${state.item.name}` : state.item.name;
+				sheet.querySelector('#sheet-title').textContent = state.item.kind === 'pokemon' ? `${state.item.number} ${itemName(state.item)}` : itemName(state.item);
 				const shown = panel === 'move' ? listMovePanel(i, state) : listRemovePanel(state);
 
 				shown.hidden = false;
@@ -2468,7 +2478,7 @@ function binderScreen(root, source, id, pageParam) {
 			const copies = gen.items && gen.items.get(key) ? [...gen.items.get(key).copies] : shown ? [shown.entry] : [];
 			const parts = [];
 
-			sheet.querySelector('#sheet-title').textContent = item.kind === 'pokemon' ? `${item.number} ${item.name}` : item.name;
+			sheet.querySelector('#sheet-title').textContent = item.kind === 'pokemon' ? `${item.number} ${itemName(item)}` : itemName(item);
 			readPrintings(fill, () => sheet.open && body.isConnected);
 
 			if (!gen.items) {
@@ -2531,7 +2541,7 @@ function binderScreen(root, source, id, pageParam) {
 				// Not this copy here (Eric, 2026-11-24): the next best copy shows,
 				// else the placeholder, and Cyndaquil stays on the list.
 				if (shown) {
-					actions.push(h('button', {id: 'list-skip', onclick: () => act(() => skipCopies(key, item.name, [shown.entry.id]), 'Could not save the pocket.'), type: 'button'}, 'Not this copy here'));
+					actions.push(h('button', {id: 'list-skip', onclick: () => act(() => skipCopies(key, itemName(item), [shown.entry.id]), 'Could not save the pocket.'), type: 'button'}, 'Not this copy here'));
 				}
 
 				if (skippedHere.size) {
@@ -2566,7 +2576,7 @@ function binderScreen(root, source, id, pageParam) {
 						try {
 							await addToWishlist(item.cardId, {catalog: item.catalog, language: wish});
 							button.textContent = 'On your wishlist';
-							toast(`${item.name} is on your wishlist${wish ? ` (${languageLabel(wish)})` : ''}.`);
+							toast(`${itemName(item)} is on your wishlist${wish ? ` (${languageLabel(wish)})` : ''}.`);
 						}
 						catch (err) {
 							button.disabled = false;
@@ -2835,12 +2845,12 @@ function binderScreen(root, source, id, pageParam) {
 			const shownId = state.shown ? state.shown.entry.id : null;
 
 			return removePanel({
-				note: `${item.name} was added by hand. Taking it out moves the pockets after it back one.`,
-				onEmpty: () => act(() => saveListEdit(key, {at: nowIso(), key, kind: 'gap'}, `${item.name} is left out of this binder; its pocket stays empty.`), 'Could not save the binder.'),
-				onPlaceholder: fits.length ? () => act(() => skipCopies(key, item.name, fits), 'Could not save the pocket.') : null,
+				note: `${itemName(item)} was added by hand. Taking it out moves the pockets after it back one.`,
+				onEmpty: () => act(() => saveListEdit(key, {at: nowIso(), key, kind: 'gap'}, `${itemName(item)} is left out of this binder; its pocket stays empty.`), 'Could not save the binder.'),
+				onPlaceholder: fits.length ? () => act(() => skipCopies(key, itemName(item), fits), 'Could not save the pocket.') : null,
 				onShift: () => act(async () => {
 					await removeExtraCards(binderId, [key]);
-					toast(`${item.name} is out of this binder.`, {
+					toast(`${itemName(item)} is out of this binder.`, {
 						action: () => saveListAdds(binderId, {adds: [{entryId: shownId, key}]}).catch((err) => showError('Could not undo.', err)),
 						actionLabel: 'Undo',
 						timeout: UNDO_MS,
@@ -2850,10 +2860,10 @@ function binderScreen(root, source, id, pageParam) {
 		}
 
 		return removePanel({
-			onPlaceholder: fits.length ? () => act(() => skipCopies(key, item.name, fits), 'Could not save the pocket.') : null,
-			note: `${item.name} is left out of this binder: refreshing keeps it out, and cards that join the list later still take their places.`,
-			onEmpty: () => act(() => saveListEdit(key, {at: nowIso(), key, kind: 'gap'}, `${item.name} is left out of this binder; its pocket stays empty.`), 'Could not save the binder.'),
-			onShift: () => act(() => saveListEdit(key, {at: nowIso(), key, kind: 'out'}, `${item.name} is left out of this binder; the pockets after it moved back one.`), 'Could not save the binder.'),
+			onPlaceholder: fits.length ? () => act(() => skipCopies(key, itemName(item), fits), 'Could not save the pocket.') : null,
+			note: `${itemName(item)} is left out of this binder: refreshing keeps it out, and cards that join the list later still take their places.`,
+			onEmpty: () => act(() => saveListEdit(key, {at: nowIso(), key, kind: 'gap'}, `${itemName(item)} is left out of this binder; its pocket stays empty.`), 'Could not save the binder.'),
+			onShift: () => act(() => saveListEdit(key, {at: nowIso(), key, kind: 'out'}, `${itemName(item)} is left out of this binder; the pockets after it moved back one.`), 'Could not save the binder.'),
 		});
 	}
 
@@ -2877,7 +2887,7 @@ function binderScreen(root, source, id, pageParam) {
 		const nameAt = (n) => {
 			const at = listState(n);
 
-			return at ? at.item.name : 'Empty';
+			return at ? itemName(at.item) : 'Empty';
 		};
 
 		const fillPockets = () => {
@@ -2892,7 +2902,7 @@ function binderScreen(root, source, id, pageParam) {
 			const edit = moveEdit(keys, i, to, nowIso());
 
 			if (!edit) {
-				toast(to === 'end' ? `${item.name} is at the end already.` : `${item.name} is in that pocket already.`);
+				toast(to === 'end' ? `${itemName(item)} is at the end already.` : `${itemName(item)} is in that pocket already.`);
 
 				return;
 			}
@@ -2901,8 +2911,8 @@ function binderScreen(root, source, id, pageParam) {
 			const where = {page: Math.floor(placed / per) + 1, position: (placed % per) + 1};
 
 			await saveListEdit(item.key, edit, edit.kind === 'end'
-				? `${item.name} goes to the end of this binder, page ${where.page}, pocket ${where.position}.`
-				: `${item.name} goes to page ${where.page}, pocket ${where.position}; the pockets between shifted one.`);
+				? `${itemName(item)} goes to the end of this binder, page ${where.page}, pocket ${where.position}.`
+				: `${itemName(item)} goes to page ${where.page}, pocket ${where.position}; the pockets between shifted one.`);
 		}, 'Could not save the binder.');
 
 		pageSelect.addEventListener('change', fillPockets);
