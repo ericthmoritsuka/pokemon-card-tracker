@@ -518,14 +518,27 @@ describe('scanner', () => {
 		assert.equal(await sessionPick(page), 'pt');
 		await page.screenshot({path: `${SHOTS}/scan-saved.png`});
 
-		// Undo session removes exactly those four.
+		// Undo session asks first; Keep leaves everything.
 		await page.click('#scan-undo-session');
-		await until(async () => (await liveCards(page)).length === 1, 10000, 'the undo');
-		assert.equal((await liveCards(page))[0].id, 'owned-pikachu');
+		assert.equal(await text(page, '#scan-undo-session-ask'), 'Remove the 4 cards this session saved?');
+		await page.click('#scan-undo-session-keep');
+		await page.waitForSelector('#scan-undo-session');
+		assert.equal((await liveCards(page)).length, 5, 'Keep removed nothing');
+
+		// One copy favorited since the save is kept; Remove takes the other
+		// three.
+		const edited = saved[0].id;
+
+		await page.evaluate(async (id) => (await import('/pokemon-card-tracker/js/collection.js')).updateCard(id, {is_favorite: true}), edited);
+		await page.click('#scan-undo-session');
+		await page.click('#scan-undo-session-remove');
+		await until(async () => (await liveCards(page)).length === 2, 10000, 'the undo');
+		assert.deepEqual((await liveCards(page)).map((entry) => entry.id).sort(), ['owned-pikachu', edited].sort());
+		assert.match(await text(page, '#scan-note'), /3 cards removed from your cards\. Kept 1 card you changed since saving\./);
 
 		const tombstones = (await allCards(page)).filter((entry) => entry.deleted_at);
 
-		assert.deepEqual(tombstones.map((entry) => entry.id).sort(), saved.map((entry) => entry.id).sort());
+		assert.deepEqual(tombstones.map((entry) => entry.id).sort(), saved.filter((entry) => entry.id !== edited).map((entry) => entry.id).sort());
 
 		// Close goes back where the person came from (here, opened directly:
 		// My Cards).

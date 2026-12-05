@@ -508,6 +508,8 @@ export function scanView(root) {
 	let sheetHandle = null;
 	let loop = null;
 	let discarded = null;
+	// True while Undo session asks before removing the saved copies.
+	let undoAsking = false;
 	// The card last taken out with its tile's x, until Undo, another
 	// removal, Done, or Discard: {item, index}. Its photos stay until then.
 	// Scanning on keeps it, so a run of captures does not lose the Undo.
@@ -1326,7 +1328,7 @@ export function scanView(root) {
 		const copy = T.isTrade(session) && outResults.get(item.id);
 		const trade = copy ? [copy.status, copy.copies.map((entry) => entry.id), copy.candidates.length, where.size] : null;
 
-		return JSON.stringify([item, photoUrls.has(item.id), session.items.length, summary.look, summary.waiting, summary.total, run, owned.size, family.length, placeholders.length, Boolean(session.lastSave), trade]);
+		return JSON.stringify([item, photoUrls.has(item.id), session.items.length, summary.look, summary.waiting, summary.total, run, owned.size, family.length, placeholders.length, Boolean(S.liveUndo(session)), undoAsking, trade]);
 	}
 
 	// ------------------------------------------------------------ Trade or sale
@@ -1675,11 +1677,25 @@ export function scanView(root) {
 			children.push(h('span', {id: 'scan-discarded-line'}, `Discarded ${what}. Nothing saved.`),
 				h('button', {class: 'scan-text-button', id: 'scan-undo-discard', onclick: undoDiscard, type: 'button'}, 'Undo'));
 		}
-		else if (session && session.lastSave) {
+		else if (session && S.liveUndo(session)) {
 			const inBinders = (session.lastSave.placed || []).length;
 
-			children.push(h('span', {id: 'scan-saved-line'}, `Saved ${plural(session.lastSave.count, 'card')}${inBinders ? `, ${inBinders} placed in a binder` : ''}`),
-				h('button', {class: 'scan-text-button', id: 'scan-undo-session', onclick: undoSession, type: 'button'}, 'Undo session'));
+			// Undo session deletes copies, so it asks first.
+			if (undoAsking) {
+				children.push(h('span', {id: 'scan-undo-session-ask'}, `Remove the ${plural(session.lastSave.count, 'card')} this session saved?`),
+					h('button', {class: 'scan-text-button', id: 'scan-undo-session-remove', onclick: undoSession, type: 'button'}, 'Remove'),
+					h('button', {class: 'scan-text-button', id: 'scan-undo-session-keep', onclick: () => {
+						undoAsking = false;
+						drawNote();
+					}, type: 'button'}, 'Keep'));
+			}
+			else {
+				children.push(h('span', {id: 'scan-saved-line'}, `Saved ${plural(session.lastSave.count, 'card')}${inBinders ? `, ${inBinders} placed in a binder` : ''}`),
+					h('button', {class: 'scan-text-button', id: 'scan-undo-session', onclick: () => {
+						undoAsking = true;
+						drawNote();
+					}, type: 'button'}, 'Undo session'));
+			}
 		}
 
 		note.replaceChildren(...children);
@@ -2461,6 +2477,18 @@ export function scanView(root) {
 			session.lastSave.got = after.got;
 		}
 
+		// Each copy as saved (and placed), so Undo session keeps the ones
+		// changed since.
+		undoAsking = false;
+
+		try {
+			S.recordFingerprints(session, await loadDocument());
+		}
+		catch {
+			// No fingerprints: Undo session then removes nothing it cannot
+			// vouch for.
+		}
+
 		for (const id of leaving) {
 			dropPhoto(id);
 		}
@@ -2473,10 +2501,26 @@ export function scanView(root) {
 	}
 
 	async function undoSession() {
-		const placed = (session.lastSave && session.lastSave.placed) || [];
-		const got = (session.lastSave && session.lastSave.got) || [];
-		const undone = (session.lastSave && session.lastSave.items) || [];
-		const ids = S.takeUndo(session);
+		undoAsking = false;
+
+		const last = S.liveUndo(session);
+
+		if (!last) {
+			persist();
+			drawNote();
+
+			return;
+		}
+
+		// Only the copies still as saved go: one graded, priced, favorited,
+		// or placed since is kept (S.undoPlan).
+		const plan = S.undoPlan(last, await loadDocument());
+		const removing = new Set(plan.remove);
+		const placed = (last.placed || []).filter((row) => removing.has(row.entryId));
+		const got = (last.got || []).filter((mark) => removing.has(mark.entry_id));
+		const undone = new Set((last.items || []).filter((itemId, index) => removing.has(last.entryIds[index])));
+
+		S.takeUndo(session);
 
 		for (const id of undone) {
 			scanLog.markUndone(id);
@@ -2490,13 +2534,15 @@ export function scanView(root) {
 
 		let removed = 0;
 
-		for (const id of ids) {
+		for (const id of plan.remove) {
 			if (await deleteCard(id).catch(() => null)) {
 				removed++;
 			}
 		}
 
-		setNote(`Undid the session: ${plural(removed, 'card')} removed from your cards.`);
+		const keptLine = plan.kept.length ? ` Kept ${plural(plan.kept.length, 'card')} you changed since saving.` : '';
+
+		setNote(`Undid the session: ${plural(removed, 'card')} removed from your cards.${keptLine}`);
 		announce(`Removed ${plural(removed, 'card')}.`);
 		await refreshOwned();
 	}
@@ -2524,6 +2570,13 @@ export function scanView(root) {
 		noteText = null;
 		session = T.isTrade(kept) ? {...T.newTradeSession(), side: kept.side} : S.newSession();
 		session.lastSave = kept.lastSave;
+
+		// The next card scanned starts a new session, which ends Undo
+		// session (S.liveUndo).
+		if (session.lastSave) {
+			session.lastSave.emptied = true;
+		}
+
 		persist();
 		closeSheet();
 		draw();
@@ -6162,7 +6215,11 @@ export function scanView(root) {
 			// A recent-set pick whose number read was lost when Scan closed
 			// is to check (session.js doubtUnverified).
 			for (const tray of [session, parked]) {
-				if (S.doubtUnverified(tray).length) {
+				// A stored save over an hour old, or followed by a new
+				// session, is no longer Undo session's to take back.
+				const stale = tray.lastSave && !S.liveUndo(tray);
+
+				if (S.doubtUnverified(tray).length || stale) {
 					draft.saveSession(tray).catch(() => {});
 				}
 			}

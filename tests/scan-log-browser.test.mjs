@@ -614,6 +614,7 @@ describe('continuous scanning (Eric, 2026-10-09)', () => {
 		assert.ok(entry.report && entry.report.picture && entry.report.picture.groups.length, 'the report with the picture match');
 
 		await page.click('#scan-undo-session');
+		await page.click('#scan-undo-session-remove');
 		await untilInPage(page, 'Undo to leave no cards in the collection', async () => (await (await import('/pokemon-card-tracker/js/collection.js')).listCards()).length === 0, {timeout: 30000});
 
 		entry = await entryOf('the logged outcome marked undone', 'undone');

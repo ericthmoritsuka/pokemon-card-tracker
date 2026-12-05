@@ -1755,3 +1755,39 @@ export function applyDeltaStamps(server, delta) {
 
 	return out;
 }
+
+// A short hash of what a copy holds, for Undo to tell whether an added copy
+// changed since: its bookkeeping (stamps, deleted_at, restored_at) left out,
+// and an empty field (undefined, null, '', false, []) the same as a missing
+// one, so a sync round trip, which drops undefined, does not count as a
+// change.
+const HASH_BOOKKEEPING = new Set(['deleted_at', 'field_stamps', 'restored_at', 'updated_at']);
+
+const hashEmpty = (value) => value === undefined || value === null || value === '' || value === false || (Array.isArray(value) && !value.length);
+
+export function copyHash(entry) {
+	const kept = {};
+
+	for (const key of Object.keys(entry || {}).sort()) {
+		if (!HASH_BOOKKEEPING.has(key) && !hashEmpty(entry[key])) {
+			kept[key] = entry[key];
+		}
+	}
+
+	// cyrb53: 53 bits, plenty for telling one copy's versions apart.
+	const text = stableJson(kept);
+	let h1 = 0xdeadbeef;
+	let h2 = 0x41c6ce57;
+
+	for (let i = 0; i < text.length; i++) {
+		const code = text.charCodeAt(i);
+
+		h1 = Math.imul(h1 ^ code, 2654435761);
+		h2 = Math.imul(h2 ^ code, 1597334677);
+	}
+
+	h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+	h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+
+	return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}

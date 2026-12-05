@@ -197,6 +197,7 @@ describe('placeholder notice at scan', () => {
 
 		// Undo session takes the copy away and puts the placeholder back.
 		await page.click('#scan-undo-session');
+		await page.click('#scan-undo-session-remove');
 		await until(async () => (await binders(page)).cards.length === 0, 10000, 'the undo');
 		await until(async () => pocket(await binders(page), 'b2', 7, 4) === `want:${PIKACHU}`, 10000, 'the placeholder back');
 		await close(app);

@@ -650,6 +650,48 @@ describe('Done and Undo', () => {
 		assert.deepEqual(S.takeUndo(session, AT), [], 'a second undo removes nothing');
 	});
 
+	test('Undo session expires after an hour, and when a new session starts in the emptied tray', () => {
+		const later = (ms) => new Date(Date.parse(AT) + ms).toISOString();
+		const session = S.newSession(AT, 's1');
+
+		scanned(session, 'sv08.5-003');
+		S.afterSave(session, [{entryId: 'entry-0', itemId: 'item-1'}], AT);
+		assert.ok(S.liveUndo(session, later(59 * 60 * 1000)), 'offered within the hour, as in the same visit today');
+		assert.equal(S.liveUndo(session, later(S.UNDO_SESSION_MS)), null, 'an hour on, it is dropped');
+		assert.equal(session.lastSave, null, 'and forgotten, so a stale draft loads with no Undo');
+
+		const next = S.newSession(AT, 's2');
+
+		scanned(next, 'sv08.5-003');
+		S.afterSave(next, [{entryId: 'entry-0', itemId: 'item-1'}], AT);
+		S.addCapture(next, {at: later(1000), id: 'fresh'});
+		assert.equal(S.liveUndo(next, later(2000)), null, 'a card scanned into the emptied tray starts a new session');
+
+		const partial = S.newSession(AT, 's3');
+
+		scanned(partial, 'sv08.5-003');
+		S.markWaiting(partial, S.addCapture(partial, {at: AT, id: 'w'}).id, 'ocr', AT);
+		S.afterSave(partial, [{entryId: 'entry-0', itemId: 'item-1'}], AT);
+		S.addCapture(partial, {at: later(1000), id: 'more'});
+		assert.ok(S.liveUndo(partial, later(2000)), 'a tray that was not emptied is still the same session');
+	});
+
+	test('Undo session removes only the copies still as saved', () => {
+		const copy = (id, extra = {}) => ({card_id: 'sv08.5-003', catalog: 'international', condition: 'Near Mint', deleted_at: null, id, language: 'en', ...extra});
+		const doc = {binders: [], cards: [copy('a'), copy('b'), copy('c'), copy('d')]};
+		const session = S.newSession(AT, 's1');
+
+		session.lastSave = {at: AT, count: 4, entryIds: ['a', 'b', 'c', 'd']};
+		S.recordFingerprints(session, doc);
+
+		doc.cards[1].condition = 'Lightly Played';
+		doc.cards[2].is_favorite = true;
+		doc.binders.push({id: 'bd1', pages: [], staged: ['d']});
+
+		assert.deepEqual(S.undoPlan(session.lastSave, doc), {kept: ['b', 'c', 'd'], remove: ['a']}, 'graded, favorited, and moved to a binder stay');
+		assert.deepEqual(S.undoPlan({at: AT, count: 1, entryIds: ['a']}, doc), {kept: ['a'], remove: []}, 'no fingerprint, nothing removed');
+	});
+
 	test('a save that skips owned cards and empties the tray drops the language picks', () => {
 		const session = S.newSession(AT, 's1');
 		const owned = S.ownedIndex([entry('e1', 'sv08.5-003')]);

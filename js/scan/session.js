@@ -75,6 +75,8 @@ import {catalogFor} from '../catalog.js';
 import {ASIAN_LANGUAGES, LANGUAGE_CODES, sortLanguages} from '../languages.js';
 import {newId, nowIso} from '../collection.js';
 import {wishedBy} from '../wishlist.js';
+import {placements, stagedOf} from '../binders.js';
+import {copyHash} from '../merge.js';
 import {defaultVariantId, findOption, finishOptions, pickOf, plainVariantId} from './finish.js';
 import {RAW} from '../generic-finish.js';
 import {DEFAULT_CONDITION, DEFAULT_LANGUAGE} from '../copy-defaults.js';
@@ -1736,15 +1738,98 @@ export function afterSave(session, saved, now = nowIso(), skippedIds = []) {
 	session.lastSave = {at: now, entryIds: saved.map((row) => row.entryId), count: saved.length};
 
 	// An emptied tray ends the session: the next card starts in Portuguese
-	// again (the header above).
+	// again (the header above), and the next card in it starts a new
+	// session, which ends Undo session (liveUndo).
 	if (!session.items.length) {
 		delete session.picks;
+		session.lastSave.emptied = true;
 	}
 
 	session.sheetShown = session.items.length > 0 && session.sheetShown;
 	touch(session, now);
 
 	return session.lastSave;
+}
+
+// How long Undo session stays on offer after a save. It used to stay
+// until the next save, across restarts and days, so one tap a week later
+// deleted every copy saved, with all its edits since.
+export const UNDO_SESSION_MS = 60 * 60 * 1000;
+
+// The save Undo session may still take back, or null. Drops it (mutating
+// the session) once it is over an hour old, or once a card was scanned into
+// the tray the save emptied: that card starts a new session. Call it before
+// offering the Undo, and on loading a stored draft.
+export function liveUndo(session, now = nowIso()) {
+	const last = session && session.lastSave;
+
+	if (!last) {
+		return null;
+	}
+
+	const age = Date.parse(now) - Date.parse(last.at);
+	const newSession = last.emptied && (session.items || []).some((item) => String(item.captured_at || '') > String(last.at));
+
+	if (!(age >= 0 && age < UNDO_SESSION_MS) || newSession) {
+		session.lastSave = null;
+
+		return null;
+	}
+
+	return last;
+}
+
+// A saved copy's fingerprint, for Undo session to tell whether it changed
+// since the save: the copy's own fields (start-over.js copyHash) and where
+// it sits in the binders (a pocket, or a binder's tray), since a placement
+// lives on the binder rather than on the copy.
+export function copyFingerprint(entry, doc) {
+	const spot = placements((doc && doc.binders) || []).get(entry.id);
+	const staged = ((doc && doc.binders) || []).filter((binder) => binder && stagedOf(binder).includes(entry.id)).map((binder) => binder.id).sort();
+	const place = spot ? `${spot.binder.id}/${spot.slot.page}/${spot.slot.position}` : null;
+
+	return copyHash({...entry, __place: place, __staged: staged});
+}
+
+// The fingerprints of the copies a save wrote, taken right after it (and
+// after the scanner placed them), kept with the save.
+export function recordFingerprints(session, doc) {
+	const last = session.lastSave;
+
+	if (!last) {
+		return;
+	}
+
+	const ids = new Set(last.entryIds);
+
+	last.hashes = Object.fromEntries((doc.cards || []).filter((entry) => entry && ids.has(entry.id)).map((entry) => [entry.id, copyFingerprint(entry, doc)]));
+}
+
+// Which saved copies Undo session removes: those still as saved. A copy
+// changed since (graded, priced, favorited, placed) is kept. A save with no
+// fingerprints (an older draft) removes nothing it cannot vouch for.
+// Resolves {remove, kept}: entry IDs.
+export function undoPlan(lastSave, doc) {
+	const out = {kept: [], remove: []};
+
+	if (!lastSave) {
+		return out;
+	}
+
+	const live = new Map((doc.cards || []).filter((entry) => entry && !entry.deleted_at).map((entry) => [entry.id, entry]));
+	const hashes = lastSave.hashes || {};
+
+	for (const id of lastSave.entryIds || []) {
+		const entry = live.get(id);
+
+		if (!entry) {
+			continue;
+		}
+
+		(hashes[id] && hashes[id] === copyFingerprint(entry, doc) ? out.remove : out.kept).push(id);
+	}
+
+	return out;
 }
 
 // Undo session: the entry IDs to delete, and the session forgets them.
