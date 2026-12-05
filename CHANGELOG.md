@@ -15,6 +15,18 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-04 (v148)
+
+- **v148:** Shop fixes from the money-path review. `28c7f46` `3a71a51` `8cb4d83` `7dc931b` `e92b0e5`
+  - Fixed: a copy starred or set Not for sale while an unpaid order holds it stays in the withdraw queue
+    (`js/listing-guard.js` stillQueued, up to 30 sends) and comes off HOTARU when the order ends; the toast says so.
+    Store-hardening v9 (pending) also withdraws such a copy on the server when the order is released.
+  - Fixed: a logged HOTARU sale is dated the day the order was paid, in Recife (`saleFields`), not the day it was logged.
+  - Fixed: Delivered on a paid order whose sale is not in Trades asks first (Log the sale / Delivered anyway), so sold
+    copies cannot stay in the collection once the order leaves the Delivered tab.
+  - Fixed: paying a consignor reloads what is due, and Mark paid warns when another device already marked some paid.
+  - Suite: 200 files, 196 pass, 3 pass alone; moves-browser (goto aborted) passed 3 of 3 alone on v148 and v147.
+
 ### 2026-12-04 (v147)
 
 - **v147:** Scanner fixes from the v138 to v142 review. `49a9738` `5ab375b` `bc596a7` `8514032` `cbedaa8` `a982f49`
