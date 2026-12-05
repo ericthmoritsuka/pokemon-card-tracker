@@ -218,7 +218,19 @@ export function cardItem(key, index, {copies = [], facts = null} = {}) {
 		releaseDate: (record && record.release_date) || (facts && facts.releaseDate) || null,
 		setId: (record && record.set_id) || (facts && facts.setId) || setIdOfCard(parsed.cardId),
 		setName: (local && local.set_name) || (facts && facts.setName) || (copies[0] && copies[0].set_name_local) || null,
+		sortName: fixedName(record, parsed, {copies, facts}),
 	};
+}
+
+// The name a card's pocket sorts by in name order: the catalog's base
+// language (catalogLanguage), as a checklist's facts name it, never the
+// viewing language, so two phones in different languages sort and save the
+// same order.
+function fixedName(record, parsed, {copies = [], facts = null} = {}) {
+	const localizations = (record && record.localizations) || {};
+	const base = localizations[catalogLanguage((record && record.catalog) || parsed.catalog || 'international')];
+
+	return (base && base.name) || (facts && facts.name) || Object.keys(localizations).sort().map((lang) => localizations[lang] && localizations[lang].name).find(Boolean) || (copies[0] && copies[0].name_local) || parsed.cardId;
 }
 
 // An item for one Pokémon.
