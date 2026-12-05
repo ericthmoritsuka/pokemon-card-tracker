@@ -417,6 +417,11 @@ export function consignmentSection({go, onLoad = () => {}, toast}) {
 			Number(person.due_brl) ? `${brl(person.due_brl)} due` : null,
 			Number(person.paid_brl) ? `${brl(person.paid_brl)} paid` : null,
 		].filter(Boolean).join(' · ');
+		if (asking.get(person.id) === 'pay' && !due.length) {
+			// Paid meanwhile, here or on another device.
+			asking.delete(person.id);
+		}
+
 		const paying = asking.get(person.id) === 'pay';
 		const removing = asking.get(person.id) === 'remove';
 		const actions = asking.get(person.id) === 'delete'
@@ -440,8 +445,15 @@ export function consignmentSection({go, onLoad = () => {}, toast}) {
 				pixPanel(person, Number(person.due_brl), toast),
 				h('button', {class: 'small', disabled: busy, id: `shop-consign-paid-${person.id}`, onclick: () => act(person.id, async () => {
 					asking.delete(person.id);
-					await markPayoutsPaid(due.map((payout) => payout.id));
-					toast(`${brl(person.due_brl)} to ${person.name} marked paid.`);
+
+					// Another device may have marked some first (review, v148):
+					// say so rather than confirm, and act's load redraws.
+					const result = await markPayoutsPaid(due.map((payout) => payout.id));
+					const marked = result && Number.isFinite(Number(result.marked)) ? Number(result.marked) : due.length;
+
+					toast(marked < due.length
+						? 'Some of these were already marked paid on another device. Check before paying again.'
+						: `${brl(person.due_brl)} to ${person.name} marked paid.`);
 				}), type: 'button'}, 'Mark paid'),
 				h('button', {class: 'small', onclick: () => {
 					asking.delete(person.id);
@@ -452,6 +464,9 @@ export function consignmentSection({go, onLoad = () => {}, toast}) {
 				due.length ? h('button', {class: 'small primary', disabled: busy, id: `shop-consign-pay-${person.id}`, onclick: () => {
 					asking.set(person.id, 'pay');
 					draw();
+					// The amount and the Pix code from the server, not this
+					// screen's copy, which another device may have paid.
+					load();
 				}, type: 'button'}, `Pay ${brl(person.due_brl)}`) : null,
 				h('button', {class: 'small', id: `shop-consign-statement-${person.id}`, onclick: async () => {
 					const copied = await copyText(statementText(person, data, {brl}));

@@ -275,7 +275,12 @@ describe('Shop consignment', () => {
 		assert.match(statement, /^A receber: R\$ 85,00$/m);
 
 		// Pay: the Pix key, then Mark paid for the due payouts.
+		const reads = store.calls.filter(([name]) => name === 'store_consignment_admin').length;
+
 		await page.click(`#shop-consign-pay-${ANA}`);
+		// Pay reads the amount again from the server (review, v148).
+		await ana.locator('.shop-pix-qr svg').waitFor(TIMEOUT);
+		assert.ok(store.calls.filter(([name]) => name === 'store_consignment_admin').length > reads, 'Pay reloads the consignor');
 		assert.match(await text(ana.locator('.shop-kit-ask')), /^Send R\$ 85,00 to Ana by Pix, then mark it paid\.$/);
 		assert.equal(await text(ana.locator('.shop-pix-key')), 'Email ana@example.test. Your bank app shows the key\'s holder: check it is Ana before paying.');
 
