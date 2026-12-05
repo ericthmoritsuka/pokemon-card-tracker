@@ -15,6 +15,17 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-04 (v146)
+
+- **v146:** Small pictures for HOTARU's grids. `cf77197` `a4228ce` `c6128df` `65e8204` `2587ce3` `19e218a` `85ab593`
+  - New: publishing saves a small copy beside each Shop picture, `<name>.low.webp` (TCGdex's low variant through the
+    `tcgdex-image` relay, or a shrunk own or sealed photo), so HOTARU's grids load faster on a phone. A background fill
+    makes the missing copies for existing listings, four at a time, and never holds up a publish (`js/store-publish.js`).
+  - The fill runs once per app session (again after an upload), and a copy that fails is retried after 24 hours
+    (`shop.lowTried`); a relay that refuses `low` stops TCGdex copies for the session.
+  - Needs store-hardening.sql v8 (Eric ran it 2026-12-04: store ok) and the redeployed `tcgdex-image` relay (done
+    2026-12-04). store-consignment.sql now refuses to run once store-hardening.sql has, so it cannot undo v8.
+
 ### 2026-12-04 (v145)
 
 - **v145:** One pocket per form, safer account switch, settings that agree, faster sync, phone fixes. `cc31a68` `34142d3` `18dd3b2` `057c586` `6da3349` `5a2e71a` `311d1b8` `aec62ff` `77c0221` `231e8e9` `54ac913` `5181f09` `bf7c328` `c9ef652` `0f6e1f2` `42b7681` `16a2ece` `22aa28c`
