@@ -1726,9 +1726,11 @@ export function entriesToSave(session, owned, {skipOwned = false} = {}) {
 }
 
 // After a save: the saved cards leave the tray, and Undo session remembers
-// exactly the entries that were written.
-export function afterSave(session, saved, now = nowIso()) {
-	const ids = new Set(saved.map((row) => row.itemId));
+// exactly the entries that were written. skippedIds: the cards Skip cards I
+// own left out, which leave the tray too, before the emptied-tray check, so
+// a tray that ends empty always drops the language picks.
+export function afterSave(session, saved, now = nowIso(), skippedIds = []) {
+	const ids = new Set([...saved.map((row) => row.itemId), ...skippedIds]);
 
 	session.items = session.items.filter((item) => !ids.has(item.id));
 	session.lastSave = {at: now, entryIds: saved.map((row) => row.entryId), count: saved.length};

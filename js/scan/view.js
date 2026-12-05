@@ -2447,7 +2447,7 @@ export function scanView(root) {
 			scanLog.setOutcome(item.id, {kind: 'skipped', why: 'already owned'});
 		}
 
-		S.afterSave(session, saved);
+		S.afterSave(session, saved, undefined, skipped.map((item) => item.id));
 		// Which scans Undo session takes back, for the scan log.
 		session.lastSave.items = saved.map((row) => row.itemId);
 
@@ -2459,10 +2459,6 @@ export function scanView(root) {
 		if (after.got.length) {
 			// And the wishes back to wanted.
 			session.lastSave.got = after.got;
-		}
-
-		for (const item of skipped) {
-			S.removeItem(session, item.id);
 		}
 
 		for (const id of leaving) {
