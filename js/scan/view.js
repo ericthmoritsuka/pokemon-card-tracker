@@ -4577,6 +4577,13 @@ export function scanView(root) {
 		}
 
 		camera = started;
+
+		// The lens chosen would not open: forget it, so later opens go
+		// straight to the main lens.
+		if (started.chosenFailed) {
+			rememberLens(null);
+		}
+
 		cameraOpenedAt = performance.now();
 		sinceOpen.clear();
 

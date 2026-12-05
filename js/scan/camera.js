@@ -311,15 +311,15 @@ export function sensorPoint(frame, point) {
 // 2026-12-03: on the A57 "Lens 2" was much sharper than the main lens, and
 // the chips said nothing about either): {label, autofocus, closest (the
 // closest it focuses, in metres; 0 for a fixed-focus lens, null when not
-// reported), width, height (the largest video), zoom (its top), photo
+// reported; autofocus is null when the lens reports no focus modes), width, height (the largest video), zoom (its top), photo
 // ({width, height}, the largest still, or null)}. Chrome gives these only
 // for a lens that is open, so each is kept on the phone (LENS_INFO_KEY) as
 // the lens opens, and Check all lenses (probeLens) fills in the rest.
 export function lensInfo(caps, photo = null, label = '') {
-	const focusModes = caps && Array.isArray(caps.focusMode) ? caps.focusMode : [];
+	const focusModes = caps && Array.isArray(caps.focusMode) ? caps.focusMode : null;
 
 	return {
-		autofocus: focusModes.includes('continuous') || focusModes.includes('single-shot'),
+		autofocus: focusModes ? focusModes.includes('continuous') || focusModes.includes('single-shot') : null,
 		closest: caps && caps.focusDistance && typeof caps.focusDistance.min === 'number' ? caps.focusDistance.min : null,
 		height: caps && caps.height && caps.height.max ? caps.height.max : null,
 		label,
@@ -351,7 +351,9 @@ export function lensName(lenses, index, info = null) {
 		parts.push(`${Math.max(1, Math.round(pixels / 1e6))} MP`);
 	}
 
-	if (!info.autofocus || info.closest === 0) {
+	// Fixed focus only when the lens says so: focus modes reported without
+	// an automatic one. A lens that reports none is not called anything.
+	if (info.autofocus === false || info.closest === 0) {
 		parts.push('fixed focus');
 	}
 	else if (info.closest) {
@@ -464,7 +466,10 @@ const deviceOf = (track) => (track && typeof track.getSettings === 'function' ? 
 // Starts the rear camera into `video`. Throws CameraUnavailable with a
 // reason a person can act on. lens: the deviceId chosen on this phone, or
 // null for the main rear lens (pickLens); a chosen lens that will not open
-// falls back to the main one. signal (an AbortSignal) cancels the start:
+// falls back to the main one, and the camera returned says so
+// (chosenFailed: true) so the caller can forget the choice and later opens
+// go straight to the main lens; that open keeps the browser's rear camera
+// and does not try the chosen lens again. signal (an AbortSignal) cancels the start:
 // the stream is stopped, even one that arrives after the cancel, and it
 // throws an AbortError. A start that fails after the camera opened stops
 // it too.
@@ -500,6 +505,7 @@ export async function startCamera(video, {lens = null, signal = null} = {}) {
 	// allowed it before opens the right lens at the first ask.
 	let lenses = await listBackLenses();
 	let opened = pickLens(lenses, lens);
+	let chosenFailed = false;
 
 	try {
 		stream = await open(opened);
@@ -511,6 +517,7 @@ export async function startCamera(video, {lens = null, signal = null} = {}) {
 
 		// The chosen lens is gone or busy: the browser's rear camera.
 		opened = null;
+		chosenFailed = true;
 
 		try {
 			stream = await open(null);
@@ -524,7 +531,9 @@ export async function startCamera(video, {lens = null, signal = null} = {}) {
 
 	// The first start on this phone: the lenses are named only now, and
 	// the browser may have opened another rear lens than the main one.
-	if (!opened) {
+	// After a chosen lens failed, the browser's camera is kept as it is: the
+	// re-pick could land on the failing lens again.
+	if (!opened && !chosenFailed) {
 		lenses = await listBackLenses();
 		stillWanted();
 
@@ -686,6 +695,8 @@ export async function startCamera(video, {lens = null, signal = null} = {}) {
 		// The lens open, {deviceId, label}, and the phone's rear lenses
 		// (backLenses), for the lens chip and the scan log.
 		lens: {deviceId: openedLens, label: track.label || ''},
+		// The lens asked for would not open, and another opened instead.
+		chosenFailed,
 		lenses,
 		// The focus modes the camera offers, for the scan log.
 		focusModes: caps && Array.isArray(caps.focusMode) ? caps.focusMode.slice() : [],
@@ -728,7 +739,23 @@ export async function startCamera(video, {lens = null, signal = null} = {}) {
 				set.pointsOfInterest = [sensorPoint({height: video.videoHeight, width: video.videoWidth}, point)];
 			}
 
-			await track.applyConstraints({advanced: [set]});
+			// Never leave the lens in manual focus: when the full set fails, or
+			// is skipped as unsatisfiable (Chrome skips an advanced set it cannot
+			// meet, silently), continuous focus is asked for alone.
+			const continuous = () => track.applyConstraints({advanced: [{focusMode: 'continuous'}]});
+
+			try {
+				await track.applyConstraints({advanced: [set]});
+			}
+			catch (err) {
+				await continuous().catch(() => {});
+
+				throw err;
+			}
+
+			if (typeof track.getSettings === 'function' && track.getSettings().focusMode === 'manual') {
+				await continuous().catch(() => {});
+			}
 
 			return true;
 		},
