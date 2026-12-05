@@ -1040,6 +1040,51 @@ function keepUntoldForms(items, oldKeys) {
 	return out;
 }
 
+// The hand picks that show in their pockets, and the picks to move. A pick
+// whose copy is not among its pocket's copies but is among a sibling form
+// pocket's of the same Pokémon (dex:37 picked an Alolan Vulpix, and one
+// pocket per form made dex:37:alola) moves there: moved [{entryId, from,
+// to}], for the screen to save (js/binders.js setPocketPick), when no pick
+// is on that pocket yet. Returns {held: Set of keys whose pick shows, after
+// the moves, moved}. A pick on a key the list does not have, and every pick
+// while the list is partial (its copies not all told), counts as held, as
+// before, so nothing is moved or freed on a part read.
+export function picksThatFit(items, picks = new Map(), {partial = false} = {}) {
+	const byKey = new Map(items.map((item) => [item.key, item]));
+	const has = (item, id) => (item.copies || []).some((entry) => entry.id === id);
+	const mark = (key) => key.slice(baseKey(key).length);
+	const held = new Set();
+	const moved = [];
+
+	for (const [key, id] of picks) {
+		const item = byKey.get(key);
+
+		if (partial || !item || has(item, id)) {
+			held.add(key);
+			continue;
+		}
+
+		const parsed = parseKey(key);
+
+		if (!parsed || parsed.kind !== 'pokemon') {
+			continue;
+		}
+
+		const to = items.find((other) => {
+			const one = other.key !== key && mark(other.key) === mark(key) ? parseKey(other.key) : null;
+
+			return one && one.kind === 'pokemon' && one.dex === parsed.dex && !picks.has(other.key) && !moved.some((move) => move.to === other.key) && has(other, id);
+		});
+
+		if (to) {
+			moved.push({entryId: id, from: key, to: to.key});
+			held.add(to.key);
+		}
+	}
+
+	return {held, moved};
+}
+
 export function planRefresh(binder, givenItems, {anyItems = null, at, claims = [], edits = listEditsOf(binder), keepOrder = false, languages = undefined, liveIds = null, partial = false, picks = new Map(), plainItems = null, rankOf, skips = new Map()} = {}) {
 	const before = isObject(binder.snapshot) ? binder.snapshot : {};
 	const oldKeys = Array.isArray(before.keys) ? before.keys : [];
@@ -1061,8 +1106,17 @@ export function planRefresh(binder, givenItems, {anyItems = null, at, claims = [
 	// Others' claims, and this binder's picks; its own last defaults are
 	// replaced by the ones worked out below, card pockets first, then in
 	// pocket order, each claiming its copy for the pockets after it.
-	const index = claimIndex((claims || []).filter((claim) => !(claim.binderId === binder.id && claim.rank >= CLAIM_RANK.card)));
 	const place = new Map(keys.map((key, i) => [key, i]));
+	const {held, moved: movedPicks} = picksThatFit(items, picks, {partial});
+	// This binder's picks claim only where they fit: a pick whose copy is
+	// not among its pocket's copies (one pocket per form turned on, or the
+	// form's pocket new) shows nowhere, so it must not hold the copy away
+	// from the pocket it does fit. A pick moved to the copy's form pocket
+	// claims there.
+	const index = claimIndex([
+		...(claims || []).filter((claim) => !(claim.binderId === binder.id && (claim.rank >= CLAIM_RANK.card || (claim.rank === CLAIM_RANK.pick && !held.has(claim.key))))),
+		...movedPicks.map((move) => ({age: binder.created_at, binderId: binder.id, entryId: move.entryId, index: place.has(move.to) ? place.get(move.to) : -1, key: move.to, rank: CLAIM_RANK.pick})),
+	]);
 	const order = items.filter((item) => newSet.has(item.key))
 		.sort((a, b) => (defaultRank(a.key) - defaultRank(b.key)) || (place.get(a.key) - place.get(b.key)));
 
@@ -1084,7 +1138,7 @@ export function planRefresh(binder, givenItems, {anyItems = null, at, claims = [
 			shown[item.key] = id;
 
 			// A pocket picked by hand claims its pick (in claims), not this.
-			if (!picks.has(item.key)) {
+			if (!held.has(item.key)) {
 				index.set(id, [...(index.get(id) || []), {...pocket, entryId: id, rank: defaultRank(item.key)}]);
 			}
 		}
@@ -1094,7 +1148,7 @@ export function planRefresh(binder, givenItems, {anyItems = null, at, claims = [
 		}
 
 		const had = oldShown[item.key] || null;
-		const elsewhere = Boolean(unclaimed) && (!fresh || fresh.id !== unclaimed.id) && had !== id && !picks.has(item.key);
+		const elsewhere = Boolean(unclaimed) && (!fresh || fresh.id !== unclaimed.id) && had !== id && !held.has(item.key);
 
 		if (elsewhere) {
 			inUse.push(item.key);
@@ -1105,7 +1159,7 @@ export function planRefresh(binder, givenItems, {anyItems = null, at, claims = [
 		else if (had && !id) {
 			emptied.push(item.key);
 		}
-		else if (had && id && had !== id && !picks.has(item.key)) {
+		else if (had && id && had !== id && !held.has(item.key)) {
 			updated.push(item.key);
 		}
 	}
@@ -1153,6 +1207,7 @@ export function planRefresh(binder, givenItems, {anyItems = null, at, claims = [
 		added,
 		changed,
 		editsOnly,
+		movedPicks,
 		formsOnly,
 		emptied,
 		filled,

@@ -2303,6 +2303,13 @@ function binderScreen(root, source, id, pageParam) {
 				showListNote(text ? `${text}${partly}` : manual || loaded.incomplete ? `Up to date.${partly}` : '');
 			}
 
+			// A hand pick whose copy now has its own form pocket goes with it
+			// (planRefresh movedPicks), so the copy shows there.
+			for (const move of plan.movedPicks || []) {
+				await setPocketPick(binderId, move.to, move.entryId);
+				await setPocketPick(binderId, move.from, null);
+			}
+
 			if (plan.changed && !held) {
 				gen.held = null;
 				await saveRefresh(binderId, plan);

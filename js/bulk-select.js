@@ -17,7 +17,7 @@
 // (a save, a sync, a filter) keeps them; Done or leaving the screen ends it.
 
 import {FINISH_READS, binderCopies, fieldPatches, finishLabels, finishPlan, languageChoices, languagePlan, undoPatches} from './bulk-edit.js';
-import {addCopiesToListBinder, listLanguagesOf, planListAdds} from './binder-add.js';
+import {addCopiesToListBinder, handMembersOf, listLanguagesOf, planListAdds} from './binder-add.js';
 import {binderList, listAddText, listAddUndo} from './binder-hand.js';
 import {claimIndex, isGenerated} from './binder-rules.js';
 import {copyClaims, handBinders, liveBinders, placements, sortBinders, stagedOf} from './binders.js';
@@ -410,7 +410,7 @@ export function bulkSelect({conditionFilter = () => [], fullRecord, grid, groups
 		const keptText = kept && ids.length ? `${plural(kept, 'copy', 'copies')} already in a pocket or a tray ${kept === 1 ? 'stays where it is' : 'stay where they are'}.` : null;
 		const selectedCopies = copiesOf(chosenTiles());
 		const claims = claimIndex(copyClaims(doc));
-		const plans = new Map(all.filter(isGenerated).map((binder) => [binder.id, planListAdds(binder, selectedCopies, {claims, index, languages: listLanguagesOf(binder, doc)})]));
+		const plans = new Map(all.filter(isGenerated).map((binder) => [binder.id, planListAdds(binder, selectedCopies, {claims, index, languages: listLanguagesOf(binder, doc), members: handMembersOf(binder, doc)})]));
 		const noteOf = (binder) => {
 			const plan = plans.get(binder.id);
 
@@ -421,6 +421,7 @@ export function bulkSelect({conditionFilter = () => [], fullRecord, grid, groups
 			return [
 				plan.picks.length ? `${plural(plan.picks.length, 'copy shows', 'copies show')} in ${plan.picks.length === 1 ? 'its pocket' : 'their pockets'}` : null,
 				plan.adds.length ? `${plural(plan.adds.length, 'card', 'cards')} added after the list` : null,
+				plan.outside.length ? `${plural(plan.outside.length, 'copy is', 'copies are')} not in the collection and ${plan.outside.length === 1 ? 'does' : 'do'} not show` : null,
 			].filter(Boolean).join(', ') + '.';
 		};
 

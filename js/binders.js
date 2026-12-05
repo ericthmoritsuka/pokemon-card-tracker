@@ -69,7 +69,7 @@ import {setIdOfCard} from './catalog.js';
 import {isLive, loadDocument, mergeIntoLocal, newId, nowIso} from './collection.js';
 import {nextStamp, restoreEntry, stampEntry} from './merge.js';
 import {byCreated, orderForNew, sortByOrder, withOrders} from './reorder.js';
-import {CLAIM_RANK, addedCount, baseKey, cardKey, checkBinderRule, checkFits, defaultRank, extraCardEntries, extraPagesOf, isGenerated, listEditEntries, listPageCount, outranks, pagesFor, pickEntry, pickId, picksOf, ruleKey, skipsOf, sourcesOf, withExtraCard, withListEdit} from './binder-rules.js';
+import {CLAIM_RANK, addedCount, baseKey, cardKey, checkBinderRule, checkFits, defaultRank, dexKey, extraCardEntries, extraPagesOf, isGenerated, listEditEntries, listPageCount, outranks, pagesFor, parseKey, pickEntry, pickId, picksOf, ruleKey, skipsOf, sourcesOf, withExtraCard, withListEdit} from './binder-rules.js';
 
 export {isGenerated};
 
@@ -351,7 +351,7 @@ export function copyClaims(doc) {
 			}
 
 			const pocket = {age: binder.created_at, binderId: binder.id, binderName: binder.name, index, key};
-			const pick = owned(picks.get(key));
+			const pick = pickFits(owned(picks.get(key)), key, {byId, fits, forms});
 			const skipped = skips.get(key) || new Set();
 			const stored = owned(shown[key]);
 
@@ -550,7 +550,40 @@ function pocketCopies(generated, allCards, liveCards) {
 		}
 	}
 
+	// What pickFits reads: the Pokémon pockets each print fits, and the
+	// prints some form pocket stored.
+	out.dexOf = dexOf;
+	out.ofForm = ofForm;
+
 	return out;
+}
+
+// The pick, or null when its copy is known not to fit its pocket: another
+// card's print in a card's pocket, or, with one pocket per form, a print
+// some form pocket of that Pokémon stored in the Pokémon's first pocket or
+// in another form's pocket. Such a pick shows nowhere (shownCopy), so it
+// claims nothing and the copy stays free for the pocket it fits (v149
+// review). A print no pocket told the form of keeps its pick, as before.
+function pickFits(id, key, {byId, fits, forms}) {
+	const entry = id ? byId.get(id) : null;
+	const parsed = entry ? parseKey(key) : null;
+
+	if (!parsed) {
+		return id;
+	}
+
+	if (parsed.kind === 'card') {
+		return cardKey(entry.catalog, entry.card_id) === baseKey(key) ? id : null;
+	}
+
+	const print = printKey(entry);
+	const ofForm = fits.ofForm.has(`dex:${parsed.dex}|${print}`);
+
+	if (!forms || !ofForm) {
+		return id;
+	}
+
+	return parsed.form && (fits.dexOf.get(print) || new Set()).has(dexKey(parsed.dex, parsed.form)) ? id : null;
 }
 
 // The key of pocketCopies' map for a pocket: its own, but a Pokémon's first

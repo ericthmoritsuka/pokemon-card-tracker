@@ -18,7 +18,7 @@
 // history entry, and its handToken, survive a reload).
 
 import {isLive, loadDocument} from './collection.js';
-import {addCopiesToListBinder, copyToShow, listLanguagesOf, listTarget, targetText} from './binder-add.js';
+import {addCopiesToListBinder, copyToShow, handMembersOf, listLanguagesOf, listTarget, outsideTarget, targetText} from './binder-add.js';
 import {cardKey, claimIndex, isGenerated} from './binder-rules.js';
 import {copyForm} from './binder-sources.js';
 import {binderStats, copyClaims, handBinders, liveBinders, placements, sortBinders, stagedOf, undoListAdds} from './binders.js';
@@ -162,9 +162,10 @@ export function binderList({binders, choose, id, liveIds, noteOf = () => null, p
 export function listAddText(binder, result) {
 	const shown = result.picks.length ? `${result.picks.length === 1 ? '1 copy shows' : `${result.picks.length} copies show`} in ${binder.name}'s pockets` : '';
 	const added = result.adds.length ? `${result.adds.length === 1 ? '1 card' : `${result.adds.length} cards`} added after the list` : '';
+	const outside = result.outside && result.outside.length ? `${result.outside.length === 1 ? '1 copy is' : `${result.outside.length} copies are`} not in the collection, so ${result.outside.length === 1 ? 'it does' : 'they do'} not show in ${binder.name}` : '';
 	const kept = result.skipped ? `${result.skipped === 1 ? '1 copy stays' : `${result.skipped} copies stay`} where ${result.skipped === 1 ? 'it is' : 'they are'}: one copy per card, and one card per pocket` : '';
 
-	return `${[shown, added, kept].filter(Boolean).join('; ')}.`;
+	return `${[shown, added, outside, kept].filter(Boolean).join('; ')}.`;
 }
 
 // Undo for that toast.
@@ -195,7 +196,7 @@ export async function openAddToBinder({cardId, catalog, name = 'this card', toas
 	const record = index.get(cardKey(catalog, cardId));
 	// The copy's form, as the save routes it (planListAdds), so a form
 	// pocket's page is the one the sheet names.
-	const targets = new Map(shownCopy ? all.filter((binder) => lists.has(binder.id)).map((binder) => [binder.id, listTarget(binder, {catalog, cardId, dexIds: (record && record.dex_ids) || [], form: copyForm(shownCopy, index, (record && record.dex_ids) || null), language: shownCopy.language}, {languages: listLanguagesOf(binder, doc)})]) : []);
+	const targets = new Map(shownCopy ? all.filter((binder) => lists.has(binder.id)).map((binder) => [binder.id, outsideTarget(listTarget(binder, {catalog, cardId, dexIds: (record && record.dex_ids) || [], form: copyForm(shownCopy, index, (record && record.dex_ids) || null), language: shownCopy.language}, {languages: listLanguagesOf(binder, doc)}), shownCopy.id, handMembersOf(binder, doc))]) : []);
 	let body;
 	let sheet = null;
 

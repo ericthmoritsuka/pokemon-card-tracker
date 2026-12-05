@@ -16,6 +16,7 @@ import {copyClaims, saveListAdds} from './binders.js';
 import {cardIndex} from './catalog.js';
 import {pocketForm} from './forms.js';
 import {isLive, loadDocument} from './collection.js';
+import {memberIds} from './collections.js';
 import {cleanListLanguages, namesListLanguages} from './languages.js';
 
 const catalogOf = (entry) => entry.catalog || 'international';
@@ -49,6 +50,18 @@ export function listTarget(binder, card, {languages = null} = {}) {
 
 		if (at < 0) {
 			at = keys.findIndex((one) => (card.dexIds || []).some((n) => baseKey(one) === dexKey(n)));
+
+			// One pocket per form and no pocket for this form yet: the pick
+			// goes on the form's own key, which the next refresh creates
+			// beside the Pokémon's first pocket (js/binder-sources.js
+			// withFormPockets), never on the first pocket, which the copy
+			// does not fit there.
+			if (at >= 0 && form && binder.rule && binder.rule.forms) {
+				const one = keys[at];
+				const n = (card.dexIds || []).find((dex) => baseKey(one) === dexKey(dex));
+
+				return {key: `${dexKey(n, form)}${one.slice(baseKey(one).length)}`, kind: 'pick', page: Math.floor(at / per) + 1};
+			}
 		}
 	}
 
@@ -76,10 +89,34 @@ export function listLanguagesOf(binder, doc) {
 // The words the sheet shows under a list's binder before the tap. name: the
 // pocket's card or Pokémon as the sheet calls it.
 export function targetText(target) {
+	if (target.kind === 'outside') {
+		return 'This copy is not in the collection, so it does not show here.';
+	}
+
 	return target.kind === 'pick'
 		? `Shows your copy in its pocket, page ${target.page}.`
 		: `Adds it after the list, page ${target.page}.`;
 }
+
+// The copies a binder made only from hand-picked collections can show: its
+// collections' members (js/collections.js memberIds), or null when any of
+// its lists is not one (a checklist, goal, filter, or rule collection),
+// which takes any copy that fits a pocket. A pick of a copy outside them
+// would never show, yet hold that copy away from other binders' pockets.
+export function handMembersOf(binder, doc) {
+	const lists = binder ? sourceEntries(binder.rule, doc) : [];
+
+	if (!lists.length || lists.some((one) => one.source.kind !== 'collection' || !one.entry || one.entry.kind === 'rule')) {
+		return null;
+	}
+
+	return new Set(lists.flatMap((one) => memberIds(one.entry)));
+}
+
+// The target for a copy that cannot show in its pocket because it is not in
+// the binder's hand-picked collections (handMembersOf): kind 'outside', and
+// nothing is saved.
+export const outsideTarget = (target, entryId, members) => (members && target.kind === 'pick' && !members.has(entryId) ? {...target, kind: 'outside'} : target);
 
 // Which copy goes: one not in use in another binder's pocket first, then the
 // newest. The binder's own claims do not count: a copy it already holds for
@@ -92,10 +129,11 @@ export function copyToShow(copies, claims, binderId = null) {
 }
 
 // The plan for copies going into a list's binder: one copy per card, and
-// one card per pocket (the first to ask). Returns {picks, adds, targets,
-// skipped}: picks and adds as js/binders.js saveListAdds takes them, the
+// one card per pocket (the first to ask). members: handMembersOf(). Returns
+// {picks, adds, targets, skipped, outside}, outside the copies not saved
+// because they are not in the binder's hand-picked collections: picks and adds as js/binders.js saveListAdds takes them, the
 // target of each card in order, and how many copies stay where they are.
-export function planListAdds(binder, copies, {claims = new Map(), index = new Map(), languages = null} = {}) {
+export function planListAdds(binder, copies, {claims = new Map(), index = new Map(), languages = null, members = null} = {}) {
 	const byCard = new Map();
 
 	for (const entry of copies.filter((one) => one && isLive(one))) {
@@ -107,15 +145,24 @@ export function planListAdds(binder, copies, {claims = new Map(), index = new Ma
 	const picks = [];
 	const adds = [];
 	const targets = [];
+	const outside = [];
 	const taken = new Set();
 	let skipped = 0;
 
 	for (const [key, list] of byCard) {
-		const entry = copyToShow(list, claims, binder.id);
+		// A member first, in a binder of hand-picked collections.
+		const usable = members ? list.filter((one) => members.has(one.id)) : list;
+		const entry = copyToShow(usable.length ? usable : list, claims, binder.id);
 		const record = index.get(key);
-		const target = listTarget(binder, {catalog: catalogOf(entry), cardId: entry.card_id, dexIds: (record && record.dex_ids) || [], form: copyForm(entry, index, (record && record.dex_ids) || null), language: entry.language}, {languages});
+		const target = outsideTarget(listTarget(binder, {catalog: catalogOf(entry), cardId: entry.card_id, dexIds: (record && record.dex_ids) || [], form: copyForm(entry, index, (record && record.dex_ids) || null), language: entry.language}, {languages}), entry.id, members);
 
 		skipped += list.length - 1;
+
+		if (target.kind === 'outside') {
+			outside.push(entry.id);
+			targets.push({...target, entryId: entry.id});
+			continue;
+		}
 
 		if (taken.has(target.key)) {
 			skipped++;
@@ -127,7 +174,7 @@ export function planListAdds(binder, copies, {claims = new Map(), index = new Ma
 		(target.kind === 'pick' ? picks : adds).push({entryId: entry.id, key: target.key});
 	}
 
-	return {adds, picks, skipped, targets};
+	return {adds, outside, picks, skipped, targets};
 }
 
 // Saves copies into a list's binder: plans with the person's document and
@@ -141,7 +188,7 @@ export async function addCopiesToListBinder(binderId, copies) {
 		throw new Error('This binder is not on this phone. It may have been deleted.');
 	}
 
-	const plan = planListAdds(binder, copies, {claims: claimIndex(copyClaims(doc)), index, languages: listLanguagesOf(binder, doc)});
+	const plan = planListAdds(binder, copies, {claims: claimIndex(copyClaims(doc)), index, languages: listLanguagesOf(binder, doc), members: handMembersOf(binder, doc)});
 	const saved = plan.adds.length || plan.picks.length ? await saveListAdds(binderId, {adds: plan.adds, picks: plan.picks}) : {previous: []};
 
 	return {...plan, previous: saved.previous};
