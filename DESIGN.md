@@ -3857,6 +3857,40 @@ chosen, for a "Make a binder" button on those screens.
   next refresh instead. Spreads, page turns, notes, the cover, Edit order, delete with Undo (picks
   included), and the family read-only view work as for any binder; there is no tray or Michi art.
   A family member's generated binder shows its last layout and picks, read only.
+- **Where new copies land** (Eric, 2026-12-05; `js/binder-add.js` `binderAdditions`, `binderNews`,
+  `autoPlaces`; the list in `js/binder-hand.js` `openNewsSheet`). An automatic binder places no
+  copy, so nothing said a new copy showed in one. Now:
+  - *After every save that adds copies* (the scanner, Add a copy and the copy steppers, hand-made
+    cards, an import or a shared file, a trade or purchase), a short summary says which automatic
+    binders they fall into: one copy names its pocket ("In Kanto, page 3, pocket 7.", "... (another
+    version)."), more count per binder ("5 went into binders: Kanto (3), Favorites (2)."). It is a
+    link to the list, by binder, in Main (the pocket showed nothing, or shows this copy) and Other
+    versions (the pocket already shows a copy). It is worked out on the phone from each binder's
+    stored layout (`snapshot.keys` looked up once per binder, not scanned per copy), the binder's
+    languages, language filter, hand-picked collection, and form pockets, with no network, after
+    the save (`js/placeholder-fill.js` `afterAdding`, `additionsNow`); a copy that would need a new
+    pocket shows at the binder's next refresh, which the stored layout cannot foresee, so it is not
+    named, and nor is the default a refresh would move to a more valuable new copy. Where it shows:
+    the scanner's saved line, the add toast, the import report under the saved counts, the trade's
+    toast. Start over is left out: its copies replace ones already owned.
+  - *On opening an automatic binder*, once its refresh has settled with the whole list read, **New
+    in <binder> since you last looked** lists the copies created after the binder's `seen_at`:
+    Main (shown in a pocket, with the pocket's name and page) and Other versions (in a pocket's
+    copies but not shown). Closing it marks the binder seen up to when it opened. Nothing new, no
+    dialog and no save. A binder made here starts seen; the first run on each phone marks every
+    automatic binder seen (once, `meta:binder-seen-seeded`), and a binder with no `seen_at` (made
+    on an older app) is marked seen on its first opening, with no dialog.
+  - *The card page* names the automatic binder's pocket as it names a hand-made binder's ("Kanto p3
+    #7"), for the copy a pocket shows, and "(other version)" for a copy in a pocket that shows
+    another. It is display only: which copies a lower count takes away still looks at hand-made
+    pockets alone.
+  - *Data:* `seen_at` on the binder, an ISO time. It merges max-wins in both merges
+    (`js/merge.js` `applySeen`), so a phone that looked later wins everywhere. An older app keeps
+    the field, since it edits a clone, and where one drops it the other version's stands; at worst
+    the dialog shows again. "New" is created after `seen_at`: a copy that enters through a change of
+    rule is not new, and a copy made on another phone before `seen_at` but synced after it is
+    missed, the price of one time over a set of ids per binder that grows and merges far less
+    simply.
 - **Data.** The binder entry keeps its `slots` empty and adds `rule` (`{source: {kind, id} or
   {kind: 'filter', filter}, order}`) and `snapshot` (`{at, rule_key, keys, shown}`: the pockets in
   order as Pokémon keys `dex:25` or card keys `international|sv01-001`, and each pocket's default
