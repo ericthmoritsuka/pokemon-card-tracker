@@ -29,7 +29,7 @@ import {flagBadge} from './flags.js';
 import {CATALOG_LANGUAGES, catalogFor, catalogsOf, hasLiga, htmlLang, languageChip, languageLabel} from './languages.js';
 import {ligaUrl} from './liga.js';
 import {finishLabel, NO_FINISH} from './monprice.js';
-import {cardNames, hasOwnNames} from './names.js';
+import {cardNames, englishFirst, hasOwnNames} from './names.js';
 import {copyPriceText, priceSection} from './price-view.js';
 import {hasRealId, printedVariant, sizeName} from './prices.js';
 import {readChoice, saveChoice} from './settings.js';
@@ -211,6 +211,16 @@ export function withTwinName(names, item) {
 	const english = twinName(item);
 
 	return english ? {...names, english} : names;
+}
+
+// A card's name on one line, as the binders show it: the English name
+// with the original in parentheses for a Japanese, Korean, or Chinese print
+// (from js/names.js or its international twin), else the name as it is.
+// card is namesFor's; item, {card_id, catalog}, finds the twin.
+export function oneLineName(card, item = null, onLoad = null) {
+	const names = namesFor(card, onLoad);
+
+	return englishFirst(item ? withTwinName(names, item) : names);
 }
 
 // A tile's name: the main name, and the original line under it. lang is
