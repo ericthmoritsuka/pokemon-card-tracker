@@ -719,6 +719,14 @@ describe('orders', () => {
 			currency: 'BRL', date: '2026-11-24', kind: 'sold', note: 'HOTARU HTR-0007', out: ['a', 'bb'], price: 5, who: 'Ana',
 		});
 	});
+
+	test('the sale is dated the day the order was paid, in Recife', () => {
+		const later = {now: new Date(2026, 11, 3, 15)};
+
+		assert.equal(saleFields({...order, paid_at: '2026-11-25T02:30:00Z'}, later).date, '2026-11-24', '23:30 in Recife is still the 24th');
+		assert.equal(saleFields({...order, paid_at: '2026-11-25T12:00:00Z'}, later).date, '2026-11-25');
+		assert.equal(saleFields({...order, paid_at: null}, later).date, '2026-12-03', 'no paid_at: today');
+	});
 });
 
 describe('orders with sealed products', () => {

@@ -627,8 +627,15 @@ export function orderCheck(order, doc) {
 export const hasCards = (order) => (order.items || []).some(isCard);
 
 // The sale a paid order logs (js/moves.js applyMove, with the order's ID).
+// The sale is dated the day the order was paid, in Recife (review, v148),
+// so logging it days later does not move it; now when paid_at is absent.
+const RECIFE_DAY = new Intl.DateTimeFormat('en-CA', {day: '2-digit', month: '2-digit', timeZone: 'America/Recife', year: 'numeric'});
+
 export function saleFields(order, {now = new Date()} = {}) {
-	const date = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+	const paid = order.paid_at ? new Date(order.paid_at) : null;
+	const date = paid && !Number.isNaN(paid.getTime())
+		? RECIFE_DAY.format(paid)
+		: [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
 
 	const cards = (order.items || []).filter(isCard);
 	const sealed = (order.items || []).filter((item) => !isCard(item));
