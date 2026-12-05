@@ -2314,6 +2314,15 @@ export function shopView(root) {
 				h('button', {disabled: busy, onclick: () => ask(null), type: 'button'}, 'Back'),
 			];
 		}
+		else if (question === 'unlogged') {
+			// Past DELIVERED_DAYS the order leaves the Delivered tab, and
+			// nothing offers Log the sale again (review, v148).
+			actions = [
+				h('p', {class: 'shop-order-ask'}, "The sale isn't logged in Trades yet. Log it first?"),
+				h('button', {class: 'primary', disabled: busy, onclick: () => { ask(null); logSale(order); }, type: 'button'}, 'Log the sale'),
+				h('button', {disabled: busy, onclick: () => (allTicked(order) ? delivered(order) : ask('delivered')), type: 'button'}, 'Delivered anyway'),
+			];
+		}
 		else if (question === 'delivered') {
 			const left = (order.items || []).filter((item) => !orderChecks(order.code).has(item.listing_id));
 			const unticked = left.length;
@@ -2337,7 +2346,7 @@ export function shopView(root) {
 		else {
 			actions = [
 				logged ? null : h('button', {class: 'primary', disabled: busy, onclick: () => logSale(order), type: 'button'}, 'Log the sale'),
-				h('button', {class: logged ? 'primary' : '', disabled: busy, onclick: () => (allTicked(order) ? delivered(order) : ask('delivered')), type: 'button'}, 'Delivered'),
+				h('button', {class: logged ? 'primary' : '', disabled: busy, onclick: () => (!logged ? ask('unlogged') : allTicked(order) ? delivered(order) : ask('delivered')), type: 'button'}, 'Delivered'),
 			];
 		}
 

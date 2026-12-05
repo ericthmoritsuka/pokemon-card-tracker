@@ -491,6 +491,8 @@ describe('Shop orders', () => {
 		// A delivered order's ticks are forgotten with it.
 		await showStage(page, 'ready');
 		await order(page, 'HTR-0006').locator('button:has-text("Delivered")').click();
+		// Its sale is not logged, so Delivered asks first (review, v148).
+		await order(page, 'HTR-0006').locator('button:has-text("Delivered anyway")').click();
 		await order(page, 'HTR-0006').waitFor({state: 'detached', ...TIMEOUT});
 		await page.waitForFunction(() => !('HTR-0006' in JSON.parse(localStorage.getItem('cardTracker.orderChecks') || '{}')), null, TIMEOUT);
 		assert.deepEqual(await labels(), ['Unpaid 2', 'Separating 0', 'Ready 0', 'Delivered 1']);
@@ -748,6 +750,11 @@ describe('Shop orders', () => {
 
 		// HTR-0006 is paid; its sale goes in once, and mark_paid is not asked.
 		await showStage(page, 'separating');
+		// Delivered on an unlogged sale asks to log it first (review, v148).
+		await order(page, 'HTR-0006').locator('button:has-text("Delivered")').click();
+		assert.equal(await text(order(page, 'HTR-0006').locator('.shop-order-ask')), "The sale isn't logged in Trades yet. Log it first?");
+		assert.equal(await order(page, 'HTR-0006').locator('button:has-text("Delivered anyway")').count(), 1);
+		assert.equal(store.calls.filter(([name]) => name === 'mark_delivered').length, 0, 'nothing delivered yet');
 		await order(page, 'HTR-0006').locator('button:has-text("Log the sale")').click();
 		await page.waitForFunction(() => !document.querySelector('#order-HTR-0006 .shop-order-actions button.primary') || document.querySelector('#order-HTR-0006 .shop-order-actions').textContent.indexOf('Log the sale') < 0, null, TIMEOUT);
 
