@@ -143,7 +143,7 @@ describe('a filter read without card details (findings 2 and 5)', () => {
 	});
 });
 
-describe.skip('name order by a fixed name (finding 3, held for Eric: would re-sort Portuguese-viewed binders by English names)', () => {
+describe('name order by a fixed name (finding 3)', () => {
 	test('the same order whatever the viewing language', () => {
 		const record = (id, en, pt) => ({catalog: 'international', localizations: {en: {name: en}, pt: {name: pt}}});
 		const index = new Map([

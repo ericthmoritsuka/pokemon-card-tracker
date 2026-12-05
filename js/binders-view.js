@@ -68,7 +68,7 @@ import {formName} from './forms.js';
 import {checklistDex, dexLabel, listLanguages, namesLanguages, pokemonNames, spriteUrl} from './checklists.js';
 import {gapText} from './goals.js';
 import {wishLanguage} from './pokemon-cards.js';
-import {loadedSpeciesNames, namesFor} from './catalog-views.js';
+import {loadedSpeciesNames, namesFor, oneLineName} from './catalog-views.js';
 import {activeFilters, applyFilters, filterBar, searchTextOf, sortItems} from './filter-bar.js';
 import {searchKey} from './names.js';
 import {nowIso} from './collection.js';
@@ -219,6 +219,27 @@ function failure(err, readOnly) {
 
 // ------------------------------------------------------ names and images
 
+// A pocket's item name: a card's English first (shownName), a Pokémon's
+// species name as it is.
+function itemName(item) {
+	if (!item || item.kind !== 'card') {
+		return item ? item.name : '';
+	}
+
+	return shownName(item.name, {catalog: item.catalog, category: null, cardId: item.cardId, dexId: item.dexIds || null, lang: catalogLanguage(item.catalog || 'international')});
+}
+
+// A pocket's card name: English first, with the original in parentheses,
+// for a Japanese, Korean, or Chinese print (js/catalog-views.js
+// oneLineName). A hand-made card's name is its own.
+function shownName(original, {catalog, category, cardId, dexId, lang}) {
+	if (catalog === 'custom') {
+		return original;
+	}
+
+	return oneLineName({category, dexId, lang, name: original}, {card_id: cardId, catalog: catalog || 'international'});
+}
+
 // The localization to show: the viewing language when the card's catalog
 // has it, then the copy's own language, then the catalog's base language.
 function display(record, preferred) {
@@ -252,12 +273,22 @@ export function entryInfo(entry, index, viewing) {
 		// (js/pocket-viewer.js).
 		full: cardImage(picture, 'high'),
 		image: cardImage(picture, 'low'),
+		// The name as printed, which other screens and a search read.
 		name: (source && source.name) || (local && local.name) || entry.name_local || entry.card_id,
+		// The name a binder shows (shownName).
+		shown: null,
 		// A hand-made card's number is on the copy (js/custom-card.js).
 		number: (record && record.collector_number) || entry.number_local || null,
 		route: entry.catalog === 'custom' ? customRoute(entry.card_id, entry.language) : cardRoute(local, entry.catalog, entry.card_id),
 		setName: (source && source.setName) || (local && local.set_name) || null,
 	};
+	info.shown = shownName(info.name, {
+		catalog: entry.catalog,
+		category: (record && record.category) || null,
+		cardId: entry.card_id,
+		dexId: (record && record.dex_ids) || null,
+		lang: source ? entry.language : (local && local.lang) || catalogLanguage(entry.catalog),
+	});
 	// Folded on the first search, and kept once the English names are in.
 	let search = null;
 
@@ -404,9 +435,18 @@ function wantInfo(want, index, viewing) {
 	const record = index.get(indexKey(catalog, want.card_id)) || null;
 	const local = display(record, [catalogFor(viewing) === catalog ? viewing : null, catalogLanguage(catalog)]);
 
+	const original = (local && local.name) || want.name || want.card_id;
+
 	return {
 		image: cardImage((local && local.image) || want.image, 'low'),
-		name: (local && local.name) || want.name || want.card_id,
+		name: original,
+		shown: shownName(original, {
+			catalog,
+			category: (record && record.category) || null,
+			cardId: want.card_id,
+			dexId: (record && record.dex_ids) || null,
+			lang: (local && local.lang) || catalogLanguage(catalog),
+		}),
 		number: record && record.collector_number,
 		route: cardRoute(local, catalog, want.card_id),
 		setName: (local && local.set_name) || null,
@@ -1329,7 +1369,7 @@ function binderScreen(root, source, id, pageParam) {
 				// count (js/tile.js).
 				const frame = artOf(entry, info, (src) => tileArt({finish: entryFinish(entry), info, languages: [entry.language], src, viewing}), recordsShown());
 
-				return {info, kind: 'card', label: `${info.name}, ${languageLabel(entry.language)}${saleWords(entry.id)}`, node: withSaleBadge(frame, entry.id)};
+				return {info, kind: 'card', label: `${info.shown}, ${languageLabel(entry.language)}${saleWords(entry.id)}`, node: withSaleBadge(frame, entry.id)};
 			}
 
 			// A copy deleted or traded away since it was placed leaves a
@@ -1339,7 +1379,7 @@ function binderScreen(root, source, id, pageParam) {
 			return {
 				info,
 				kind: 'gone',
-				label: `${info.name}, no longer owned`,
+				label: `${info.shown}, no longer owned`,
 				node: entry
 					? artOf(cardTarget(entry), info, (src) => h('div', {class: 'art-wrap'}, cardArt(info, src), h('span', {class: 'pocket-tag'}, 'Gone')), recordsShown())
 					: h('div', {class: 'art-wrap'}, cardArt(info, info.image), h('span', {class: 'pocket-tag'}, 'Gone')),
@@ -1366,7 +1406,7 @@ function binderScreen(root, source, id, pageParam) {
 			return {
 				info,
 				kind: 'want',
-				label: `${info.name}, placeholder for a card not owned`,
+				label: `${info.shown}, placeholder for a card not owned`,
 				node: artOf(cardTarget(slot.want), info, (src) => h('div', {class: 'art-wrap'}, cardArt(info, src), h('span', {class: 'pocket-tag'}, 'Want')), recordsShown()),
 			};
 		}
@@ -2054,7 +2094,7 @@ function binderScreen(root, source, id, pageParam) {
 			const frame = artOf(entry, info, (src) => tileArt({count, countLabel: fit || null, finish: entryFinish(entry), info, languages: [entry.language], src, viewing}), recordsShown());
 			const extra = [fit || null, picked ? 'picked by hand' : null].filter(Boolean).join(', ');
 
-			return {info, item, kind: 'card', label: `${item.name}: ${info.name}, ${languageLabel(entry.language)}${extra ? `, ${extra}` : ''}${saleWords(entry.id)}`, node: withSaleBadge(frame, entry.id)};
+			return {info, item, kind: 'card', label: `${item.name}: ${info.shown}, ${languageLabel(entry.language)}${extra ? `, ${extra}` : ''}${saleWords(entry.id)}`, node: withSaleBadge(frame, entry.id)};
 		}
 
 		const info = item.kind === 'pokemon'
@@ -2070,7 +2110,7 @@ function binderScreen(root, source, id, pageParam) {
 			info,
 			item,
 			kind: 'want',
-			label: `${item.kind === 'pokemon' ? `${item.number} ${item.name}` : info.name}, ${keptOut ? 'placeholder: your copies are elsewhere, kept out or in another binder' : 'not owned yet'}`,
+			label: `${item.kind === 'pokemon' ? `${item.number} ${item.name}` : info.shown}, ${keptOut ? 'placeholder: your copies are elsewhere, kept out or in another binder' : 'not owned yet'}`,
 			// A Pokémon's pocket shows its picture; a card's, its main image.
 			node: item.kind === 'pokemon' ? want(item.image) : artOf(cardTarget({card_id: item.cardId, catalog: item.catalog}), info, want, recordsShown()),
 		};
@@ -2394,7 +2434,7 @@ function binderScreen(root, source, id, pageParam) {
 		const row = ({entry, key, page}) => {
 			const item = gen.items.get(key) || fallbackItem(key);
 
-			return {name: entryInfo(entry, index, viewing).name, where: `${item.kind === 'pokemon' ? `${item.number} ${item.name}` : item.name}, page ${page}`};
+			return {name: entryInfo(entry, index, viewing).shown, where: `${item.kind === 'pokemon' ? `${item.number} ${item.name}` : item.name}, page ${page}`};
 		};
 
 		openNewsSheet({
@@ -2425,7 +2465,7 @@ function binderScreen(root, source, id, pageParam) {
 			}
 
 			if (panel) {
-				sheet.querySelector('#sheet-title').textContent = state.item.kind === 'pokemon' ? `${state.item.number} ${state.item.name}` : state.item.name;
+				sheet.querySelector('#sheet-title').textContent = state.item.kind === 'pokemon' ? `${state.item.number} ${itemName(state.item)}` : itemName(state.item);
 				const shown = panel === 'move' ? listMovePanel(i, state) : listRemovePanel(state);
 
 				shown.hidden = false;
@@ -2441,7 +2481,7 @@ function binderScreen(root, source, id, pageParam) {
 			const copies = gen.items && gen.items.get(key) ? [...gen.items.get(key).copies] : shown ? [shown.entry] : [];
 			const parts = [];
 
-			sheet.querySelector('#sheet-title').textContent = item.kind === 'pokemon' ? `${item.number} ${item.name}` : item.name;
+			sheet.querySelector('#sheet-title').textContent = item.kind === 'pokemon' ? `${item.number} ${itemName(item)}` : itemName(item);
 			readPrintings(fill, () => sheet.open && body.isConnected);
 
 			if (!gen.items) {
@@ -2488,7 +2528,7 @@ function binderScreen(root, source, id, pageParam) {
 						type: 'button',
 					},
 					artOf(entry, info, (src) => tileArt({count: group.length, finish: copyFinish(entry), finishes: group.length > 1 ? group.map(copyFinish) : null, info, languages: [entry.language], src})),
-					h('span', {class: 'tile-name'}, info.name),
+					h('span', {class: 'tile-name'}, info.shown),
 					h('span', {class: 'tile-meta'}, [languageLabel(entry.language), entry.condition, entry.storage].filter(Boolean).join(' · ')),
 					group.some((copy) => copy.id === defaultId) ? h('span', {class: 'tile-meta list-default-tag'}, 'Default') : null,
 					group.every((copy) => skippedHere.has(copy.id)) ? h('span', {class: 'tile-meta list-skipped-tag'}, 'Not shown here') : null,
@@ -2504,7 +2544,7 @@ function binderScreen(root, source, id, pageParam) {
 				// Not this copy here (Eric, 2026-11-24): the next best copy shows,
 				// else the placeholder, and Cyndaquil stays on the list.
 				if (shown) {
-					actions.push(h('button', {id: 'list-skip', onclick: () => act(() => skipCopies(key, item.name, [shown.entry.id]), 'Could not save the pocket.'), type: 'button'}, 'Not this copy here'));
+					actions.push(h('button', {id: 'list-skip', onclick: () => act(() => skipCopies(key, itemName(item), [shown.entry.id]), 'Could not save the pocket.'), type: 'button'}, 'Not this copy here'));
 				}
 
 				if (skippedHere.size) {
@@ -2539,7 +2579,7 @@ function binderScreen(root, source, id, pageParam) {
 						try {
 							await addToWishlist(item.cardId, {catalog: item.catalog, language: wish});
 							button.textContent = 'On your wishlist';
-							toast(`${item.name} is on your wishlist${wish ? ` (${languageLabel(wish)})` : ''}.`);
+							toast(`${itemName(item)} is on your wishlist${wish ? ` (${languageLabel(wish)})` : ''}.`);
 						}
 						catch (err) {
 							button.disabled = false;
@@ -2709,7 +2749,7 @@ function binderScreen(root, source, id, pageParam) {
 		}
 
 		const result = await saveListAdds(binderId, {adds: [{entryId: entry.id, index: inside ? i : undefined, key}], edits});
-		const name = entryInfo(entry, index, viewing).name;
+		const name = entryInfo(entry, index, viewing).shown;
 
 		toast(`${name} is in this pocket now.`, {
 			action: async () => {
@@ -2808,12 +2848,12 @@ function binderScreen(root, source, id, pageParam) {
 			const shownId = state.shown ? state.shown.entry.id : null;
 
 			return removePanel({
-				note: `${item.name} was added by hand. Taking it out moves the pockets after it back one.`,
-				onEmpty: () => act(() => saveListEdit(key, {at: nowIso(), key, kind: 'gap'}, `${item.name} is left out of this binder; its pocket stays empty.`), 'Could not save the binder.'),
-				onPlaceholder: fits.length ? () => act(() => skipCopies(key, item.name, fits), 'Could not save the pocket.') : null,
+				note: `${itemName(item)} was added by hand. Taking it out moves the pockets after it back one.`,
+				onEmpty: () => act(() => saveListEdit(key, {at: nowIso(), key, kind: 'gap'}, `${itemName(item)} is left out of this binder; its pocket stays empty.`), 'Could not save the binder.'),
+				onPlaceholder: fits.length ? () => act(() => skipCopies(key, itemName(item), fits), 'Could not save the pocket.') : null,
 				onShift: () => act(async () => {
 					await removeExtraCards(binderId, [key]);
-					toast(`${item.name} is out of this binder.`, {
+					toast(`${itemName(item)} is out of this binder.`, {
 						action: () => saveListAdds(binderId, {adds: [{entryId: shownId, key}]}).catch((err) => showError('Could not undo.', err)),
 						actionLabel: 'Undo',
 						timeout: UNDO_MS,
@@ -2823,10 +2863,10 @@ function binderScreen(root, source, id, pageParam) {
 		}
 
 		return removePanel({
-			onPlaceholder: fits.length ? () => act(() => skipCopies(key, item.name, fits), 'Could not save the pocket.') : null,
-			note: `${item.name} is left out of this binder: refreshing keeps it out, and cards that join the list later still take their places.`,
-			onEmpty: () => act(() => saveListEdit(key, {at: nowIso(), key, kind: 'gap'}, `${item.name} is left out of this binder; its pocket stays empty.`), 'Could not save the binder.'),
-			onShift: () => act(() => saveListEdit(key, {at: nowIso(), key, kind: 'out'}, `${item.name} is left out of this binder; the pockets after it moved back one.`), 'Could not save the binder.'),
+			onPlaceholder: fits.length ? () => act(() => skipCopies(key, itemName(item), fits), 'Could not save the pocket.') : null,
+			note: `${itemName(item)} is left out of this binder: refreshing keeps it out, and cards that join the list later still take their places.`,
+			onEmpty: () => act(() => saveListEdit(key, {at: nowIso(), key, kind: 'gap'}, `${itemName(item)} is left out of this binder; its pocket stays empty.`), 'Could not save the binder.'),
+			onShift: () => act(() => saveListEdit(key, {at: nowIso(), key, kind: 'out'}, `${itemName(item)} is left out of this binder; the pockets after it moved back one.`), 'Could not save the binder.'),
 		});
 	}
 
@@ -2850,7 +2890,7 @@ function binderScreen(root, source, id, pageParam) {
 		const nameAt = (n) => {
 			const at = listState(n);
 
-			return at ? at.item.name : 'Empty';
+			return at ? itemName(at.item) : 'Empty';
 		};
 
 		const fillPockets = () => {
@@ -2865,7 +2905,7 @@ function binderScreen(root, source, id, pageParam) {
 			const edit = moveEdit(keys, i, to, nowIso());
 
 			if (!edit) {
-				toast(to === 'end' ? `${item.name} is at the end already.` : `${item.name} is in that pocket already.`);
+				toast(to === 'end' ? `${itemName(item)} is at the end already.` : `${itemName(item)} is in that pocket already.`);
 
 				return;
 			}
@@ -2874,8 +2914,8 @@ function binderScreen(root, source, id, pageParam) {
 			const where = {page: Math.floor(placed / per) + 1, position: (placed % per) + 1};
 
 			await saveListEdit(item.key, edit, edit.kind === 'end'
-				? `${item.name} goes to the end of this binder, page ${where.page}, pocket ${where.position}.`
-				: `${item.name} goes to page ${where.page}, pocket ${where.position}; the pockets between shifted one.`);
+				? `${itemName(item)} goes to the end of this binder, page ${where.page}, pocket ${where.position}.`
+				: `${itemName(item)} goes to page ${where.page}, pocket ${where.position}; the pockets between shifted one.`);
 		}, 'Could not save the binder.');
 
 		pageSelect.addEventListener('change', fillPockets);
@@ -3124,7 +3164,7 @@ function binderScreen(root, source, id, pageParam) {
 		else {
 			handArt.replaceChildren();
 		}
-		handName.textContent = info ? info.name : 'This card';
+		handName.textContent = info ? info.shown : 'This card';
 		handWait.hidden = !wait;
 		handWaitText.textContent = wait ? `Page ${wait.page}, pocket ${wait.position} is waiting for this card` : '';
 		handNext.disabled = !pick;
@@ -3344,7 +3384,7 @@ function binderScreen(root, source, id, pageParam) {
 		const entry = picked && entriesById.get(picked);
 
 		trayStatus.textContent = entry
-			? (pocketsLive() ? `Tap a pocket for ${entryInfo(entry, index, viewing).name}` : 'Open a page, then tap a pocket')
+			? (pocketsLive() ? `Tap a pocket for ${entryInfo(entry, index, viewing).shown}` : 'Open a page, then tap a pocket')
 			: `${plural(ids.length, 'card', 'cards')} to place`;
 
 		if (spread) {
@@ -3376,7 +3416,7 @@ function binderScreen(root, source, id, pageParam) {
 			const finish = copyFinish(entry);
 
 			return artOf(entry, info, (src) => h('button', {
-				'aria-label': [info.name, languageLabel(entry.language), finish ? FINISHES[finish].label : null].filter(Boolean).join(', '),
+				'aria-label': [info.shown, languageLabel(entry.language), finish ? FINISHES[finish].label : null].filter(Boolean).join(', '),
 				'aria-pressed': String(entryId === picked),
 				class: 'bt-card',
 				'data-entry': entryId,
@@ -3689,11 +3729,11 @@ function binderScreen(root, source, id, pageParam) {
 			}));
 			const button = h('button', {'aria-pressed': String(on), class: 'pick tray-pick', 'data-entry': entry.id, type: 'button'},
 				frame,
-				h('span', {class: 'tile-name'}, info.name),
+				h('span', {class: 'tile-name'}, info.shown),
 				h('span', {class: 'tile-meta'}, [info.number ? `#${info.number}` : null, info.setName].filter(Boolean).join(' · ') || entry.card_id)
 			);
 			const step = on && copies > 1
-				? h('div', {'aria-label': `Copies of ${info.name} to add`, class: 'pick-step', role: 'group'},
+				? h('div', {'aria-label': `Copies of ${info.shown} to add`, class: 'pick-step', role: 'group'},
 					h('button', {'aria-label': 'One copy fewer', class: 'small pick-less', disabled: n <= 1, type: 'button'}, '−'),
 					h('span', {class: 'pick-n'}, `${n} of ${copies}`),
 					h('button', {'aria-label': 'One copy more', class: 'small pick-more', disabled: n >= copies, type: 'button'}, '+'))
@@ -4245,7 +4285,7 @@ function binderScreen(root, source, id, pageParam) {
 			art: (src) => cardArt(info, src, {eager: true}),
 			slide: mainSlide(entry, info.full || info.image, records ? {family: false, records} : {}),
 			subtitle: line,
-			title: info.name,
+			title: info.shown,
 		};
 	}
 
@@ -4587,7 +4627,7 @@ function binderScreen(root, source, id, pageParam) {
 			detail: [(info && info.setName) || (local && local.set_name), (info && info.number) || (record && record.collector_number)].filter(Boolean).join(' · ') || null,
 			dex,
 			images: [(info && info.full) || cardImage(base, 'high'), dex ? artworkUrl(dex) : null, dex ? spriteUrl(dex) : null],
-			name: (info && info.name) || (local && local.name) || what.name || what.cardId || 'A card',
+			name: (info && info.shown) || (local && local.name) || what.name || what.cardId || 'A card',
 		};
 	}
 
@@ -5021,7 +5061,7 @@ function binderScreen(root, source, id, pageParam) {
 
 				return h('button', {class: 'pick', 'data-entry': item.entry.id, onclick: () => choose(pick), type: 'button'},
 					frame,
-					h('span', {class: 'tile-name'}, item.info.name),
+					h('span', {class: 'tile-name'}, item.info.shown),
 					h('span', {class: 'tile-meta'}, [item.info.number ? `#${item.info.number}` : null, item.info.setName].filter(Boolean).join(' · ') || item.entry.card_id),
 					h('span', {class: item.where ? 'tile-meta pick-where' : 'tile-meta pick-where loose'}, item.where ? `In ${item.where.binder_name}, p${item.where.page}` : 'Not in a binder')
 				);
@@ -5210,6 +5250,9 @@ function binderScreen(root, source, id, pageParam) {
 		}
 	}, {records: false});
 
+	// The English names of Japanese and Korean prints, read after the
+	// first draw, redraw the pages shown.
+	loadedSpeciesNames(() => alive && spread && binder && drawPage());
 	document.addEventListener('visibilitychange', onVisible);
 	root.append(...[back, body, sheet].filter(Boolean));
 	load();
@@ -5283,7 +5326,7 @@ export function unplacedView(root) {
 			viewing,
 		},
 		meta: [group.info.number ? `#${group.info.number}` : null, group.info.setName].filter(Boolean).join(' · '),
-		names: group.info.name,
+		names: group.info.shown,
 		route: group.info.route,
 	}));
 
@@ -5358,6 +5401,9 @@ export function unplacedView(root) {
 		draw();
 	}
 
+	// The English names of Japanese and Korean prints, read after the
+	// first draw.
+	loadedSpeciesNames(() => alive && load());
 	const stop = onChange(() => alive && load());
 	// A twin found, or the twins on the phone read after the first draw:
 	// the tiles of those cards, once a frame. A new photo or pin is a save,

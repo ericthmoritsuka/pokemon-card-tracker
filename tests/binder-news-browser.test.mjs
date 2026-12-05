@@ -59,6 +59,9 @@ const DEX = [{dexId: [1], id: 'tst1-001'}, {dexId: [4], id: 'tst1-004'}, {dexId:
 // TCGdex's card record, for the card page.
 const TCGDEX = Object.fromEntries(RECORDS.map((one) => [`en/cards/${one.id}`, {category: 'Pokemon', dexId: one.dex_ids, id: one.id, localId: one.collector_number, name: one.localizations.en.name, set: {cardCount: {official: 90, total: 99}, id: 'tst1', name: 'Test set one'}, variants_detailed: []}]));
 
+// A Japanese print of Pikachu, for the English-first names.
+TCGDEX['ja/cards/jtst-025'] = {category: 'Pokemon', dexId: [25], id: 'jtst-025', localId: '025', name: 'ピカチュウ', set: {cardCount: {official: 90, total: 99}, id: 'jtst', name: 'テストセット'}, variants_detailed: []};
+
 const LIST = {created_at: AT, deleted_at: null, dex_list: [1, 4, 25], hand_ticks: {}, id: 'list-a', kind: 'custom_pokemon', name: 'Test starters', target: null, updated_at: AT};
 
 // A checklist's binder, 2 x 2: Bulbasaur and Charmander shown, Pikachu's
@@ -228,6 +231,26 @@ describe('new copies in automatic binders', {skip: chromium ? false : 'Playwrigh
 
 		assert.deepEqual([...phone.errors, ...other.errors], []);
 		await other.context.close();
+		await phone.context.close();
+	});
+
+	test('a Japanese print reads English first, the Japanese in parentheses, in the pocket and the New in dialog', async () => {
+		const phone = await device();
+		const {page} = phone;
+		const japanese = {...record('jtst-025', '025', 'ピカチュウ', 25), catalog: 'ja', set_id: 'jtst', localizations: {ja: {image: null, lang: 'ja', name: 'ピカチュウ', set_name: 'テストセット'}}};
+
+		await seedLocal(page, docOf(binderOf()));
+		await page.evaluate(async (one) => {
+			await (await import('/pokemon-card-tracker/js/catalog.js')).saveToCardIndex([one]);
+			await (await import('/pokemon-card-tracker/js/collection.js')).addCards([{card_id: 'jtst-025', catalog: 'ja', language: 'ja'}]);
+		}, japanese);
+		await page.goto(url('binders/b1'));
+		await page.waitForSelector('#binder-news-sheet[open]', {timeout: 20000});
+		assert.deepEqual(await page.locator('#binder-news-sheet [data-kind="main"] li').allTextContents(), ['Pikachu (ピカチュウ) · #025 Pikachu, page 1']);
+		await page.click('#binder-news-sheet-close');
+		await page.waitForFunction(() => [...document.querySelectorAll('#binder-spread .pocket')].some((node) => (node.getAttribute('aria-label') || '').includes('pocket 3: Pikachu: Pikachu (ピカチュウ), Japanese')), null, {timeout: 20000});
+
+		assert.deepEqual(phone.errors, []);
 		await phone.context.close();
 	});
 

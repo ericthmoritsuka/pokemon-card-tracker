@@ -297,13 +297,26 @@ export function addToBinderButton({cardId, catalog, name, toast}) {
 // ------------------------------------------- new copies in automatic binders
 
 // A copy's name as the binder view names it: its saved local name, else
-// its card's name in the card index, else its card id.
-export function copyName(entry, index = new Map()) {
-	const record = index.get(`${entry.catalog || 'international'}|${entry.card_id}`);
+// its card's name in the card index, else its card id. oneLine, when given,
+// is js/catalog-views.js oneLineName, which puts the English name of a
+// Japanese, Korean, or Chinese print first.
+export function copyName(entry, index = new Map(), oneLine = null) {
+	const catalog = entry.catalog || 'international';
+	const record = index.get(`${catalog}|${entry.card_id}`);
 	const names = Object.values((record && record.localizations) || {}).map((local) => local && local.name).filter(Boolean);
 	const own = record && record.localizations && record.localizations[entry.language];
+	const name = entry.name_local || (own && own.name) || names[0] || entry.card_id;
 
-	return entry.name_local || (own && own.name) || names[0] || entry.card_id;
+	if (!oneLine || catalog === 'custom') {
+		return name;
+	}
+
+	return oneLine({
+		category: (record && record.category) || null,
+		dexId: (record && record.dex_ids) || null,
+		lang: entry.language,
+		name,
+	}, {card_id: entry.card_id, catalog});
 }
 
 // The list of copies in automatic binders, by binder, in two parts: Main
@@ -352,9 +365,16 @@ export function openNewsSheet({groups, heads = true, id = 'binder-news-sheet', o
 // The details of an add's summary (js/binder-add.js binderAdditions): the
 // copies named from the document as it is when tapped.
 export async function openAdditions(groups) {
-	const [doc, index] = await Promise.all([loadDocument(), cardIndex().catch(() => new Map())]);
+	// Imported here: js/catalog-views.js imports this module.
+	const [doc, index, {loadedSpeciesNames, oneLineName}] = await Promise.all([loadDocument(), cardIndex().catch(() => new Map()), import('./catalog-views.js')]);
 	const byId = new Map((doc.cards || []).filter(isLive).map((entry) => [entry.id, entry]));
-	const row = (item) => ({name: byId.has(item.entryId) ? copyName(byId.get(item.entryId), index) : 'A copy since removed', where: `page ${item.page}, pocket ${item.position}`});
+
+	// The English names, when this visit has not read them yet.
+	if (!loadedSpeciesNames(null)) {
+		await new Promise((resolve) => loadedSpeciesNames(resolve));
+	}
+
+	const row = (item) => ({name: byId.has(item.entryId) ? copyName(byId.get(item.entryId), index, oneLineName) : 'A copy since removed', where: `page ${item.page}, pocket ${item.position}`});
 
 	return openNewsSheet({
 		groups: groups.map((group) => ({
