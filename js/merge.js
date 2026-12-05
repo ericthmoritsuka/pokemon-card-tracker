@@ -286,7 +286,7 @@ export function planDefaultListLanguages(doc) {
 // collections that carry stamps of their own inside.
 const BOOKKEEPING = new Set(['id', 'created_at', 'updated_at', 'deleted_at', 'restored_at', 'merged_into', 'field_stamps']);
 const KEYED = new Set(['photos', 'slots', 'hand_ticks', 'hand_unticks', 'entry_ids', 'removed_ids']);
-const OWN_RULE = new Set(['cover_image', 'extra_cards', 'layout', 'list_edits']);
+const OWN_RULE = new Set(['cover_image', 'extra_cards', 'layout', 'list_edits', 'seen_at']);
 
 // -1, 0, or 1, with a missing time counting as the earliest.
 function compareTimes(x, y) {
@@ -650,6 +650,19 @@ function applyListEdits(out, a, b, field = 'list_edits') {
 	out[field] = [...latest.values()].sort((x, y) => compareTimes(x.at, y.at) || (x.key < y.key ? -1 : x.key > y.key ? 1 : 0));
 }
 
+// When the person last looked at an automatic binder's new copies
+// (seen_at, js/binder-add.js): the later time stands, whichever version
+// wrote it, so closing the dialog on one phone is never undone by an older
+// edit from another, and a version without the field (an older app that
+// lost it) keeps the other's. Seen only moves forward.
+function applySeen(out, a, b) {
+	const times = [a.seen_at, b.seen_at].filter((value) => typeof value === 'string' && Number.isFinite(time(value)));
+
+	if (times.length) {
+		out.seen_at = times.reduce((x, y) => (compareTimes(x, y) >= 0 ? x : y));
+	}
+}
+
 // Two cover images: different pictures go to the one made later (its at),
 // the same picture to the version that knows its uploaded path. Null when
 // the rule cannot tell (one side has none).
@@ -812,6 +825,7 @@ function mergeValid(a, b) {
 	applyMembers(out, a, b);
 	applyListEdits(out, a, b);
 	applyListEdits(out, a, b, 'extra_cards');
+	applySeen(out, a, b);
 
 	if ('cover_image' in a || 'cover_image' in b) {
 		const picked = coverPick(a.cover_image, b.cover_image);
@@ -1048,6 +1062,7 @@ function mergeFallback(a, b) {
 	applyMembers(out, winner, loser);
 	applyListEdits(out, winner, loser);
 	applyListEdits(out, winner, loser, 'extra_cards');
+	applySeen(out, winner, loser);
 
 	const cover = coverPick(winner.cover_image, loser.cover_image);
 

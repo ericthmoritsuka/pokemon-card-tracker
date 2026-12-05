@@ -193,3 +193,380 @@ export async function addCopiesToListBinder(binderId, copies) {
 
 	return {...plan, previous: saved.previous};
 }
+
+// ------------------------------------------- new copies in automatic binders
+//
+// Where new copies land in automatic binders (binders made from a list),
+// worked out on the phone from each binder's stored layout, with no network
+// (Eric, 2026-12-05). An automatic binder places no copy (DESIGN.md,
+// Binders, "A view, not a place"), so the card page, the add toast, and the
+// scanner never said a copy was in one; these say it:
+//   binderAdditions  the copies just added, grouped by binder, each the
+//                    pocket's main card or another version (the summary
+//                    after a save: scanner, Add a copy, import, trades)
+//   binderNews       the copies new in one binder since it was last looked
+//                    at (the dialog on opening it), from the screen's read
+//                    of the list
+//   autoPlaces       where copies of one card are, for the card page
+// Seen is binder.seen_at, an ISO time, merged max-wins (js/merge.js): a copy
+// is new in a binder when it was created after seen_at. A copy that enters
+// through a change of rule rather than a new copy is not new; tracking
+// that would need a set of ids per binder, which grows with the binder and
+// merges far less simply than one time.
+
+const liveCopy = (entry) => Boolean(entry) && !entry.deleted_at;
+const ms = (value) => {
+	const n = Date.parse(value);
+
+	return Number.isFinite(n) ? n : NaN;
+};
+
+// Pocket number i (from 0) as page and position.
+export function pocketPlace(binder, i) {
+	const per = Math.max(1, Number(binder.rows) * Number(binder.cols));
+
+	return {page: Math.floor(i / per) + 1, pocket: i + 1, position: (i % per) + 1};
+}
+
+// Each binder's keys looked up once, not scanned per copy: a phone with
+// thousands of copies and many binders would otherwise walk every key of
+// every binder for every copy. Kept per snapshot object, which a refresh
+// replaces.
+const indexMemo = new WeakMap();
+
+function keyIndex(snapshot) {
+	if (indexMemo.has(snapshot)) {
+		return indexMemo.get(snapshot);
+	}
+
+	const exact = new Map();
+	const base = new Map();
+	const keys = Array.isArray(snapshot.keys) ? snapshot.keys : [];
+
+	keys.forEach((key, i) => {
+		if (typeof key !== 'string' || !key) {
+			return;
+		}
+
+		if (!exact.has(key)) {
+			exact.set(key, i);
+		}
+
+		const own = baseKey(key);
+
+		if (!base.has(own)) {
+			base.set(own, i);
+		}
+	});
+
+	const out = {base, exact};
+
+	indexMemo.set(snapshot, out);
+
+	return out;
+}
+
+// What a binder needs to place copies, read once per binder: its keys, the
+// languages its lists count, and the copies a binder of hand-picked
+// collections can show. doc: the person's document.
+export function binderLens(binder, doc = {}) {
+	if (!isGenerated(binder) || !binder.snapshot || !Array.isArray(binder.snapshot.keys)) {
+		return null;
+	}
+
+	const sources = sourcesOf(binder.rule);
+	const lists = sources.map((source) => {
+		const pool = source.kind === 'collection' ? doc.collections : source.kind === 'filter' ? null : doc.goals;
+
+		return {entry: (pool || []).find((item) => item && item.id === source.id && liveCopy(item)) || null, source};
+	});
+	const checklists = lists.filter((one) => one.source.kind === 'checklist');
+	// A list naming no language counts any, as js/binder-add.js
+	// listLanguagesOf reads it.
+	const languages = !checklists.length || checklists.some((one) => !one.entry || !namesListLanguages(one.entry))
+		? null
+		: new Set(checklists.flatMap((one) => cleanListLanguages(one.entry.languages)));
+	const filter = sources.find((source) => source.kind === 'filter');
+	const filterLanguages = filter && filter.filter && Array.isArray(filter.filter.language) ? new Set(filter.filter.language) : null;
+	// Only hand-picked collections: their members alone show
+	// (handMembersOf above).
+	const handOnly = lists.length && lists.every((one) => one.source.kind === 'collection' && one.entry && one.entry.kind !== 'rule');
+	const members = handOnly ? new Set(lists.flatMap((one) => memberIds(one.entry))) : null;
+	const picks = new Map();
+
+	for (const pick of Array.isArray(doc.binder_picks) ? doc.binder_picks : []) {
+		if (pick && pick.binder_id === binder.id && !pick.deleted_at && pick.entry_id) {
+			picks.set(pick.key, pick.entry_id);
+		}
+	}
+
+	return {binder, checklist: checklists.length > 0, filterLanguages, index: keyIndex(binder.snapshot), languages, members, picks};
+}
+
+// The pocket a copy goes to in a binder, as listTarget above
+// finds it (its card's pocket, else a form's own pocket, else its
+// Pokémon's), or -1 when the binder has none for it: a copy that would
+// need a new pocket shows only at the binder's next refresh, which the
+// stored layout cannot foresee. card: {dexIds, form}.
+export function pocketFor(lens, entry, card = {}) {
+	if (!lens || !liveCopy(entry)) {
+		return -1;
+	}
+
+	if (lens.members && !lens.members.has(entry.id)) {
+		return -1;
+	}
+
+	if (lens.filterLanguages && !lens.filterLanguages.has(entry.language)) {
+		return -1;
+	}
+
+	const own = lens.index.exact.get(cardKey(catalogOf(entry), entry.card_id));
+
+	if (own !== undefined) {
+		return own;
+	}
+
+	if (!lens.checklist || (lens.languages && entry.language && !lens.languages.has(entry.language))) {
+		return -1;
+	}
+
+	const dexIds = card.dexIds || [];
+	const form = pocketForm(card.form);
+
+	for (const n of form ? dexIds : []) {
+		const at = lens.index.base.get(dexKey(n, form));
+
+		if (at !== undefined) {
+			return at;
+		}
+	}
+
+	// With one pocket per form, a copy of a form that has no pocket yet goes
+	// to a pocket the next refresh makes, not into the first one.
+	if (form && lens.binder.rule && lens.binder.rule.forms) {
+		return -1;
+	}
+
+	for (const n of dexIds) {
+		const at = lens.index.base.get(dexKey(n));
+
+		if (at !== undefined) {
+			return at;
+		}
+	}
+
+	return -1;
+}
+
+// The copy a pocket shows now, as stored: a hand pick of a live copy, else
+// the stored default while it is live; null when none.
+function shownIn(lens, key, liveById) {
+	const picked = lens.picks.get(key);
+
+	if (picked && liveById.has(picked)) {
+		return picked;
+	}
+
+	const stored = (lens.binder.snapshot.shown || {})[key];
+
+	return stored && liveById.has(stored) ? stored : null;
+}
+
+// The summary after copies are added: which automatic binders the new
+// copies fall into. newEntryIds: the copies just saved. cardOf(entry):
+// {dexIds, form} for the copy (from the card index), or {}. Each copy is
+// the main card when its pocket showed nothing (or already shows it),
+// else another version; of several new copies for one empty pocket the
+// first is the main card. Returns [{binderId, name, items: [{entryId, key,
+// index, page, position, pocket, main}]}], in the person's binder order.
+export function binderAdditions(binders, doc, newEntryIds, {cardOf = () => ({})} = {}) {
+	const wanted = new Set(newEntryIds || []);
+
+	if (!wanted.size) {
+		return [];
+	}
+
+	const liveById = new Map();
+	const added = [];
+
+	for (const entry of (doc && doc.cards) || []) {
+		if (liveCopy(entry)) {
+			liveById.set(entry.id, entry);
+
+			if (wanted.has(entry.id)) {
+				added.push(entry);
+			}
+		}
+	}
+
+	if (!added.length) {
+		return [];
+	}
+
+	const cards = new Map(added.map((entry) => [entry.id, cardOf(entry) || {}]));
+	const out = [];
+
+	for (const binder of binders || []) {
+		const lens = liveCopy(binder) ? binderLens(binder, doc) : null;
+
+		if (!lens) {
+			continue;
+		}
+
+		const filled = new Set();
+		const items = [];
+
+		for (const entry of added) {
+			const index = pocketFor(lens, entry, cards.get(entry.id));
+
+			if (index < 0) {
+				continue;
+			}
+
+			const key = binder.snapshot.keys[index];
+			const shown = shownIn(lens, key, liveById);
+			const main = shown === entry.id || ((!shown || wanted.has(shown)) && !filled.has(key));
+
+			if (main) {
+				filled.add(key);
+			}
+
+			items.push({entryId: entry.id, index, key, main, ...pocketPlace(binder, index)});
+		}
+
+		if (items.length) {
+			out.push({binderId: binder.id, items, name: binder.name || 'Binder'});
+		}
+	}
+
+	return out;
+}
+
+// How many different copies the summary names.
+export const additionCount = (groups) => new Set((groups || []).flatMap((group) => group.items.map((item) => item.entryId))).size;
+
+// The summary in words, short: one copy in one binder names its pocket
+// ("In Kanto, page 3, pocket 7." or "... (another version)."), anything
+// more counts per binder ("5 went into binders: Kanto (3), Favorites
+// (2)."). Empty when no copy fell into an automatic binder.
+export function additionsText(groups) {
+	if (!groups || !groups.length) {
+		return '';
+	}
+
+	const count = additionCount(groups);
+
+	if (groups.length === 1 && groups[0].items.length === 1) {
+		const [item] = groups[0].items;
+
+		return `In ${groups[0].name}, page ${item.page}, pocket ${item.position}${item.main ? '' : ' (another version)'}.`;
+	}
+
+	return `${count} went into ${groups.length === 1 ? 'a binder' : 'binders'}: ${groups.map((group) => `${group.name} (${group.items.length})`).join(', ')}.`;
+}
+
+// The copies new in a binder since it was last looked at, from the
+// screen's read of its list. keys: the pockets in order (the layout shown);
+// copiesOf(key): the live copies that fit that pocket; shownOf(key): the
+// entry id the pocket shows, or null; seenAt: binder.seen_at. A copy shown
+// in a pocket is a main card; one that only fits (in no pocket shown) is
+// another version in its first pocket. A copy counts once per binder.
+// Returns {main, other}, each [{entry, key, index, page, position}] in
+// pocket order; both empty without seenAt (the binder was never looked at
+// here, which marks it seen rather than flooding it).
+export function binderNews(binder, {copiesOf, keys, seenAt, shownOf}) {
+	const since = ms(seenAt);
+	const out = {main: [], other: []};
+
+	if (!binder || !Number.isFinite(since)) {
+		return out;
+	}
+
+	const fresh = (entry) => liveCopy(entry) && ms(entry.created_at) > since;
+	const mainIds = new Set();
+	const firstFit = new Map();
+
+	keys.forEach((key, index) => {
+		if (!key) {
+			return;
+		}
+
+		const copies = copiesOf(key) || [];
+		const shown = shownOf(key, index);
+
+		for (const entry of copies) {
+			if (!fresh(entry)) {
+				continue;
+			}
+
+			if (entry.id === shown && !mainIds.has(entry.id)) {
+				mainIds.add(entry.id);
+				out.main.push({entry, index, key, ...pocketPlace(binder, index)});
+			}
+			else if (!firstFit.has(entry.id)) {
+				firstFit.set(entry.id, {entry, index, key, ...pocketPlace(binder, index)});
+			}
+		}
+	});
+
+	out.other = [...firstFit.values()].filter((row) => !mainIds.has(row.entry.id));
+
+	return out;
+}
+
+// Where the copies of one card are in automatic binders, for the card
+// page: Map entry id -> [{binder_id, binder_name, page, position, other}],
+// other true when the copy fits a pocket that shows another copy. Only the
+// given copies are looked at, so this is cheap for a card page.
+export function autoPlaces(binders, doc, copies, {cardOf = () => ({})} = {}) {
+	const out = new Map();
+	const live = (copies || []).filter(liveCopy);
+
+	if (!live.length) {
+		return out;
+	}
+
+	const liveById = new Map(((doc && doc.cards) || []).filter(liveCopy).map((entry) => [entry.id, entry]));
+
+	for (const binder of binders || []) {
+		const lens = liveCopy(binder) ? binderLens(binder, doc) : null;
+
+		if (!lens) {
+			continue;
+		}
+
+		const keys = binder.snapshot.keys;
+		const shownAt = new Map();
+
+		// Every pocket's shown copy, inverted, so a copy shown in a pocket
+		// other than the first that fits it is still found.
+		keys.forEach((key, i) => {
+			const shown = key ? shownIn(lens, key, liveById) : null;
+
+			if (shown && !shownAt.has(shown)) {
+				shownAt.set(shown, i);
+			}
+		});
+
+		for (const entry of live) {
+			let index = shownAt.get(entry.id);
+			let other = false;
+
+			if (index === undefined) {
+				index = pocketFor(lens, entry, cardOf(entry) || {});
+				other = index >= 0 && Boolean(shownIn(lens, keys[index], liveById));
+			}
+
+			if (index === undefined || index < 0 || (!other && shownAt.get(entry.id) === undefined)) {
+				continue;
+			}
+
+			const {page, position} = pocketPlace(binder, index);
+
+			out.set(entry.id, [...(out.get(entry.id) || []), {auto: true, binder_id: binder.id, binder_name: binder.name || 'Binder', other, page, position}]);
+		}
+	}
+
+	return out;
+}
