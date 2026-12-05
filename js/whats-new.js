@@ -21,6 +21,16 @@ import {toast} from './shell.js';
 // Newest first. items are short sentences, three or four per release.
 export const RELEASES = [
 	{
+		date: '2026-12-05',
+		items: [
+			'Undo session in the scanner now lasts an hour, asks before removing anything, and keeps every card you changed since saving.',
+			'Importing a newer monprice export no longer undoes the finishes and languages you fixed in the app.',
+			'Bring back on a CSV import no longer revives cards you sold, traded, or removed with Start over.',
+			'The CSV export now keeps favorites, Shop prices, For sale marks, and the Pokémon chosen for a hand-made card, and imports them back.',
+		],
+		version: 'v149',
+	},
+	{
 		date: '2026-12-04',
 		items: [
 			'A card you star or set Not for sale while it sits in an unpaid HOTARU order now comes off HOTARU when that order ends, and the app tells you so.',
