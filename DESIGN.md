@@ -4832,7 +4832,14 @@ store-hardening. The decisions:
   `admin.js` ships and an old admin tab keeps working (with the old risk) until reloaded. SQL first
   is the order to follow.
 - **M4, a receipt keeps the order.** `attach_receipt` moves the deadline to at least 48 hours from
-  then; it never shortens it.
+  then; it never shortens it. From version 9 a pending order with a receipt never expires:
+  `release_expired` skips it, so it keeps its cards (and `order_status` keeps saying `pending`)
+  until Eric marks it paid or cancels it, and `receipt_order_open` keeps its receipt link open
+  past the deadline. `mark_paid` (redefined in the hardening from store-consignment.sql) also
+  revives an order that expired without a receipt when every listing it held (singles and kit
+  rows, known from `store_order_items`) is still available: the cards are reserved again and the
+  order is marked paid. If any was sold, reserved, or withdrawn meanwhile it refuses, saying so.
+  The address lines an expired delivery order lost do not come back.
 - **M5, receipt uploads.** At most 3 files under one order's token, checked in
   `receipt_upload_open`, which the bucket's insert policy calls. A Storage policy sees a name, not
   a size, so the size stays bounded by the bucket's 5 MB file limit: at most 15 MB per order.

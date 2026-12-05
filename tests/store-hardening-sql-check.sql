@@ -577,6 +577,88 @@ select t.ok((select count(*) = 2 from t.v where k in ('cf4', 'cf5') and j ? 'cod
 select t.ok(t.msg($$select public.place_order(t.cards(24, 24), 'Hugo', 'h3')$$) = '22023 This connection already has orders waiting for payment. Pay one of them first.', 'CFIP: without cf-connecting-ip, orders_per_client counts by x-forwarded-for as before');
 rollback;
 
+-- ======================================= PAID (a paid buyer keeps the cards)
+
+-- v9: an order with a receipt never expires; it waits for Eric. One
+-- without a receipt still expires. mark_paid revives an expired order whose
+-- cards are all still available, and refuses one whose card was resold.
+-- Rolled back, from a shop with no pending orders.
+begin;
+update public.store_listings set status = 'available', order_id = null where kind = 'single' and status = 'reserved';
+update public.store_orders set status = 'cancelled' where status = 'pending';
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(50, 60));
+create function t.msg(stmt text) returns text language plpgsql as $$
+begin
+	execute stmt;
+	return null;
+exception when others then
+	return sqlstate || ' ' || sqlerrm;
+end $$;
+grant execute on function t.msg(text) to anon, authenticated;
+create function t.st(c text) returns text language sql stable security definer as
+	$$ select o.status from public.store_orders o where o.code = c $$;
+grant execute on function t.st(text) to anon, authenticated;
+create function t.lst(a int, b int) returns text[] language sql stable security definer as
+	$$ select array_agg(distinct l.status) from public.store_listings l where l.id = any (t.cards(a, b)) $$;
+grant execute on function t.lst(int, int) to anon, authenticated;
+delete from t.v where k like 'pd%';
+
+set local role anon;
+insert into t.v select 'pd1', public.place_order(t.cards(50, 51), 'Ines', 'i1');
+insert into t.v select 'pd2', public.place_order(t.cards(52, 52), 'Joao', 'j1');
+reset role;
+insert into storage.objects (bucket_id, name) select 'store-receipts', (j ->> 'receipt_token') || '/r1.jpg' from t.v where k = 'pd1';
+set local role anon;
+select public.attach_receipt((j ->> 'receipt_token')::uuid, (j ->> 'receipt_token') || '/r1.jpg') from t.v where k = 'pd1';
+reset role;
+-- Both holds run out; the receipt came three days ago.
+update public.store_orders set reserved_until = now() - interval '1 day', receipt_at = now() - interval '3 days'
+where code = (select j ->> 'code' from t.v where k = 'pd1');
+update public.store_orders set reserved_until = now() - interval '1 minute'
+where code = (select j ->> 'code' from t.v where k = 'pd2');
+
+set local role anon;
+insert into t.v select 'pd1s', public.order_status(array[(select (j ->> 'receipt_token')::uuid from t.v where k = 'pd1')]);
+select t.ok((select j -> 0 ->> 'status' = 'pending' from t.v where k = 'pd1s'), 'PAID: order_status says pending for a receipted order past its deadline');
+select t.ok(t.st((select j ->> 'code' from t.v where k = 'pd1')) = 'pending' and t.lst(50, 51) = '{reserved}', 'PAID: release_expired leaves a receipted order pending, its cards reserved');
+select t.ok(public.receipt_upload_open((select j ->> 'receipt_token' from t.v where k = 'pd1') || '/r2.jpg'), 'PAID: a receipted order past its deadline still takes a receipt');
+select t.ok(t.st((select j ->> 'code' from t.v where k = 'pd2')) = 'expired', 'PAID: an order without a receipt still expires');
+reset role;
+
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t.ok(t.msg(format('select public.mark_paid(%L)', (select j ->> 'code' from t.v where k = 'pd1'))) is null, 'PAID: a receipted order past its deadline can be marked paid');
+select t.ok(t.lst(50, 51) = '{sold}', 'PAID: its cards end sold');
+reset role;
+
+-- Revival: the expired order's card is still on sale (the listing
+-- invariant may have withdrawn it with no document here, so put it back).
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(52, 52));
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t.ok(t.msg(format('select public.mark_paid(%L)', (select j ->> 'code' from t.v where k = 'pd2'))) is null, 'PAID: an expired order whose cards are still available can be marked paid');
+select t.ok(t.st((select j ->> 'code' from t.v where k = 'pd2')) = 'paid' and t.lst(52, 52) = '{sold}', 'PAID: the revived order is paid and its cards end sold');
+reset role;
+
+-- An expired order whose card was resold is refused, and nothing changes.
+set local role anon;
+insert into t.v select 'pd3', public.place_order(t.cards(53, 54), 'Lia', 'l1');
+reset role;
+update public.store_orders set reserved_until = now() - interval '1 minute' where code = (select j ->> 'code' from t.v where k = 'pd3');
+set local role anon;
+select public.order_status(array[(select (j ->> 'receipt_token')::uuid from t.v where k = 'pd3')]);
+reset role;
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(53, 54));
+set local role anon;
+insert into t.v select 'pd4', public.place_order(t.cards(54, 54), 'Mia', 'm1');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t.ok(t.msg(format('select public.mark_paid(%L)', (select j ->> 'code' from t.v where k = 'pd3'))) like '22023 Order % expired, and some of its cards were sold or withdrawn meanwhile, so it cannot be marked paid.', 'PAID: an expired order whose card was resold is refused, naming why');
+select t.ok(t.st((select j ->> 'code' from t.v where k = 'pd3')) = 'expired' and t.lst(53, 53) = '{available}' and t.lst(54, 54) = '{reserved}', 'PAID: the refused revival changes nothing');
+reset role;
+rollback;
+
 -- ================================================ kits with sealed units
 
 -- Eric, 2026-11-30: a kit mixes cards and sealed units in any proportion,

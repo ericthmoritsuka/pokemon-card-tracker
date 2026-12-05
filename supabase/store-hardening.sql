@@ -86,6 +86,14 @@ $$;
 -- Version 9 (Eric, 2026-12-04) adds the cards_per_client limit: one
 -- client's pending orders hold at most 20 cards together (place_order), so
 -- fake unpaid orders from a few connections cannot fill reserved_cards.
+-- It also keys a client by cf-connecting-ip, which Cloudflare sets and a
+-- client cannot forge, before the first x-forwarded-for entry (client_key).
+-- And a paid buyer never loses the cards: release_expired no longer expires
+-- a pending order that has a receipt (it waits for Eric to mark it paid or
+-- cancel it), receipt_order_open keeps such an order's receipt link open,
+-- and mark_paid (redefined here from store-consignment.sql) revives an
+-- expired order whose cards are all still available, refusing one whose
+-- cards were sold or withdrawn meanwhile.
 create or replace function private.store_hardening_version()
 returns int
 language sql
@@ -1102,7 +1110,9 @@ grant execute on function public.place_order(text[], text, text, text, uuid[], u
 
 -- M5: whether an order still takes a receipt, by its token. Split out of
 -- receipt_upload_open so attach_receipt can record the file that was the
--- last one allowed.
+-- last one allowed. v9: a pending order with a receipt stays open past
+-- reserved_until, since release_expired no longer expires it; the
+-- receipts_per_order cap still bounds its files.
 create or replace function private.receipt_order_open(token uuid)
 returns boolean
 language sql
@@ -1113,7 +1123,7 @@ as $$
 	select exists (
 		select 1
 		from public.store_orders o
-		where o.receipt_token = token and o.status = 'pending' and o.reserved_until > now()
+		where o.receipt_token = token and o.status = 'pending' and (o.reserved_until > now() or o.receipt_at is not null)
 	);
 $$;
 
@@ -1719,7 +1729,9 @@ revoke all on function private.recheck_released(text[]) from public, anon, authe
 
 -- From store-orders.sql; the released cards are checked again. v8: also
 -- deletes the addresses of the orders it expires and of those delivered
--- more than 30 days ago.
+-- more than 30 days ago. v9: a pending order with a receipt is never
+-- expired here: the buyer has paid, so it keeps its cards until Eric marks
+-- it paid or cancels it.
 create or replace function private.release_expired()
 returns void
 language plpgsql
@@ -1732,7 +1744,7 @@ begin
 	with gone as (
 		update public.store_orders o
 		set status = 'expired', ended_at = now()
-		where o.status = 'pending' and o.reserved_until < now()
+		where o.status = 'pending' and o.reserved_until < now() and o.receipt_at is null
 		returning o.id
 	), back as (
 		update public.store_listings l
@@ -1751,6 +1763,86 @@ $$;
 
 revoke all on function private.release_expired() from public, anon;
 grant execute on function private.release_expired() to authenticated;
+
+-- From store-consignment.sql (the live one), body unchanged, plus v9: an
+-- order that expired before Eric marked it paid (a buyer who paid without
+-- attaching a receipt) is revived when every listing it held, singles and
+-- kit rows alike, is still available and in no order. store_order_items
+-- keeps each order's listing IDs after release_expired clears
+-- store_listings.order_id, so the order's cards are known exactly. The
+-- cards are reserved under the order again, it goes back to pending, and it
+-- is marked paid as usual. If any listing was sold, reserved, or withdrawn
+-- meanwhile, nothing changes and the call is refused. The address lines of
+-- a delivery order were deleted when it expired (forget_delivered_addresses)
+-- and do not come back; the bairro, zone, and fee stay.
+create or replace function public.mark_paid(order_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	o public.store_orders%rowtype;
+	wanted int;
+	revived int;
+begin
+	if not private.is_store_owner() then
+		raise exception 'Only the shop owner can do this.' using errcode = '42501';
+	end if;
+
+	perform private.release_expired();
+
+	select * into o from public.store_orders where code = order_code for update;
+
+	if not found then
+		raise exception 'No order %.', order_code using errcode = 'P0002';
+	end if;
+
+	-- v9: revive an expired order whose cards are all still on sale.
+	if o.status = 'expired' then
+		select count(*) into wanted from public.store_order_items i where i.order_id = o.id;
+
+		update public.store_listings l
+		set status = 'reserved', order_id = o.id, updated_at = now()
+		from public.store_order_items i
+		where i.order_id = o.id and l.id = i.listing_id and l.status = 'available' and l.order_id is null;
+
+		get diagnostics revived = row_count;
+
+		if wanted = 0 or revived < wanted then
+			raise exception 'Order % expired, and some of its cards were sold or withdrawn meanwhile, so it cannot be marked paid.', order_code using errcode = '22023';
+		end if;
+
+		update public.store_orders set status = 'pending', ended_at = null where id = o.id returning * into o;
+	end if;
+
+	if o.status <> 'pending' then
+		raise exception 'Order % is %, not waiting for payment.', order_code, o.status using errcode = '22023';
+	end if;
+
+	update public.store_orders set status = 'paid', paid_at = now(), ended_at = now() where id = o.id;
+	update public.store_listings set status = 'sold', updated_at = now() where order_id = o.id and status = 'reserved';
+
+	insert into public.store_payouts (listing_id, order_id, consignor_id, sale_brl, commission_brl, payout_brl)
+	select
+		i.listing_id,
+		o.id,
+		c.consignor_id,
+		i.price_brl,
+		private.commission(i.price_brl, c.commission_pct, c.min_commission_brl),
+		i.price_brl - private.commission(i.price_brl, c.commission_pct, c.min_commission_brl)
+	from public.store_order_items i
+	join public.store_listings l on l.id = i.listing_id
+	join public.store_consignments c on c.listing_id = i.listing_id
+	where i.order_id = o.id and l.kind = 'consigned'
+	on conflict (listing_id) do nothing;
+
+	return jsonb_build_object('code', o.code, 'status', 'paid');
+end;
+$$;
+
+revoke all on function public.mark_paid(text) from public, anon;
+grant execute on function public.mark_paid(text) to authenticated;
 
 -- From store-orders.sql; the released cards are checked again. v8: also
 -- deletes the cancelled order's address, which it no longer needs.
@@ -2035,8 +2127,8 @@ begin
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.mark_paid(text)'));
-	if body is null or body not like '%store_payouts%' then
-		missing := array_append(missing, 'mark_paid (store-consignment.sql)');
+	if body is null or body not like '%store_payouts%' or body not like '%sold or withdrawn meanwhile%' then
+		missing := array_append(missing, 'mark_paid (store-consignment.sql, then store-hardening.sql)');
 	end if;
 
 	if to_regprocedure('private.is_store_path(text)') is null
@@ -2058,6 +2150,11 @@ begin
 		missing := array_append(missing, 'receipt_upload_open (store-hardening.sql)');
 	end if;
 
+	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('private.receipt_order_open(uuid)'));
+	if body is null or body not like '%o.receipt_at is not null%' then
+		missing := array_append(missing, 'receipt_order_open (store-hardening.sql)');
+	end if;
+
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.attach_receipt(uuid,text)'));
 	if body is null or body not like '%store_hold%' then
 		missing := array_append(missing, 'attach_receipt (store-hardening.sql)');
@@ -2076,7 +2173,7 @@ begin
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('private.release_expired()'));
-	if body is null or body not like '%recheck_released%' or body not like '%forget_delivered_addresses%' then
+	if body is null or body not like '%recheck_released%' or body not like '%forget_delivered_addresses%' or body not like '%o.receipt_at is null%' then
 		missing := array_append(missing, 'release_expired (store-hardening.sql)');
 	end if;
 
