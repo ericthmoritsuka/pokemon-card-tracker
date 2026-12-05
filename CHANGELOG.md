@@ -15,6 +15,20 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-05 (v150)
+
+- **v150:** Binder fixes from the v149 review. `4142cef` `f6f7123` `c3b67d9` `b2b7563` `5313856`
+  - Fixed: a hand pick whose copy no longer fits its pocket claimed the copy anyway, so it showed in no pocket (with
+    One pocket per form, an Alolan Vulpix added before its form pocket existed). Add to binder now targets the form's
+    own pocket, a pick moves to its form pocket on refresh, and a pick that does not fit claims nothing
+    (`pickFits`, `picksThatFit`). A copy outside a hand-picked collection is no longer saved as an invisible pick.
+  - Fixed: a filter or rule-collection binder read without card details (offline, TCGdex failing) saved a layout with
+    those cards missing; the read now has a wait limit and failed-set backoff, and an unread set holds the stored pages.
+  - Fixed: swaps, closes and moves in a hand-made binder no longer take a copy that sits in another binder.
+  - Held for Eric (reverted in `b562a34`): name order by the catalog's base-language name, which would re-sort binders
+    viewed in Portuguese by English names once.
+  - Suite: 202 of 202 files pass.
+
 ### 2026-12-05 (v149)
 
 - **v149:** Data-safety fixes for Undo session, imports, and the CSV. `0ba4203` `225ae32` `52c4b5d` `0628aa4` `cdc281b` `a69c47b`
