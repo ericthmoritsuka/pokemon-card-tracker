@@ -23,6 +23,16 @@ export const RELEASES = [
 	{
 		date: '2026-12-04',
 		items: [
+			'A card you star or set Not for sale while it sits in an unpaid HOTARU order now comes off HOTARU when that order ends, and the app tells you so.',
+			'A HOTARU sale logged in Trades days after payment is dated the day it was paid.',
+			'Marking an order Delivered asks first when its sale is not logged in Trades yet, so the sold copies never stay in your collection.',
+			'Paying a consignor reloads what is due, and warns when another device already marked it paid.',
+		],
+		version: 'v148',
+	},
+	{
+		date: '2026-12-04',
+		items: [
 			'After a save that skips cards you already own, the next scan session starts in Portuguese again, as every new session should.',
 			'A tap to focus that the camera refuses no longer leaves the lens out of focus until the scanner reopens.',
 			'A chosen camera lens that will not open is forgotten, so the scanner opens the main lens right away instead of trying it every time.',
