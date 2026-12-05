@@ -23,6 +23,16 @@ export const RELEASES = [
 	{
 		date: '2026-12-05',
 		items: [
+			'With One pocket per form on, a regional or ♀ card added to a binder goes to its own form pocket, and a card picked into the wrong pocket no longer hides it everywhere.',
+			'A binder made from a filter keeps its pages when the phone cannot read card details, instead of saving a layout with cards missing.',
+			'Moving pockets in a hand-made binder no longer pulls a card out of another binder.',
+			'Adding a card to a binder made from a hand-picked collection says plainly when that copy is not in the collection.',
+		],
+		version: 'v150',
+	},
+	{
+		date: '2026-12-05',
+		items: [
 			'Undo session in the scanner now lasts an hour, asks before removing anything, and keeps every card you changed since saving.',
 			'Importing a newer monprice export no longer undoes the finishes and languages you fixed in the app.',
 			'Bring back on a CSV import no longer revives cards you sold, traded, or removed with Start over.',
