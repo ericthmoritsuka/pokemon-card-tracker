@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import {describe, test} from 'node:test';
 
 import {importEntryId, planImport, planOwnImport} from '../js/collection.js';
+import {stampEntry} from '../js/merge.js';
 import {LARGE_COUNT, MAX_COUNT, importEntries, isImportableFile, isOwnCsv, parseCsv, parseExport, parseJson, parseOwnCsv, resolveFinish} from '../js/monprice.js';
 
 const HEADER = 'Name;Set;Number;Language;Finish Type;Count;ID;Release Date';
@@ -219,6 +220,33 @@ describe('planImport', () => {
 		assert.ok(after.cards[0].updated_at > before.updated_at, 'stamped later even with a clock behind');
 		assert.equal(cards[0], before, 'the list passed in is left alone');
 		assert.equal(cards[0].variant_id, null);
+	});
+
+	test('a re-import keeps the finish and language fixed in the app, and still fills empty fields', async () => {
+		const raw = row(1, {finish_raw: 'HOLOFOIL', language: 'pt', name_local: undefined, variant_id: null});
+		const {cards} = planImport([], [raw], {ids: await idsFor([raw]), now: NOW});
+		const imported = cards[0];
+		const editedAt = new Date(NOW + 60000).toISOString();
+		const hand = {...imported, language: 'en', language_source: 'manual', updated_at: editedAt, variant_id: 'holo'};
+
+		delete hand.finish_raw;
+
+		const edited = stampEntry(imported, hand);
+		const again = planImport([edited], [{...raw, name_local: 'Bulbasaur local'}], {now: NOW + 3600000});
+		const copy = again.cards[0];
+
+		assert.equal(copy.variant_id, 'holo', 'a null variant from the row never clears the hand-picked one');
+		assert.equal('finish_raw' in copy, false, 'no raw finish beside a variant');
+		assert.equal(copy.language, 'en', 'the language corrected in the app stays');
+		assert.equal(copy.language_source, 'manual');
+		assert.equal(copy.name_local, 'Bulbasaur local', 'an empty field still fills in');
+
+		// A field the import itself wrote last still takes the next import's value.
+		const third = planImport(again.cards, [{...raw, name_local: 'Bulbasaur newer'}], {now: NOW + 7200000});
+
+		assert.equal(third.cards[0].name_local, 'Bulbasaur newer');
+		assert.equal(third.cards[0].variant_id, 'holo');
+		assert.equal(third.cards[0].language, 'en');
 	});
 
 	test('new rows keep the export order, one millisecond apart', async () => {

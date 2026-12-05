@@ -13,7 +13,7 @@ import {CARD_INFO, holdsNote, infoKey, joinNotes, moveToCardInfo, newRecord, rec
 import {cardIndex} from './catalog.js';
 import {withCopyDefaults} from './copy-defaults.js';
 import {database} from './idb.js';
-import {LISTS, mergeDocuments, nextStamp, restoreEntry, sameContent, stampEntry} from './merge.js';
+import {fieldStamp, LISTS, mergeDocuments, nextStamp, restoreEntry, sameContent, stampEntry} from './merge.js';
 import {mergePhotoLists, refreshPhotoIndex} from './photos/model.js';
 
 export {mergeEntries} from './merge.js';
@@ -636,6 +636,68 @@ export async function restoreCard(id) {
 // The fields an import compares to decide whether a row changed.
 const IMPORT_COMPARED = ['card_id', 'catalog', 'variant_id', 'finish_raw', 'fallback', 'language', 'name_local', 'set_name_local'];
 
+const blank = (value) => value === undefined || value === null || value === '';
+
+// What a re-import may change on a live copy: {field: value}, undefined
+// meaning remove. Hand edits win (a review, 2026-12-05: a re-imported
+// monprice export put back the finish and language fixed in the app):
+//   - a set value is never replaced with an empty one (a row the import
+//     could not resolve has variant_id null);
+//   - a field changed in the app after an import last wrote it is kept:
+//     its field stamp is later than field_stamps['import:<field>'], the
+//     time an import wrote it, or, with none (a copy the import added, or
+//     one no import updated since this rule), than when the copy's history
+//     starts (field_stamps.since). A sync merge of two edited versions
+//     drops those import stamps, which then keeps more, never less;
+//   - an empty field still fills in.
+// fallback, the import's own match note, always follows the import.
+// variant_id and finish_raw go together: a copy holding a variant keeps no
+// raw finish, and language_source follows language.
+function importTakes(existing, next) {
+	const handEdited = (key) => {
+		const stamp = fieldStamp(existing, key);
+		const wrote = fieldStamp(existing, `import:${key}`);
+
+		return Boolean(stamp && wrote) && Date.parse(stamp) > Date.parse(wrote);
+	};
+	const out = {};
+
+	for (const key of IMPORT_COMPARED.filter((one) => one !== 'fallback')) {
+		const had = existing[key];
+		const now = next[key];
+
+		if ((had ?? null) === (now ?? null) || blank(now) || (!blank(had) && handEdited(key))) {
+			continue;
+		}
+
+		out[key] = now;
+	}
+
+	const variant = 'variant_id' in out ? out.variant_id : existing.variant_id;
+
+	if (!blank(variant)) {
+		if ('finish_raw' in out) {
+			delete out.finish_raw;
+		}
+
+		if ('variant_id' in out && !blank(existing.finish_raw)) {
+			out.finish_raw = undefined;
+		}
+	}
+
+	// fallback is the import's own note on how it matched the row (no hand
+	// edit sets it), so it follows the import, cleared ones included.
+	if ((existing.fallback ?? null) !== (next.fallback ?? null) && !handEdited('fallback')) {
+		out.fallback = next.fallback;
+	}
+
+	if ('language' in out && next.language_source !== undefined && next.language_source !== existing.language_source) {
+		out.language_source = next.language_source;
+	}
+
+	return out;
+}
+
 // A fixed namespace for import ids. Never change it: every phone must turn
 // the same import key into the same id.
 const IMPORT_NAMESPACE = '7be437b4-f8be-497e-9069-eee96a6cffac';
@@ -736,9 +798,9 @@ export function planImport(cards, entries, {ids = new Map(), now = Date.now()} =
 		}
 
 		const next = pick(fields);
-		const changed = IMPORT_COMPARED.some((key) => (existing[key] ?? null) !== (next[key] ?? null));
+		const changes = importTakes(existing, next);
 
-		if (!changed) {
+		if (!Object.keys(changes).length) {
 			counts.unchanged++;
 
 			return;
@@ -746,14 +808,19 @@ export function planImport(cards, entries, {ids = new Map(), now = Date.now()} =
 
 		const updated = {...existing};
 
-		for (const key of IMPORT_COMPARED) {
-			if (next[key] === undefined) {
+		for (const [key, value] of Object.entries(changes)) {
+			if (value === undefined) {
 				delete updated[key];
+			}
+			else {
+				updated[key] = value;
 			}
 		}
 
-		Object.assign(updated, next, {updated_at: nextStamp(existing.updated_at, now)});
+		updated.updated_at = nextStamp(existing.updated_at, now);
 		Object.assign(updated, stampEntry(existing, updated));
+		// Which fields this import wrote, and when (importTakes).
+		updated.field_stamps = {...updated.field_stamps, ...Object.fromEntries(Object.keys(changes).map((key) => [`import:${key}`, updated.updated_at]))};
 		out[position.get(existing)] = updated;
 		position.set(updated, position.get(existing));
 		byKey.set(updated.import_key, updated);
