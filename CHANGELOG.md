@@ -15,6 +15,22 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-05 (v149)
+
+- **v149:** Data-safety fixes for Undo session, imports, and the CSV. `0ba4203` `225ae32` `52c4b5d` `0628aa4` `cdc281b` `a69c47b`
+  - Fixed: Undo session lasted forever (it showed on every scanner open, days later) and deleted every saved copy with its
+    edits. It now lasts an hour or until a new scan session starts, asks first ("Remove the N cards this session
+    saved?"), and keeps copies changed since the save (fingerprint of the copy and its binder spot,
+    `js/scan/session.js` liveUndo, undoPlan).
+  - Fixed: re-importing a monprice export overwrote finishes and languages fixed in the app (and cleared a hand-picked
+    finish with null). An import now never writes an empty value over a set one, and a field edited in the app after
+    the import last wrote it is kept (`importTakes`, `field_stamps['import:<field>']`).
+  - Fixed: Bring back on a CSV import revived copies that left through a sale, trade, or Start over; it now revives only
+    hand-deleted copies and names the rest.
+  - The CSV export adds is_favorite, sale_price, for_sale, and dex_number, read back on import (older files import as
+    before); the Start over hint says what the CSV leaves out.
+  - Suite: 201 files, 200 pass, placeholder-print-browser passes alone.
+
 ### 2026-12-04 (v148)
 
 - **v148:** Shop fixes from the money-path review. `28c7f46` `3a71a51` `8cb4d83` `7dc931b` `e92b0e5`
