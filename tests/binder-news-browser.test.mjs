@@ -16,6 +16,7 @@ import {createRequire} from 'node:module';
 import {after, before, describe, test} from 'node:test';
 
 import {fakeRates} from './fake-rates.mjs';
+import {untilInPage} from './poll.mjs';
 
 let chromium = null;
 
@@ -112,7 +113,7 @@ async function device() {
 async function seedLocal(page, doc, {seeded = true} = {}) {
 	await page.goto(url('cards'));
 	// The empty phone's own first run, done before the document goes in.
-	await page.waitForFunction(async () => Boolean(await (await import('/pokemon-card-tracker/js/collection.js')).readMeta('binder-seen-seeded')), null, {polling: 100, timeout: 15000});
+	await untilInPage(page, 'the first run marking binders seen', async () => Boolean(await (await import('/pokemon-card-tracker/js/collection.js')).readMeta('binder-seen-seeded')));
 	await page.evaluate(async ({cards, rule, seeded: kept, stored}) => {
 		const {ruleKey} = await import('/pokemon-card-tracker/js/binder-rules.js');
 		const collection = await import('/pokemon-card-tracker/js/collection.js');
@@ -189,11 +190,11 @@ describe('new copies in automatic binders', {skip: chromium ? false : 'Playwrigh
 
 		await page.click('#binder-news-sheet-close');
 		await page.waitForSelector('#binder-news-sheet', {state: 'detached'});
-		await page.waitForFunction(async (was) => {
+		await untilInPage(page, 'the binder marked seen after closing', async (was) => {
 			const doc = await (await import('/pokemon-card-tracker/js/collection.js')).loadDocument();
 
 			return doc.binders.find((one) => one.id === 'b1').seen_at > was;
-		}, before, {polling: 100, timeout: 10000});
+		}, {arg: before, timeout: 10000});
 
 		// Not again on the next opening.
 		await page.goto(url('cards'));
@@ -236,7 +237,7 @@ describe('new copies in automatic binders', {skip: chromium ? false : 'Playwrigh
 
 		delete binder.seen_at;
 		await seedLocal(page, docOf(binder), {seeded: false});
-		await page.waitForFunction(async () => Boolean(((await (await import('/pokemon-card-tracker/js/collection.js')).loadDocument()).binders || []).find((one) => one.id === 'b1').seen_at), null, {polling: 100, timeout: 15000});
+		await untilInPage(page, 'the first run marking the binder seen', async () => Boolean(((await (await import('/pokemon-card-tracker/js/collection.js')).loadDocument()).binders || []).find((one) => one.id === 'b1').seen_at));
 		await openBinder(page);
 		await page.waitForTimeout(1500);
 		assert.equal(await page.locator('#binder-news-sheet').count(), 0);

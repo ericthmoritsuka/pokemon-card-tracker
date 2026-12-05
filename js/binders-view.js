@@ -1983,15 +1983,18 @@ function binderScreen(root, source, id, pageParam) {
 	// or null past the last pocket.
 	// keys and shown: a layout other than the one on screen (the refresh just
 	// worked out, for the "New in" dialog).
-	function listState(i, {keys = listKeys(), shown: shownMap = binder.snapshot.shown} = {}) {
+	function listState(i, {keys = listKeys(), shown: shownMap} = {}) {
 		const key = keys[i];
 
 		if (!key) {
 			return null;
 		}
 
+		// Read only past the key check: a binder not laid out yet has no
+		// snapshot, and no keys either.
+		const map = shownMap === undefined ? (binder.snapshot && binder.snapshot.shown) : shownMap;
 		const skipped = skips.get(key);
-		const stored = (shownMap || {})[key] || null;
+		const stored = (map || {})[key] || null;
 		const pick = picks.get(key) || null;
 		const item = gen.items && gen.items.get(key);
 
