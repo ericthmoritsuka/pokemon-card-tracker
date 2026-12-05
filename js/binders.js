@@ -805,7 +805,8 @@ export function swapPockets(binders, {at = nowIso(), binderId, from, to}) {
 	checkPocket(target, to.page, to.position);
 
 	const at1 = (where) => (slot) => slot.page === where.page && slot.position === where.position;
-	const held = (where) => slotsOf(target).find(at1(where));
+	const placed = placements(binders);
+	const held = (where) => slotsOf(target, placed).find(at1(where));
 	const moving = held(from);
 
 	if (!moving) {
@@ -971,7 +972,7 @@ export function closePocket(binders, {at = nowIso(), binderId, page, position}) 
 
 	checkPocket(target, page, position);
 
-	if (slotsOf(target).some((slot) => slot.page === page && slot.position === position)) {
+	if (slotsOf(target, placements(binders)).some((slot) => slot.page === page && slot.position === position)) {
 		throw new Error(`Page ${page}, pocket ${position} is not empty.`);
 	}
 
@@ -986,10 +987,10 @@ export function closePocket(binders, {at = nowIso(), binderId, page, position}) 
 	return rewrite(binders, target, {at, moves});
 }
 
-function checkHeld(binder, where, expect) {
+function checkHeld(binder, where, expect, placed = placements([binder])) {
 	checkPocket(binder, where.page, where.position);
 
-	const slot = slotsOf(binder).find((item) => item.page === where.page && item.position === where.position) || null;
+	const slot = slotsOf(binder, placed).find((item) => item.page === where.page && item.position === where.position) || null;
 
 	if (!slot) {
 		throw new Error(`Page ${where.page}, pocket ${where.position} is empty.`);
@@ -1009,7 +1010,7 @@ function checkHeld(binder, where, expect) {
 export function removePocket(binders, {at = nowIso(), binderId, expect = undefined, page, position, shift = false}) {
 	const target = findLive(binders, binderId);
 
-	checkHeld(target, {page, position}, expect);
+	checkHeld(target, {page, position}, expect, placements(binders));
 
 	const from = pocketIndex(target, {page, position});
 	const moves = new Map();
@@ -1033,7 +1034,7 @@ export function removePocket(binders, {at = nowIso(), binderId, expect = undefin
 export function shiftMove(binders, {at = nowIso(), binderId, expect = undefined, from, to}) {
 	const target = findLive(binders, binderId);
 
-	checkHeld(target, from, expect);
+	checkHeld(target, from, expect, placements(binders));
 
 	const s = pocketIndex(target, from);
 	let t;
