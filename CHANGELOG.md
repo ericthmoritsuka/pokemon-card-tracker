@@ -15,6 +15,16 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-05 (v151)
+
+- **v151:** Where new copies land in automatic binders. `5fd2ace` `5c79d6a` `a6964c4` `066e299` `a601acc` `6fd3fa1` `be648a9` `0ab188d`
+  - Added: every path that adds copies (scanner, Add, imports, Trades) says which automatic binders they fall into,
+    with a link to the list (`binderAdditions`, `additionsNow`).
+  - Added: opening an automatic binder lists the copies added since `seen_at`, as Main and Other versions; closing it
+    marks the binder seen on every device (`seen_at` merges max-wins). The first run marks existing binders seen.
+  - Added: the card page names a copy's automatic binder pocket (`autoPlaces`).
+  - Fixed before release: a binder with no layout yet crashed on opening (`listState` read the snapshot too early).
+
 ### 2026-12-05 (v150)
 
 - **v150:** Binder fixes from the v149 review. `4142cef` `f6f7123` `c3b67d9` `b2b7563` `5313856`
