@@ -23,6 +23,15 @@ export const RELEASES = [
 	{
 		date: '2026-12-05',
 		items: [
+			'In binders, a Japanese or Korean print shows its English name first, with the original in parentheses, such as Aerodactyl (プテラ).',
+			'This shows in the pockets, the pocket viewer, Edit pocket, the card pickers, and the list of new cards.',
+			'A binder in name order now sorts the same on every phone, whatever language each phone shows.',
+		],
+		version: 'v152',
+	},
+	{
+		date: '2026-12-05',
+		items: [
 			'When new cards land in automatic binders, the scanner, Add, imports, and Trades say which binders and how many, with a link to the list.',
 			'Opening an automatic binder lists the cards added since you last looked: the ones that took a pocket, and other versions of a card already shown.',
 			'Close that list on one phone and your other phones do not show it again.',
