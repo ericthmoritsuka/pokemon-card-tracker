@@ -388,7 +388,7 @@ async function ownedBySetFrom(entries) {
 	for (const entry of entries) {
 		const record = index.get(`${entry.catalog}|${entry.card_id}`);
 		const cut = String(entry.card_id || '').lastIndexOf('-');
-		const setId = record ? record.set_id : cut > 0 ? entry.card_id.slice(0, cut) : null;
+		const setId = (record && record.set_id) || (cut > 0 ? entry.card_id.slice(0, cut) : null);
 
 		if (!setId) {
 			continue;

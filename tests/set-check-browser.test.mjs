@@ -4,7 +4,8 @@
 // name, the Pokémon with no Pokédex number, the Sets ring in the viewing
 // language and with Any language, the saved set lists, and Copy as plain
 // text. Seeded with a record that names the wrong set and a copy with no
-// record, the faults a phone that miscounts a set would hold. Headless
+// record, and a record saved with no set, the faults a phone that
+// miscounts a set would hold. Headless
 // Chromium at 360 x 740 against tests/pages-server.mjs; invented data only.
 //
 // Run: PLAYWRIGHT=/path/to/node_modules/playwright node --test tests/set-check-browser.test.mjs
@@ -65,12 +66,14 @@ const record = (id, setId, details = {}) => ({
 });
 
 // tsc1-002's record names tsz9, a set it is not in; tsc1-003 has none;
-// tsc1-004 is a Pokémon saved with no Pokédex number.
+// tsc1-004 is a Pokémon saved with no Pokédex number; tsc1-005's record
+// was saved with no set, as 115 of Eric's 30th Celebration records were
+// (2026-12-07), and still counts under tsc1, its ID's set.
 const INDEX = Object.fromEntries([
 	record('tsc1-001', 'tsc1', {category: 'Pokemon', dex_ids: [1]}),
 	record('tsc1-002', 'tsz9', {category: 'Pokemon', dex_ids: [4]}),
 	record('tsc1-004', 'tsc1', {category: 'Pokemon', dex_ids: []}),
-	record('tsc1-005', 'tsc1', {category: 'Trainer', dex_ids: []}),
+	record('tsc1-005', null, {category: 'Trainer', dex_ids: []}),
 	record('tsb2-025', 'tsb2', {category: 'Pokemon', dex_ids: [25]}),
 ].map((item) => [`international|${item.id}`, item]));
 
@@ -171,6 +174,7 @@ describe('Phone check: a set on this phone', () => {
 			'Cards with no index record',
 			'Set the records name',
 			'Records naming another set',
+			'Records saved with no set',
 			'Pokémon with no Pokédex number',
 			'Counted in this set by the Sets tab',
 			'Sets ring in English',
@@ -187,10 +191,12 @@ describe('Phone check: a set on this phone', () => {
 		assert.equal(shown['Cards with an index record'], '4');
 		assert.equal(shown['Cards with no index record'], '1: tsc1-003');
 		assert.equal(shown['Set the records name'], 'tsc1 (3), tsz9 (1)');
-		assert.equal(shown['Records naming another set'], '1: tsc1-002 (tsz9)');
+		assert.equal(shown['Records naming another set'], '1: tsc1-002 (tsz9)', 'a record saved with no set reads with its ID\'s set');
+		assert.equal(shown['Records saved with no set'], '1: tsc1-005');
 		assert.equal(shown['Pokémon with no Pokédex number'], '1: tsc1-004');
 		// The Sets tab counts tsc1-002 under tsz9, its record's set, and the
-		// recordless tsc1-003 under tsc1, its ID's.
+		// recordless tsc1-003 and the set-less tsc1-005 under tsc1, their
+		// IDs'.
 		assert.equal(shown['Counted in this set by the Sets tab'], '4 cards, 7 copies');
 		assert.equal(shown['Sets ring in English'], '2 / 10', 'tsc1-001 and tsc1-004 have an English copy');
 		assert.equal(shown['Sets ring with Any language'], '4 / 10');
@@ -229,6 +235,60 @@ describe('Phone check: a set on this phone', () => {
 		assert.ok(layout.select.right <= 360, 'the select fits');
 		await page.evaluate(() => window.scrollTo(0, document.getElementById('set-check').getBoundingClientRect().top + window.scrollY - 64));
 		await page.screenshot({path: `${SHOTS}/set-check-360.png`});
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	test('an index save keeps a record\'s set and stores the one a set-less record lacked', async () => {
+		const {context, errors, page} = await phone();
+		const saved = await page.evaluate(async (base) => {
+			const catalog = await import(`${base}js/catalog.js`);
+
+			// A details record and a picture record that come with no set,
+			// as js/catalog.js detailRecords and the Shop's picture pass
+			// saved before 2026-12-07, and a new card the index lacks.
+			await catalog.saveToCardIndex([
+				{catalog: 'international', category: 'Pokemon', dex_ids: [1], id: 'tsc1-001', set_id: null},
+				{catalog: 'international', id: 'tsb2-025', localizations: {pt: {image: null, lang: 'pt', name: 'Pikachu', set_name: 'Teste Beta'}}},
+				{catalog: 'international', category: 'Trainer', id: 'tsc1-009'},
+			]);
+
+			const stored = await new Promise((resolve, reject) => {
+				const open = indexedDB.open('card-tracker-catalog', 1);
+
+				open.onsuccess = () => {
+					const get = open.result.transaction('responses').objectStore('responses').get('index:cards');
+
+					get.onsuccess = () => {
+						open.result.close();
+						resolve(get.result.data);
+					};
+					get.onerror = () => reject(get.error);
+				};
+				open.onerror = () => reject(open.error);
+			});
+			const pick = (key) => stored[key] && stored[key].set_id;
+
+			return {
+				left: [...await catalog.indexKeysSavedWithoutSet()],
+				sets: {
+					'tsb2-025': pick('international|tsb2-025'),
+					'tsc1-001': pick('international|tsc1-001'),
+					'tsc1-002': pick('international|tsc1-002'),
+					'tsc1-005': pick('international|tsc1-005'),
+					'tsc1-009': pick('international|tsc1-009'),
+				},
+			};
+		}, BASE);
+
+		assert.deepEqual(saved.sets, {
+			'tsb2-025': 'tsb2',
+			'tsc1-001': 'tsc1',
+			'tsc1-002': 'tsz9',
+			'tsc1-005': 'tsc1',
+			'tsc1-009': 'tsc1',
+		}, 'a null set keeps the saved one, a named set stays, and a set-less record is stored with its ID\'s set');
+		assert.deepEqual(saved.left, [], 'no record is left with no set');
 		assert.deepEqual(errors, []);
 		await context.close();
 	});

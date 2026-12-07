@@ -6,7 +6,7 @@
 // from the same 2,208 copies, and a site-data reset fixed it before its
 // data could be read. This is for reading it first next time.
 
-import {cardIndex, catalogFor, catalogLanguage, dexPending, indexKey, savedSetList, savedSetRecord, setIdOfCard, viewingLanguage} from './catalog.js';
+import {cardIndex, catalogFor, catalogLanguage, dexPending, indexKey, indexKeysSavedWithoutSet, savedSetList, savedSetRecord, setIdOfCard, viewingLanguage} from './catalog.js';
 import {setsOwnedCount, setsOwnedIn} from './catalog-views.js';
 import {listCards, ownedBySet} from './collection.js';
 import {errorText, h} from './dom.js';
@@ -126,7 +126,7 @@ export async function ownedSets() {
 // The rows for one set, as [label, value]: what the screen's table shows
 // and Copy sends, line for line.
 export async function setCheckRows({catalog, setId}, {now = Date.now()} = {}) {
-	const [entries, index, bySet] = await Promise.all([listCards(), cardIndex(), ownedBySet()]);
+	const [entries, index, bySet, setless] = await Promise.all([listCards(), cardIndex(), ownedBySet(), indexKeysSavedWithoutSet().catch(() => new Set())]);
 	const lang = ringLanguage(catalog);
 	const listed = (await listedSets(lang)).get(setId) || null;
 	const cards = new Map();
@@ -182,6 +182,11 @@ export async function setCheckRows({catalog, setId}, {now = Date.now()} = {}) {
 	}
 
 	const elsewhere = records.filter(([, record]) => record.set_id !== setId);
+	// Records saved with no set, which the app now reads with the set their
+	// ID gives (js/catalog.js withSet): the fault behind Eric's 32 / 161
+	// for the 30th Celebration (2026-12-07). The next save of the index
+	// stores the set, and the row goes back to 0.
+	const savedWithoutSet = [...cards.keys()].filter((id) => setless.has(indexKey(catalog, id)));
 	const pending = records.filter(([, record]) => dexPending(record));
 	const setOrder = [...namedSets].sort((a, b) => (b[0] === setId) - (a[0] === setId) || b[1] - a[1] || a[0].localeCompare(b[0]));
 
@@ -190,6 +195,7 @@ export async function setCheckRows({catalog, setId}, {now = Date.now()} = {}) {
 		['Cards with no index record', lacking.length ? `${formatCount(lacking.length)}: ${idList(lacking)}` : '0'],
 		['Set the records name', setOrder.length ? setOrder.map(([id, count]) => `${id} (${formatCount(count)})`).join(', ') : 'No records'],
 		['Records naming another set', elsewhere.length ? `${formatCount(elsewhere.length)}: ${idList(elsewhere.map(([id, record]) => `${id} (${record.set_id || 'none'})`))}` : '0'],
+		['Records saved with no set', savedWithoutSet.length ? `${formatCount(savedWithoutSet.length)}: ${idList(savedWithoutSet)}` : '0'],
 		['Pokémon with no Pokédex number', pending.length ? `${formatCount(pending.length)}: ${idList(pending.map(([id]) => id))}` : '0']
 	);
 
