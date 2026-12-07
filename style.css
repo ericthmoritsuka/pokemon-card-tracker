@@ -2867,6 +2867,21 @@ progress {
 	padding: 0;
 }
 
+/* New cards in an automatic binder (js/placeholder-fill.js watchBinderNew): a dot by the
+   Binders icon, red like the Scan dot and outlined in the bar's colour, so
+   it reads in every theme. Inside the tab, so its tap target is unchanged. */
+.tab-dot {
+	background: var(--danger);
+	border: 2px solid var(--surface);
+	border-radius: 999px;
+	height: 12px;
+	left: calc(50% + 6px);
+	pointer-events: none;
+	position: absolute;
+	top: 6px;
+	width: 12px;
+}
+
 .tab-scan[aria-current="page"] .scan-disc {
 	outline: 3px solid var(--tab-mark);
 	outline-offset: 2px;

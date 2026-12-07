@@ -443,6 +443,37 @@ export function binderAdditions(binders, doc, newEntryIds, {cardOf = () => ({})}
 	return out;
 }
 
+// The "N new" marks (Eric, 2026-12-07): per automatic binder, how many
+// live copies created after its seen_at fall into one of its pockets, Main
+// or Other versions, the same copies its "New in" dialog lists
+// (js/binders-view.js showNews). From the document alone, no network. A
+// binder never marked seen counts none (it is marked seen on opening), and
+// a copy that needs a pocket the stored layout does not have yet counts
+// none, as the dialog leaves it out. Returns Map binder id -> count, only
+// the binders with some.
+export function binderNewCounts(binders, doc, {cardOf = () => ({})} = {}) {
+	const out = new Map();
+	const live = ((doc && doc.cards) || []).filter(liveCopy);
+
+	for (const binder of binders || []) {
+		const since = liveCopy(binder) && binder.seen_at ? ms(binder.seen_at) : NaN;
+
+		if (!Number.isFinite(since) || !binder.snapshot) {
+			continue;
+		}
+
+		const ids = live.filter((entry) => ms(entry.created_at) > since).map((entry) => entry.id);
+		const [group] = ids.length ? binderAdditions([binder], doc, ids, {cardOf}) : [];
+		const count = group ? additionCount([group]) : 0;
+
+		if (count) {
+			out.set(binder.id, count);
+		}
+	}
+
+	return out;
+}
+
 // How many different copies the summary names.
 export const additionCount = (groups) => new Set((groups || []).flatMap((group) => group.items.map((item) => item.entryId))).size;
 

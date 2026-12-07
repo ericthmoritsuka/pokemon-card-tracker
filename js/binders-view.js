@@ -22,7 +22,7 @@ import {dropBinderCover, onCoversChange, paintCover, pickCoverImage, sweepCovers
 import {presetFor, presetPicker} from './binder-presets.js';
 import {OVERVIEW_QUERY, SIDEWAYS_QUERY, binderSpread, spreadOfPage} from './binder-spread.js';
 import {dropHand, handCopy, openNewsSheet, takeHand} from './binder-hand.js';
-import {binderNews} from './binder-add.js';
+import {binderAdditions} from './binder-add.js';
 import {offerCardList} from './card-swipe.js';
 import {pocketDrag} from './pocket-drag.js';
 import {
@@ -57,13 +57,13 @@ import {convertDoneText, convertPreview, guessChecklist, handDex, handPicks, lis
 import {FINISHES, cardArt, cardTile, entryFinish, finishBadge, groupFinish, tileArt} from './tile.js';
 import {showTotal, valueButton} from './value-sheet.js';
 import {SearchHint, addToWishlist, searchCards} from './wishlist.js';
-import {addToBinder, undoAddToBinder} from './placeholder-fill.js';
+import {addToBinder, newText, undoAddToBinder, watchBinderNew} from './placeholder-fill.js';
 import {fillPanel} from './fill-view.js';
 import {artworkUrl, handPocketStatus, listPocketStatus, printablePockets} from './placeholder-print.js';
 import {openPlaceholderPrint} from './placeholder-print-view.js';
 import {BLANK, applyListEdits, blankEdit, cardGroups, cardKey, claimIndex, distinctCards, extraKeysOf, extraPagesOf, groupFace, indexAt, layoutWaits, listEditEntries, listEditsOf, listPageCount, moveEdit, parseKey, picksOf, planRefresh, refreshText, ruleKey, shownCopy, skipsOf, sourcesOf, takenFor, withExtraItems, withListEdit} from './binder-rules.js';
 import {filterLabels, ruleSection} from './binder-rule-view.js';
-import {cardItem, loadRuleItems, pokemonItem, rankerFor, sourceChoices, sourceEntries, sourceEntry, sourceText, trayFromChoices, trayFromIds} from './binder-sources.js';
+import {cardItem, copyForm, loadRuleItems, pokemonItem, rankerFor, sourceChoices, sourceEntries, sourceEntry, sourceText, trayFromChoices, trayFromIds} from './binder-sources.js';
 import {formName} from './forms.js';
 import {checklistDex, dexLabel, listLanguages, namesLanguages, pokemonNames, spriteUrl} from './checklists.js';
 import {gapText} from './goals.js';
@@ -927,7 +927,7 @@ export const bindersListView = (root) => bindersScreen(root, MINE);
 
 export const familyBindersView = (root, {userId}) => bindersScreen(root, familySource(userId));
 
-function cover(binder, stats, base) {
+function cover(binder, stats, base, newCount = 0) {
 	const fromList = isGenerated(binder);
 	// A family member's colour comes from their document: only a hex colour
 	// reaches the style attribute.
@@ -940,6 +940,7 @@ function cover(binder, stats, base) {
 	h('span', {class: 'binder-name'}, binder.name),
 	binder.notes ? h('span', {class: 'binder-notes'}, binder.notes) : null,
 	fromList ? h('span', {class: 'binder-from'}, 'From a list') : null,
+	fromList && newCount ? h('span', {class: 'binder-new', 'data-new': String(newCount)}, newText(newCount)) : null,
 	h('span', {class: 'binder-foot'},
 		h('span', null, `${gridText(binder)} · ${plural(binder.page_count, 'page', 'pages')}`),
 		h('span', {'aria-label': `${stats.filled} of ${stats.total} pockets filled`, class: 'binder-fill'}, `${formatCount(stats.filled)} / ${formatCount(stats.total)}`)
@@ -984,6 +985,8 @@ function bindersScreen(root, source) {
 	let name = 'Family member';
 	// The binders shown, by id, for repainting their covers.
 	let shelf = new Map();
+	// New copies per automatic binder (js/placeholder-fill.js watchBinderNew), your own only.
+	let newCounts = new Map();
 
 	if (source.readOnly) {
 		heading.querySelector('h2').textContent = `${name}'s binders`;
@@ -1091,7 +1094,7 @@ function bindersScreen(root, source) {
 
 			wanted += isGenerated(binder) ? 0 : stats.wanted;
 
-			return cover(binder, stats, source.base);
+			return cover(binder, stats, source.base, newCounts.get(binder.id) || 0);
 		});
 
 		body.replaceChildren(
@@ -1105,6 +1108,28 @@ function bindersScreen(root, source) {
 	}
 
 	const stop = source.watch ? source.watch(() => alive && load()) : () => {};
+	// The badges change in place, so a cover is not drawn again for them.
+	const stopNew = source.readOnly ? () => {} : watchBinderNew((counts) => {
+		newCounts = counts;
+
+		for (const node of body.querySelectorAll('.binder-cover')) {
+			const count = counts.get(node.dataset.binder) || 0;
+			const badge = node.querySelector('.binder-new');
+
+			if (!count || !isGenerated(shelf.get(node.dataset.binder) || {})) {
+				badge?.remove();
+			}
+			else if (badge) {
+				badge.dataset.new = String(count);
+				badge.textContent = newText(count);
+			}
+			else {
+				const before = node.querySelector('.binder-foot');
+
+				node.insertBefore(h('span', {class: 'binder-new', 'data-new': String(count)}, newText(count)), before);
+			}
+		}
+	});
 
 	// A cover picture that arrives later (uploaded, or back in reach once
 	// online) is painted on the covers still showing their color.
@@ -1128,6 +1153,7 @@ function bindersScreen(root, source) {
 	return () => {
 		alive = false;
 		stop();
+		stopNew();
 		stopCovers();
 	};
 }
@@ -2245,6 +2271,11 @@ function binderScreen(root, source, id, pageParam) {
 
 			if (!source.readOnly) {
 				gen.busy = refreshList();
+				// From the stored layout, not waiting on the list's read past
+				// NEWS_WAIT_MS: a refresh that settles sooner (online, the
+				// whole list read) shows it on the layout it saved, so a
+				// pocket the list just added has its page right.
+				showNews({after: gen.busy}).catch(() => {});
 			}
 
 			return;
@@ -2369,11 +2400,10 @@ function binderScreen(root, source, id, pageParam) {
 				draw();
 			}
 
-			// The whole list read and the pockets settled: what is new here.
-			// Part read, the pockets read are not all there, so it waits for
-			// a later refresh (a sync, Refresh).
-			if (!loaded.partial && alive && binder && binder.id === binderId) {
-				showNews(stored, plan.snapshot);
+			// A binder that had no layout on opening: what is new now that it
+			// has one. Shown on opening otherwise (newsDone), so never twice.
+			if (alive && binder && binder.id === binderId) {
+				showNews().catch(() => {});
 			}
 		}
 		catch (err) {
@@ -2393,21 +2423,40 @@ function binderScreen(root, source, id, pageParam) {
 
 	// "New in <binder> since you last looked" (Eric, 2026-12-05): the copies
 	// added since the binder's seen_at that its pockets show (Main) or hold
-	// among their other versions, once a screen, after a refresh settled
-	// (snapshot: the layout it worked out, saved or shown). Closing it marks
-	// the binder seen up to when it opened, on every device (seen_at merges
-	// max-wins). A binder never marked seen (made on an older app, or before
-	// this phone's first run) is marked seen now, with no dialog, so nobody
-	// is shown every copy they own. Nothing new: no dialog and no save.
-	function showNews(stored, snapshot) {
-		if (gen.newsDone || source.readOnly || !snapshot || !gen.items) {
+	// among their other versions, once a screen. Worked out from the
+	// document and the binder's stored layout (binderAdditions, as the
+	// scanner's saved line does), with no network read, so it shows on
+	// opening whether the list's refresh reads all, part, or none of the
+	// list, offline included (v153: a checklist counting several languages
+	// often reads only part, and the dialog never came). A copy that needs a
+	// pocket the stored layout does not have yet (pocketFor -1) is not
+	// listed; the refresh that adds the pocket shows it in place. Closing it
+	// marks the binder seen up to when it opened, on every device (seen_at
+	// merges max-wins). A binder never marked seen (made on an older app, or
+	// before this phone's first run) is marked seen now, with no dialog, so
+	// nobody is shown every copy they own. Nothing new: no dialog and no
+	// save. A binder not laid out yet waits for the refresh that lays it out.
+	const NEWS_WAIT_MS = 3000;
+
+	async function showNews({after = null} = {}) {
+		if (gen.newsDone || source.readOnly || !binder || !listMode) {
+			return;
+		}
+
+		const binderId = binder.id;
+
+		if (after) {
+			await Promise.race([after.catch(() => {}), new Promise((resolve) => setTimeout(resolve, NEWS_WAIT_MS))]);
+		}
+		const openedAt = nowIso();
+		const doc = await loadDocument();
+		const stored = liveBinders(doc.binders).find((item) => item.id === binderId);
+
+		if (gen.newsDone || !alive || !binder || binder.id !== binderId || !stored || !stored.snapshot || !Array.isArray(stored.snapshot.keys)) {
 			return;
 		}
 
 		gen.newsDone = true;
-
-		const binderId = stored.id;
-		const openedAt = nowIso();
 
 		if (!stored.seen_at) {
 			markBindersSeen([binderId], openedAt).catch(() => {});
@@ -2415,30 +2464,44 @@ function binderScreen(root, source, id, pageParam) {
 			return;
 		}
 
-		const keys = Array.isArray(snapshot.keys) ? snapshot.keys : [];
-		const news = binderNews(binder, {
-			copiesOf: (key) => (gen.items.get(key) || {}).copies || [],
-			keys,
-			seenAt: stored.seen_at,
-			shownOf: (key, i) => {
-				const state = listState(i, {keys, shown: snapshot.shown});
+		const since = Date.parse(stored.seen_at);
+		const ids = (doc.cards || []).filter((entry) => isLive(entry) && Date.parse(entry.created_at) > since).map((entry) => entry.id);
 
-				return state && state.shown ? state.shown.entry.id : null;
-			},
-		});
-
-		if (!news.main.length && !news.other.length) {
+		if (!ids.length) {
 			return;
 		}
 
-		const row = ({entry, key, page}) => {
-			const item = gen.items.get(key) || fallbackItem(key);
+		// The card facts the way js/placeholder-fill.js additionsNow reads them.
+		const facts = await cardIndex().catch(() => index);
+		const cardOf = (entry) => {
+			const record = facts.get(`${entry.catalog || 'international'}|${entry.card_id}`);
+			const dexIds = (record && record.dex_ids) || [];
 
-			return {name: entryInfo(entry, index, viewing).shown, where: `${item.kind === 'pokemon' ? `${item.number} ${item.name}` : item.name}, page ${page}`};
+			return {dexIds, form: copyForm(entry, facts, dexIds.length ? dexIds : null)};
+		};
+		const [group] = binderAdditions([stored], doc, ids, {cardOf});
+
+		if (!group) {
+			return;
+		}
+
+		if (!gen.names && stored.snapshot.keys.some((key) => key && key.startsWith('dex:'))) {
+			gen.names = await pokemonNames().catch(() => null);
+		}
+
+		if (!alive || !binder || binder.id !== binderId) {
+			return;
+		}
+
+		const byId = new Map(doc.cards.map((entry) => [entry.id, entry]));
+		const row = ({entryId, key, page}) => {
+			const item = (gen.items && gen.items.get(key)) || fallbackItem(key);
+
+			return {name: entryInfo(byId.get(entryId), facts, viewing).shown, where: `${item.kind === 'pokemon' ? `${item.number} ${item.name}` : item.name}, page ${page}`};
 		};
 
 		openNewsSheet({
-			groups: [{binderId, main: news.main.map(row), name: binder.name, other: news.other.map(row)}],
+			groups: [{binderId, main: group.items.filter((item) => item.main).map(row), name: binder.name, other: group.items.filter((item) => !item.main).map(row)}],
 			heads: false,
 			onClose: () => markBindersSeen([binderId], openedAt).catch(() => {}),
 			title: `New in ${binder.name} since you last looked`,
