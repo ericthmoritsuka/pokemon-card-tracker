@@ -3,7 +3,8 @@
 // showNews): opening a checklist's binder after adding cards shows "New in
 // <binder> since you last looked" with Main and Other versions, closing it
 // marks the binder seen so it does not show again, the mark reaches a second
-// phone through the merged document, the first run marks every automatic
+// phone through the merged document, it shows with TCGdex failing or
+// unreachable, the first run marks every automatic
 // binder seen, the card page names the automatic binder's pocket, and the
 // scanner's saved line says which binders the saved copies went into.
 // Headless Chromium at 390 px, TCGdex and PokeAPI faked, Supabase refused.
@@ -253,6 +254,45 @@ describe('new copies in automatic binders', {skip: chromium ? false : 'Playwrigh
 		assert.deepEqual(phone.errors, []);
 		await phone.context.close();
 	});
+
+	// The dialog comes from the document and the stored layout, not the
+	// list's read: TCGdex failing or out of reach after seeding still shows
+	// it (a regional checklist binder often reads only part of its list).
+	const offlineCases = [
+		['answers 503', (route) => route.fulfill({body: '{}', contentType: 'application/json', status: 503}), 'tst1-004', 'other', 'Test Ember · #004 Testmon 4, page 1'],
+		['is unreachable', (route) => route.abort(), 'tst1-004', 'other', 'Test Ember · #004 Testmon 4, page 1'],
+		['answers 503, for a copy into an empty pocket', (route) => route.fulfill({body: '{}', contentType: 'application/json', status: 503}), 'tst1-025', 'main', 'Test Spark · #025 Pikachu, page 1'],
+	];
+
+	for (const [what, fail, cardId, kind, line] of offlineCases) {
+		test(`the dialog shows when TCGdex ${what}`, async () => {
+			const {context, errors, page} = await device();
+
+			await seedLocal(page, docOf(binderOf()));
+			await page.evaluate(async (id) => {
+				await (await import('/pokemon-card-tracker/js/collection.js')).addCards([{card_id: id, catalog: 'international', language: 'en'}]);
+			}, cardId);
+			// Registered last, so it wins over the fake TCGdex.
+			await context.route('https://api.tcgdex.net/**', fail);
+			await page.goto(url('binders/b1'));
+			await page.waitForSelector('#binder-news-sheet[open]', {timeout: 20000});
+			assert.deepEqual(await page.locator(`#binder-news-sheet [data-kind="${kind}"] li`).allTextContents(), [line]);
+			assert.equal(await page.locator(`#binder-news-sheet [data-kind="${kind === 'main' ? 'other' : 'main'}"] li`).count(), 0);
+
+			const before = (await storedBinder(page)).seen_at;
+
+			await page.click('#binder-news-sheet-close');
+			await untilInPage(page, 'the binder marked seen after closing', async (was) => {
+				const doc = await (await import('/pokemon-card-tracker/js/collection.js')).loadDocument();
+
+				return doc.binders.find((one) => one.id === 'b1').seen_at > was;
+			}, {arg: before, timeout: 10000});
+			await page.waitForTimeout(1500);
+			assert.equal(await page.locator('#binder-news-sheet').count(), 0, 'once a screen');
+			assert.deepEqual(errors, []);
+			await context.close();
+		});
+	}
 
 	test('the first run marks every automatic binder seen, so nothing old shows as new', async () => {
 		const {context, errors, page} = await device();
