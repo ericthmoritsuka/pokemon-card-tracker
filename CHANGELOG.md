@@ -15,6 +15,13 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-07 (v153)
+
+- **v153:** Ver na Liga opens 30th Classic Collection cards. `9bf0d74` `3252838`
+  - Fixed: Liga files each of the 30 cards under the number of the print it reprints, over 30, so
+    Crobat G is `Crobat G (047/30)`. The link searched TCGdex's place in the set, `011/030`, and
+    found nothing. `js/liga.js` keeps the 30 original numbers, which TCGdex does not carry.
+
 ### 2026-12-05 (store script v9)
 
 - **Store script v9** (`supabase/store-hardening.sql`, run by Eric on 2026-12-05, "store ok"). `7c4b617` `2484778` `4ecc758` `0d6e429` `9d19f73` `f4cae8d`
