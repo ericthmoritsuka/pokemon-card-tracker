@@ -2907,7 +2907,9 @@ export function shopView(root) {
 			const old = index.get(indexKey('international', id));
 			const local = (old && old.localizations && old.localizations[lang]) || {};
 
-			return {catalog: 'international', id, localizations: {[lang]: {...local, image, lang, name: local.name || name, set_name: local.set_name || setName}}};
+			// With its set, so a card the index did not hold yet is not
+			// saved with none (2026-12-07).
+			return {catalog: 'international', id, localizations: {[lang]: {...local, image, lang, name: local.name || name, set_name: local.set_name || setName}}, set_id: (old && old.set_id) || setIdOfCard(id)};
 		});
 
 		index = await saveToCardIndex(records);

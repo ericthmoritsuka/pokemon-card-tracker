@@ -1582,9 +1582,10 @@ export async function ownedBySet() {
 		// A copy this phone's index has no record of yet (it came by sync,
 		// and My Cards has not read its card) still counts, under the set
 		// its ID begins with (TCGdex IDs are <set id>-<number>), as a family
-		// member's cards do (js/catalog-views.js ownedBySetFrom).
+		// member's cards do (js/catalog-views.js ownedBySetFrom). So does a
+		// record saved with no set (2026-12-07, js/catalog.js withSet).
 		const cut = String(entry.card_id || '').lastIndexOf('-');
-		const setId = record ? record.set_id : cut > 0 ? entry.card_id.slice(0, cut) : null;
+		const setId = (record && record.set_id) || (cut > 0 ? entry.card_id.slice(0, cut) : null);
 
 		if (!setId) {
 			continue;

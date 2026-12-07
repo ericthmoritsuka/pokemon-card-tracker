@@ -762,11 +762,40 @@ const INDEX_KEY = 'index:cards';
 
 export const indexKey = (catalog, cardId) => `${catalog}|${cardId}`;
 
-const readIndex = async () => {
+// A record saved with no set takes the set its ID begins with (TCGdex IDs
+// are <set id>-<number>). A details or picture pass that reached a card
+// before any screen had read it saved such a record, and nothing ever
+// filled the set in: on 2026-12-07, 115 of Eric's 147 30th Celebration
+// records on his phone, so the Sets ring read 32 / 161 where the computer
+// read 147 (as a Realme's 57 / 161 on 2026-11-20). Read and write both
+// fill it, so every reader sees a set and the next save keeps it.
+const withSet = (record) => {
+	if (!record || record.set_id || record.catalog === 'custom') {
+		return record;
+	}
+
+	const setId = setIdOfCard(record.id);
+
+	return setId ? {...record, set_id: setId} : record;
+};
+
+// The stored records, as saved: what Phone check's set check reads to
+// show the records saved with no set.
+const readStoredIndex = async () => {
 	const hit = await cacheGet(INDEX_KEY);
 
-	return new Map(Object.entries((hit && hit.data) || {}));
+	return (hit && hit.data) || {};
 };
+
+const readIndex = async () => new Map(Object.entries(await readStoredIndex()).map(([key, record]) => [key, withSet(record)]));
+
+// The keys of the index records saved with no set, which cardIndex reads
+// with the set their card ID gives.
+export async function indexKeysSavedWithoutSet() {
+	const stored = await readStoredIndex();
+
+	return new Set(Object.keys(stored).filter((key) => stored[key] && !stored[key].set_id && stored[key].catalog !== 'custom'));
+}
 
 // The index is read from IndexedDB once per page and kept here, since
 // parsing it whole took about 200 ms at 1,600 records on a slow phone and
@@ -805,9 +834,17 @@ export function saveToCardIndex(records) {
 			const key = indexKey(record.catalog, record.id);
 			const old = index.get(key);
 
-			index.set(key, old
+			const merged = old
 				? {...old, ...record, localizations: {...old.localizations, ...record.localizations}}
-				: record);
+				: record;
+
+			// A record that comes with no set (null or left out) never
+			// erases the one the index holds.
+			if (old && old.set_id && !merged.set_id) {
+				merged.set_id = old.set_id;
+			}
+
+			index.set(key, withSet(merged));
 		}
 
 		await cachePut(INDEX_KEY, Object.fromEntries(index));
@@ -957,10 +994,12 @@ export async function setDetails({catalog, ids = new Set(), setId}, {now = Date.
 	}
 }
 
-// The index records a set's details add for the owned cards in it.
-export const detailRecords = ({catalog, ids}, details) => [...ids]
+// The index records a set's details add for the owned cards in it, each
+// with its set, so a card the index did not hold yet is not saved with
+// none (2026-12-07).
+export const detailRecords = ({catalog, ids, setId}, details) => [...ids]
 	.filter((id) => details && details[id])
-	.map((id) => ({catalog, id, ...details[id]}));
+	.map((id) => ({catalog, id, set_id: setId || setIdOfCard(id), ...details[id]}));
 
 // The detail records that would change the index: a record whose fields
 // it already holds as they are is left out, so a pass that reads only
