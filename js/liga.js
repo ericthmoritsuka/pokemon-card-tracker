@@ -62,11 +62,14 @@ const isMcDonalds2023 = (setId, setName) => setId === '2023sv' || (typeof setNam
 // 2026-12-07). TCGdex does not carry the original number. Each one was
 // matched on TCGdex by name, illustrator, HP, and attacks, and the numbers
 // rise with TCGdex's order, which settles the reprints that match two prints.
+// Reprints that share an original number take a letter in TCGdex's order:
+// Liga's Genesect-EX is "Genesect-EX (011b/30)" (Eric, 2026-12-07), so
+// Metagross is 011a, and the three 106s are 106a, 106b, and 106c.
 export const CLASSIC_30TH = Object.freeze({
 	'001': '004', // Charizard, Base Set 4/102
 	'002': '005', // Delcatty, Ruby & Sapphire 5/109
-	'003': '011', // Metagross δ, Delta Species 11/113
-	'004': '011', // Genesect-EX, Plasma Blast 11/101
+	'003': '011a', // Metagross δ, Delta Species 11/113
+	'004': '011b', // Genesect-EX, Plasma Blast 11/101
 	'005': '018', // Misty, Gym Heroes 18/132
 	'006': '019', // Dark Tyranitar, Team Rocket Returns 19/109
 	'007': '025', // Sneasel, Neo Genesis 25/111
@@ -84,9 +87,9 @@ export const CLASSIC_30TH = Object.freeze({
 	'019': '099', // Darkrai & Cresselia LEGEND (top), HS Triumphant 99/102
 	'020': '100', // Darkrai & Cresselia LEGEND (bottom), HS Triumphant 100/102
 	'021': '101', // N, Noble Victories 101/101
-	'022': '106', // Palkia, Great Encounters 106/106
-	'023': '106', // M Gardevoir EX, Primal Clash 106/160
-	'024': '106', // Shining Celebi, Neo Destiny 106/105
+	'022': '106a', // Palkia, Great Encounters 106/106
+	'023': '106b', // M Gardevoir EX, Primal Clash 106/160
+	'024': '106c', // Shining Celebi, Neo Destiny 106/105
 	'025': '108', // Scizor ex, Unseen Forces 108/115
 	'026': '114', // Mew VMAX, Fusion Strike 114/264
 	'027': '123', // Arceus VSTAR, Brilliant Stars 123/172
