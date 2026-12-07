@@ -15,6 +15,20 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-07 (v154)
+
+- **v154:** the New in list always shows, new cards are marked, and Sets counts every card. `3339c0c` `4c15d97` `4c83ffe` `b8df480` `bf228e0` `324e1a3`
+  - Fixed: opening an automatic binder lists the cards added since `seen_at` from the document and
+    the stored layout (`binderAdditions`), so it shows offline and when the list's read is partial
+    or fails. Before, `showNews` ran only after a full catalog read, and Eric's extra Solgaleo in
+    the Alola binder never showed.
+  - Added: an "N new" pill on automatic binder covers and a dot on the Binders tab, counted by
+    `binderNewCounts` (`js/placeholder-fill.js` `watchBinderNew`), until the binder is marked seen.
+  - Fixed: Sets read 32 / 161 for the 30th Celebration on Eric's phone (147 on the computer)
+    because 115 card-index records were saved with no `set_id` by the details and Shop picture
+    passes. `js/catalog.js` `withSet` fills the set from the card ID on read and save, a save keeps
+    an old set over null, and Phone check's set check gains a "Records saved with no set" row.
+
 ### 2026-12-07 (v153)
 
 - **v153:** Ver na Liga opens 30th Classic Collection cards. `9bf0d74` `3252838` `21429c8` `06a6204`
