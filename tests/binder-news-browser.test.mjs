@@ -6,7 +6,8 @@
 // phone through the merged document, it shows with TCGdex failing or
 // unreachable, the first run marks every automatic
 // binder seen, the card page names the automatic binder's pocket, and the
-// scanner's saved line says which binders the saved copies went into.
+// scanner's saved line says which binders the saved copies went into, and
+// a binder's cover and the Binders tab mark new copies until seen.
 // Headless Chromium at 390 px, TCGdex and PokeAPI faked, Supabase refused.
 // Invented data.
 //
@@ -293,6 +294,36 @@ describe('new copies in automatic binders', {skip: chromium ? false : 'Playwrigh
 			await context.close();
 		});
 	}
+
+	test('adding a copy marks the binder "1 new" and dots the Binders tab without a reload; closing its dialog clears both', async () => {
+		const {context, errors, page} = await device();
+
+		await seedLocal(page, docOf(binderOf()));
+		await page.goto(url('binders'));
+		await page.waitForSelector('.binder-cover[data-binder="b1"]', {timeout: 20000});
+		await page.waitForTimeout(1500);
+		assert.equal(await page.locator('.binder-new').count(), 0, 'nothing new yet');
+		assert.equal(await page.locator('#binders-dot').count(), 0);
+		await page.evaluate(async () => {
+			await (await import('/pokemon-card-tracker/js/collection.js')).addCards([{card_id: 'tst1-004', catalog: 'international', language: 'en'}]);
+		});
+		await page.waitForSelector('.binder-cover[data-binder="b1"] .binder-new', {timeout: 10000});
+		assert.equal(await page.locator('.binder-cover[data-binder="b1"] .binder-new').textContent(), '1 new');
+		await page.waitForSelector('.tabs a[data-tab="binders"] #binders-dot', {timeout: 10000});
+		assert.equal(await page.locator('.tabs a[data-tab="binders"]').getAttribute('aria-label'), 'Binders, new cards in a binder');
+
+		await page.click('.binder-cover[data-binder="b1"]');
+		await page.waitForSelector('#binder-news-sheet[open]', {timeout: 20000});
+		await page.click('#binder-news-sheet-close');
+		await page.waitForSelector('#binders-dot', {state: 'detached', timeout: 10000});
+		await page.goto(url('binders'));
+		await page.waitForSelector('.binder-cover[data-binder="b1"]', {timeout: 20000});
+		await page.waitForTimeout(2000);
+		assert.equal(await page.locator('.binder-new').count(), 0, 'seen, so no badge');
+		assert.equal(await page.locator('#binders-dot').count(), 0, 'seen, so no dot');
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
 
 	test('the first run marks every automatic binder seen, so nothing old shows as new', async () => {
 		const {context, errors, page} = await device();

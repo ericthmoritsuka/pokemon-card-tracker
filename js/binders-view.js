@@ -57,7 +57,7 @@ import {convertDoneText, convertPreview, guessChecklist, handDex, handPicks, lis
 import {FINISHES, cardArt, cardTile, entryFinish, finishBadge, groupFinish, tileArt} from './tile.js';
 import {showTotal, valueButton} from './value-sheet.js';
 import {SearchHint, addToWishlist, searchCards} from './wishlist.js';
-import {addToBinder, undoAddToBinder} from './placeholder-fill.js';
+import {addToBinder, newText, undoAddToBinder, watchBinderNew} from './placeholder-fill.js';
 import {fillPanel} from './fill-view.js';
 import {artworkUrl, handPocketStatus, listPocketStatus, printablePockets} from './placeholder-print.js';
 import {openPlaceholderPrint} from './placeholder-print-view.js';
@@ -927,7 +927,7 @@ export const bindersListView = (root) => bindersScreen(root, MINE);
 
 export const familyBindersView = (root, {userId}) => bindersScreen(root, familySource(userId));
 
-function cover(binder, stats, base) {
+function cover(binder, stats, base, newCount = 0) {
 	const fromList = isGenerated(binder);
 	// A family member's colour comes from their document: only a hex colour
 	// reaches the style attribute.
@@ -940,6 +940,7 @@ function cover(binder, stats, base) {
 	h('span', {class: 'binder-name'}, binder.name),
 	binder.notes ? h('span', {class: 'binder-notes'}, binder.notes) : null,
 	fromList ? h('span', {class: 'binder-from'}, 'From a list') : null,
+	fromList && newCount ? h('span', {class: 'binder-new', 'data-new': String(newCount)}, newText(newCount)) : null,
 	h('span', {class: 'binder-foot'},
 		h('span', null, `${gridText(binder)} · ${plural(binder.page_count, 'page', 'pages')}`),
 		h('span', {'aria-label': `${stats.filled} of ${stats.total} pockets filled`, class: 'binder-fill'}, `${formatCount(stats.filled)} / ${formatCount(stats.total)}`)
@@ -984,6 +985,8 @@ function bindersScreen(root, source) {
 	let name = 'Family member';
 	// The binders shown, by id, for repainting their covers.
 	let shelf = new Map();
+	// New copies per automatic binder (js/placeholder-fill.js watchBinderNew), your own only.
+	let newCounts = new Map();
 
 	if (source.readOnly) {
 		heading.querySelector('h2').textContent = `${name}'s binders`;
@@ -1091,7 +1094,7 @@ function bindersScreen(root, source) {
 
 			wanted += isGenerated(binder) ? 0 : stats.wanted;
 
-			return cover(binder, stats, source.base);
+			return cover(binder, stats, source.base, newCounts.get(binder.id) || 0);
 		});
 
 		body.replaceChildren(
@@ -1105,6 +1108,28 @@ function bindersScreen(root, source) {
 	}
 
 	const stop = source.watch ? source.watch(() => alive && load()) : () => {};
+	// The badges change in place, so a cover is not drawn again for them.
+	const stopNew = source.readOnly ? () => {} : watchBinderNew((counts) => {
+		newCounts = counts;
+
+		for (const node of body.querySelectorAll('.binder-cover')) {
+			const count = counts.get(node.dataset.binder) || 0;
+			const badge = node.querySelector('.binder-new');
+
+			if (!count || !isGenerated(shelf.get(node.dataset.binder) || {})) {
+				badge?.remove();
+			}
+			else if (badge) {
+				badge.dataset.new = String(count);
+				badge.textContent = newText(count);
+			}
+			else {
+				const before = node.querySelector('.binder-foot');
+
+				node.insertBefore(h('span', {class: 'binder-new', 'data-new': String(count)}, newText(count)), before);
+			}
+		}
+	});
 
 	// A cover picture that arrives later (uploaded, or back in reach once
 	// online) is painted on the covers still showing their color.
@@ -1128,6 +1153,7 @@ function bindersScreen(root, source) {
 	return () => {
 		alive = false;
 		stop();
+		stopNew();
 		stopCovers();
 	};
 }
@@ -2244,9 +2270,12 @@ function binderScreen(root, source, id, pageParam) {
 			}
 
 			if (!source.readOnly) {
-				// From the stored layout, not waiting on the list's read.
-				showNews().catch(() => {});
 				gen.busy = refreshList();
+				// From the stored layout, not waiting on the list's read past
+				// NEWS_WAIT_MS: a refresh that settles sooner (online, the
+				// whole list read) shows it on the layout it saved, so a
+				// pocket the list just added has its page right.
+				showNews({after: gen.busy}).catch(() => {});
 			}
 
 			return;
@@ -2407,12 +2436,18 @@ function binderScreen(root, source, id, pageParam) {
 	// before this phone's first run) is marked seen now, with no dialog, so
 	// nobody is shown every copy they own. Nothing new: no dialog and no
 	// save. A binder not laid out yet waits for the refresh that lays it out.
-	async function showNews() {
+	const NEWS_WAIT_MS = 3000;
+
+	async function showNews({after = null} = {}) {
 		if (gen.newsDone || source.readOnly || !binder || !listMode) {
 			return;
 		}
 
 		const binderId = binder.id;
+
+		if (after) {
+			await Promise.race([after.catch(() => {}), new Promise((resolve) => setTimeout(resolve, NEWS_WAIT_MS))]);
+		}
 		const openedAt = nowIso();
 		const doc = await loadDocument();
 		const stored = liveBinders(doc.binders).find((item) => item.id === binderId);

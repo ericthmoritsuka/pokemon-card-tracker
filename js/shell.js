@@ -216,6 +216,8 @@ function drawTabs() {
 			tab.removeAttribute('aria-current');
 		}
 	}
+
+	drawBindersDot();
 }
 
 // Unsaved tray cards (plans/design-review.md, "A draft resumes"): a count
@@ -257,6 +259,39 @@ function drawScanDot({count = 0, page = 0} = {}) {
 	const said = [count ? `${formatCount(count)} unsaved ${count === 1 ? 'card' : 'cards'} in the tray` : null, page ? 'a binder page to place' : null].filter(Boolean).join(' and ');
 
 	tab.setAttribute('aria-label', `Scan, ${said}`);
+}
+
+// New copies in an automatic binder (js/placeholder-fill.js watchBinderNew): a dot on the
+// Binders tab while any has some, and the tab's name says so. Not in a
+// family member's lens, where the tab opens their binders.
+let binderNewCount = 0;
+
+function drawBindersDot() {
+	const tab = document.querySelector('.tabs a[data-tab="binders"]');
+
+	if (!tab) {
+		return;
+	}
+
+	let dot = document.getElementById('binders-dot');
+	const show = binderNewCount > 0 && !lens;
+
+	if (!show) {
+		if (dot) {
+			dot.remove();
+		}
+
+		tab.removeAttribute('aria-label');
+
+		return;
+	}
+
+	if (!dot) {
+		dot = h('span', {'aria-hidden': 'true', class: 'tab-dot', id: 'binders-dot'});
+		tab.append(dot);
+	}
+
+	tab.setAttribute('aria-label', 'Binders, new cards in a binder');
 }
 
 // --------------------------------------------------- the "Mine" switcher
@@ -821,6 +856,13 @@ export function startShell() {
 	loadShopOwner();
 	watchOrders();
 	drawOffline();
+	// After the first screen, so the count never holds up the Cards screen.
+	setTimeout(() => {
+		import('./placeholder-fill.js').then(({watchBinderNew}) => watchBinderNew((counts) => {
+			binderNewCount = counts.size;
+			drawBindersDot();
+		})).catch(() => {});
+	}, 1000);
 	// A save that lands first knows better than this read.
 	draftCount().then((waiting) => {
 		if (!draftSaved) {

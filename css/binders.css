@@ -894,6 +894,19 @@ button.bt-fill {
 	padding: 1px var(--space-2);
 }
 
+/* "N new" on an automatic binder's cover (js/placeholder-fill.js watchBinderNew): the app's red
+   count pill (.scan-dot), white on red in every theme and every cover. */
+.binder-new {
+	align-self: flex-start;
+	background: var(--danger);
+	border-radius: var(--radius-pill);
+	color: #ffffff;
+	font-size: 0.7rem;
+	font-variant-numeric: tabular-nums;
+	font-weight: 700;
+	padding: 1px var(--space-2);
+}
+
 .new-binder-kind {
 	grid-template-columns: repeat(2, 1fr);
 	margin: var(--space-2) 0;
