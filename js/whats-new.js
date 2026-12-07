@@ -21,6 +21,14 @@ import {toast} from './shell.js';
 // Newest first. items are short sentences, three or four per release.
 export const RELEASES = [
 	{
+		date: '2026-12-07',
+		items: [
+			'Ver na Liga now opens the 30th Classic Collection cards, which Liga files under the number of the card each one reprints, such as Crobat G (047/30).',
+			'Before, the link searched by the card\'s place in the collection, 011/030, and Liga found nothing.',
+		],
+		version: 'v153',
+	},
+	{
 		date: '2026-12-05',
 		items: [
 			'In binders, a Japanese or Korean print shows its English name first, with the original in parentheses, such as Aerodactyl (プテラ).',
