@@ -1,7 +1,7 @@
 // Unit tests for new copies in automatic binders (js/binder-add.js; Eric,
 // 2026-12-05): the summary after a save (binderAdditions, additionsText),
 // the "New in" dialog's list (binderNews), the card page's places
-// (autoPlaces), and seen_at merging max-wins (js/merge.js). Plain Node;
+// (autoPlaces), the "N new" marks (binderNewCounts), and seen_at merging max-wins (js/merge.js). Plain Node;
 // invented data only.
 //
 // Run: node --test tests/binder-news.test.mjs
@@ -13,7 +13,7 @@ import {describe, test} from 'node:test';
 globalThis.window = globalThis.window || globalThis;
 globalThis.addEventListener = globalThis.addEventListener || (() => {});
 
-const {additionsText, autoPlaces, binderAdditions, binderNews} = await import('../js/binder-add.js');
+const {additionsText, autoPlaces, binderAdditions, binderNewCounts, binderNews} = await import('../js/binder-add.js');
 const {mergeEntry, stampEntry} = await import('../js/merge.js');
 
 const at = (minute) => `2026-12-05T10:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -166,5 +166,24 @@ describe('seen_at merges max-wins', () => {
 
 		assert.equal(merged.seen_at, at(1));
 		assert.equal(merged.name, 'Renamed');
+	});
+});
+
+describe('the "N new" marks', () => {
+	test('count the copies created after seen_at that fall into a pocket, Main or Other versions, once each', () => {
+		const seen = {seen_at: at(5)};
+		const doc = {
+			binders: [{...kanto, ...seen}, {...favorites, ...seen}, {...favorites, id: 'never', seen_at: undefined}, hand],
+			cards: [copy('old-char', 'base-004'), copy('old-pika', 'sv01-025', {created_at: at(4)}), copy('pika', 'sv01-025', {created_at: at(6)}), copy('char', 'sv01-004', {created_at: at(7)}), copy('mew2', 'xy-150', {created_at: at(8)}), copy('gone', 'sv01-025', {created_at: at(9), deleted_at: at(9)})],
+			goals,
+		};
+
+		assert.deepEqual([...binderNewCounts(doc.binders, doc, {cardOf})], [['kanto', 2], ['fav', 2]], 'Mewtwo has no pocket, a deleted copy and one older than seen_at do not count, a binder never seen counts none');
+	});
+
+	test('a binder seen after the copies counts none', () => {
+		const doc = {binders: [{...kanto, seen_at: at(30)}], cards: [copy('pika', 'sv01-025', {created_at: at(6)})], goals};
+
+		assert.equal(binderNewCounts(doc.binders, doc, {cardOf}).size, 0);
 	});
 });

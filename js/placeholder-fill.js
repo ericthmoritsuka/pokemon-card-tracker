@@ -58,11 +58,11 @@
 // stamp per binder, and put back by restorePlaceholders, only where a
 // pocket still holds the copy it was given.
 
-import {addCards, isLive, loadDocument, readMeta} from './collection.js';
+import {addCards, isLive, loadDocument, onChange, readMeta} from './collection.js';
 import {addToTray, fillPlaceholders, handBinders, isGenerated, isPokemonWant, liveBinders, placeScanned, placements, slotsOf, sortBinders, stagedOf, takeFromTray, unplaceScanned} from './binders.js';
 import {copyOrder} from './binder-rules.js';
 import {copyForm, rankerFor} from './binder-sources.js';
-import {additionsText, binderAdditions} from './binder-add.js';
+import {additionsText, binderAdditions, binderNewCounts} from './binder-add.js';
 import {cardIndex} from './catalog.js';
 import {resolveOwned} from './checklists.js';
 import {gotWishes, planGot, ungotWishes} from './wishlist.js';
@@ -462,19 +462,85 @@ export async function additionsNow(entryIds) {
 		}
 
 		const [doc, index] = await Promise.all([loadDocument(), cardIndex().catch(() => new Map())]);
-		const cardOf = (entry) => {
-			const record = index.get(`${entry.catalog || 'international'}|${entry.card_id}`);
-			const dexIds = (record && record.dex_ids) || [];
 
-			return {dexIds, form: copyForm(entry, index, dexIds.length ? dexIds : null)};
-		};
-
-		return binderAdditions(sortBinders(doc.binders || []), doc, ids, {cardOf});
+		return binderAdditions(sortBinders(doc.binders || []), doc, ids, {cardOf: cardFacts(index)});
 	}
 	catch {
 		return [];
 	}
 }
+
+// The card facts binderAdditions places a copy by, from the card index.
+const cardFacts = (index) => (entry) => {
+	const record = index.get(`${entry.catalog || 'international'}|${entry.card_id}`);
+	const dexIds = (record && record.dex_ids) || [];
+
+	return {dexIds, form: copyForm(entry, index, dexIds.length ? dexIds : null)};
+};
+
+// The lasting marks for new copies in automatic binders (Eric, 2026-12-07):
+// an "N new" badge on a binder's cover in the Binders list, and a dot on
+// the Binders tab while any binder has some, because the save toast's one
+// line is easy to miss. Both count the copies the binder's "New in" dialog
+// lists (js/binder-add.js binderNewCounts), from the document and the card
+// index on the phone, no network, and both go away when the binder is
+// marked seen (closing that dialog, or a sync bringing a later seen_at from
+// another phone).
+//
+// Cheap: worked out once on the first watch and again a moment after the
+// document changes (any add, a merge from a sync), never on a render; every
+// watcher gets the last counts at once. Only the person's own document:
+// family views show neither mark.
+
+const NEW_WAIT_MS = 400;
+
+const newWatchers = new Set();
+let newCounts = new Map();
+let newStarted = false;
+let newTimer = null;
+let newAsked = 0;
+
+async function newWork() {
+	const ticket = ++newAsked;
+
+	try {
+		const [doc, index] = await Promise.all([loadDocument(), cardIndex().catch(() => new Map())]);
+		const next = binderNewCounts(liveBinders(doc.binders || []), doc, {cardOf: cardFacts(index)});
+
+		if (ticket === newAsked) {
+			newCounts = next;
+			newWatchers.forEach((watcher) => watcher(newCounts));
+		}
+	}
+	catch {
+		// The marks stay as they were; the next change tries again.
+	}
+}
+
+function newLater() {
+	clearTimeout(newTimer);
+	newTimer = setTimeout(newWork, NEW_WAIT_MS);
+}
+
+// watcher(Map binder id -> count) now with the last counts, and after each
+// change. Returns the unsubscribe.
+export function watchBinderNew(watcher) {
+	newWatchers.add(watcher);
+
+	if (!newStarted) {
+		newStarted = true;
+		onChange(newLater);
+		newWork();
+	}
+	else {
+		watcher(newCounts);
+	}
+
+	return () => newWatchers.delete(watcher);
+}
+
+// The text of a cover's badge: "1 new", "12 new".
+export const newText = (count) => `${count} new`;
 
 // What a path that adds copies says about it: "3 cards went into binders.",
 // "1 wish moved to Got it.", and which automatic binders they fall into
