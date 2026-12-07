@@ -23,6 +23,15 @@ export const RELEASES = [
 	{
 		date: '2026-12-07',
 		items: [
+			'Opening an automatic binder now always lists the cards added since you last looked, even offline or when a list loads only in part.',
+			'An automatic binder with new cards shows "N new" on its cover, and a red dot on the Binders tab means some binder has new cards. Both go away once you have looked.',
+			'Sets now counts every card you own in a set. On some phones a set such as the 30th Celebration showed fewer, like 32 of 161.',
+		],
+		version: 'v154',
+	},
+	{
+		date: '2026-12-07',
+		items: [
 			'Ver na Liga now opens the 30th Classic Collection cards, which Liga files under the number of the card each one reprints, such as Crobat G (047/30).',
 			'Before, the link searched by the card\'s place in the collection, 011/030, and Liga found nothing.',
 		],
