@@ -2856,6 +2856,11 @@ use.
   does not extend to `RC`.
 - McDonald's Collection 2023 (TCGdex `2023sv`) pads both sides to three digits: `Cetitan (005/015)`,
   though TCGdex gives `5` and `15`. Other McDonald's years are unchecked and keep the general rule.
+- The 30th Classic Collection (TCGdex `30th-c`, Liga edition `30C-C`) is filed under each
+  reprint's original number, three digits, over 30: TCGdex's `011` Crobat G is
+  `Crobat G (047/30)` (Eric, 2026-12-07). TCGdex does not carry the original number, so
+  `js/liga.js` keeps a table of all 30, matched on TCGdex by name, illustrator, HP, and attacks.
+  Only Crobat G has been checked on Liga.
 - Liga also has letter-suffixed numbers such as `019a/170` and `048K/069` for prints outside the
   international sets; these are not generated.
 

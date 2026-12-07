@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {after, before, describe, test} from 'node:test';
 
-import {isPromoSet, ligaName, ligaQuery, ligaUrl} from '../js/liga.js';
+import {CLASSIC_30TH, isPromoSet, ligaName, ligaQuery, ligaUrl} from '../js/liga.js';
 import {fakeRates} from './fake-rates.mjs';
 
 const SEARCH = 'https://www.ligapokemon.com.br/?view=cards/search&card=';
@@ -181,6 +181,28 @@ describe('numbering rules checked on 2026-10-05', () => {
 		assert.equal(ligaQuery({localId: '5', name: 'Cetitan', official: 15, setId: '2023sv', setName: 'McDonald\'s Collection 2023'}), 'Cetitan (005/015)');
 		assert.equal(ligaQuery({localId: '5', name: 'Cetitan', official: 15, setName: 'McDonald\'s Collection 2023'}), 'Cetitan (005/015)', 'matched by name too');
 		assert.equal(ligaQuery({localId: '5', name: 'Pikachu', official: 12, setId: '2016xy', setName: 'McDonald\'s Collection 2016'}), 'Pikachu (5/12)', 'other years are unchanged');
+	});
+
+	test('30th Classic Collection uses the original print\'s number over an unpadded 30', () => {
+		const classic = (localId, name) => ligaQuery({localId, name, official: 30, setId: '30th-c', setName: '30th Classic Collection'});
+
+		// Eric's link, 2026-12-07: Liga's Crobat G is "Crobat G (047/30)", edition 30C-C.
+		assert.equal(classic('011', 'Crobat G'), 'Crobat G (047/30)');
+		assert.equal(cardParam(ligaUrl({localId: '011', name: 'Crobat G', official: 30, setId: '30th-c'})), 'Crobat G (047/30)');
+		assert.equal(classic('001', 'Charizard'), 'Charizard (004/30)');
+		assert.equal(classic('004', 'Genesect EX'), 'Genesect-EX (011/30)');
+		assert.equal(classic('030', 'Magikarp'), 'Magikarp (203/30)');
+		assert.equal(classic('031', 'Nobody'), null, 'a card the table lacks gets no query');
+		assert.equal(ligaQuery({localId: '011', name: 'Crobat G', official: 30, setId: '30th-c', setName: 'Coleção Clássica de 30 Anos'}), 'Crobat G (047/30)', 'the Portuguese set name changes nothing');
+	});
+
+	test('the 30th Classic table covers 001 to 030 with three-digit numbers that never fall', () => {
+		const keys = Object.keys(CLASSIC_30TH);
+		const values = Object.values(CLASSIC_30TH);
+
+		assert.deepEqual(keys, Array.from({length: 30}, (_, i) => String(i + 1).padStart(3, '0')));
+		assert.ok(values.every((value) => /^\d{3}$/.test(value)));
+		assert.ok(values.every((value, i) => i === 0 || Number(value) >= Number(values[i - 1])));
 	});
 
 	test('a zero-padded number pads the total: Paldean Fates', () => {

@@ -55,6 +55,46 @@ const isRadiantCollection = (setId, localId) => setId === 'g1' && /^RC\d/.test(l
 // count of 15.
 const isMcDonalds2023 = (setId, setName) => setId === '2023sv' || (typeof setName === 'string' && /McDonald/i.test(setName) && /2023/.test(setName));
 
+// The 30th Classic Collection (TCGdex 30th-c, Liga edition 30C-C): TCGdex
+// numbers its 30 cards 001 to 030, but Liga files each under the number of
+// the print it reprints, three digits, over the set's 30. Crobat G is TCGdex
+// 011 and Liga's "Crobat G (047/30)", after Platinum's 47/127 (Eric,
+// 2026-12-07). TCGdex does not carry the original number. Each one was
+// matched on TCGdex by name, illustrator, HP, and attacks, and the numbers
+// rise with TCGdex's order, which settles the reprints that match two prints.
+export const CLASSIC_30TH = Object.freeze({
+	'001': '004', // Charizard, Base Set 4/102
+	'002': '005', // Delcatty, Ruby & Sapphire 5/109
+	'003': '011', // Metagross δ, Delta Species 11/113
+	'004': '011', // Genesect-EX, Plasma Blast 11/101
+	'005': '018', // Misty, Gym Heroes 18/132
+	'006': '019', // Dark Tyranitar, Team Rocket Returns 19/109
+	'007': '025', // Sneasel, Neo Genesis 25/111
+	'008': '033', // Pikachu & Zekrom GX, Team Up 33/181
+	'009': '041', // Greninja BREAK, BREAKpoint 41/122
+	'010': '043', // Uxie, Legends Awakened 43/146
+	'011': '047', // Crobat G, Platinum 47/127
+	'012': '050', // Raikou, Vivid Voltage 50/185
+	'013': '057', // Buzzwole GX, Crimson Invasion 57/111
+	'014': '058', // Pikachu, Base Set 58/102
+	'015': '069', // Erika's Jigglypuff, Gym Challenge 69/132
+	'016': '085', // Rayquaza-EX, Dragons Exalted 85/124
+	'017': '089', // Solgaleo GX, Sun & Moon 89/149
+	'018': '094', // Gengar, HS Triumphant 94/102
+	'019': '099', // Darkrai & Cresselia LEGEND (top), HS Triumphant 99/102
+	'020': '100', // Darkrai & Cresselia LEGEND (bottom), HS Triumphant 100/102
+	'021': '101', // N, Noble Victories 101/101
+	'022': '106', // Palkia, Great Encounters 106/106
+	'023': '106', // M Gardevoir EX, Primal Clash 106/160
+	'024': '106', // Shining Celebi, Neo Destiny 106/105
+	'025': '108', // Scizor ex, Unseen Forces 108/115
+	'026': '114', // Mew VMAX, Fusion Strike 114/264
+	'027': '123', // Arceus VSTAR, Brilliant Stars 123/172
+	'028': '138', // Zacian V, Sword & Shield 138/202
+	'029': '149', // Lugia, Aquapolis 149/147
+	'030': '203', // Magikarp, Paldea Evolved 203/193
+});
+
 const pad3 = (text) => (/^\d+$/.test(text) ? text.padStart(3, '0') : text);
 
 // "Charizard-GX (20/147)": the English name, then TCGdex's localId over the
@@ -91,6 +131,14 @@ export function ligaQuery({catalog, localId, name, official, setId, setName} = {
 
 	if (isRadiantCollection(setId, localId)) {
 		return `${liga} (${localId}/${official})`;
+	}
+
+	// The total stays unpadded, "047/30". A card the table lacks gets no
+	// query, since TCGdex's own number finds nothing on Liga.
+	if (catalog !== 'ja' && setId === '30th-c') {
+		const original = Object.hasOwn(CLASSIC_30TH, localId) ? CLASSIC_30TH[localId] : null;
+
+		return original ? `${liga} (${original}/${official})` : null;
 	}
 
 	if (catalog !== 'ja' && isMcDonalds2023(setId, setName)) {
