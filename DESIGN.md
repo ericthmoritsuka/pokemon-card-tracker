@@ -2860,10 +2860,13 @@ use.
   reprint's original number, three digits, over 30: TCGdex's `011` Crobat G is
   `Crobat G (047/30)` (Eric, 2026-12-07). TCGdex does not carry the original number, so
   `js/liga.js` keeps a table of all 30, matched on TCGdex by name, illustrator, HP, and attacks.
-  Reprints that share an original number take a letter in TCGdex's order: Genesect-EX is
-  `Genesect-EX (011b/30)`, so Metagross is `011a` and the three 106s are `106a` to `106c`.
-  Checked on Liga by Eric, 2026-12-07: Charizard, Crobat G, Genesect-EX, Darkrai & Cresselia
-  LEGEND (one half per number), Mew VMAX, Magikarp.
+  Where reprints share an original number, the first keeps it and the next take `b` and `c`:
+  Metagross `011`, Genesect-EX `011b`, Palkia `106`, M Gardevoir-EX `106b`, Shining Celebi `106c`.
+  Liga names Palkia `Palkia LV.X`. The link opens the card page itself
+  (`?view=cards/card&card=…&ed=30C-C&num=…`), because Liga's search missed
+  `M Gardevoir-EX (106b/30)` while its card page opened. Checked on Liga by Eric, 2026-12-07:
+  Charizard, Metagross, Genesect-EX, Crobat G, Darkrai & Cresselia LEGEND (one half per number),
+  Palkia LV.X, M Gardevoir-EX, Shining Celebi, Mew VMAX, Magikarp.
 - Liga also has letter-suffixed numbers such as `019a/170` and `048K/069` for prints outside the
   international sets; these are not generated.
 

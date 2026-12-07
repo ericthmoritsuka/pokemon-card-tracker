@@ -62,13 +62,14 @@ const isMcDonalds2023 = (setId, setName) => setId === '2023sv' || (typeof setNam
 // 2026-12-07). TCGdex does not carry the original number. Each one was
 // matched on TCGdex by name, illustrator, HP, and attacks, and the numbers
 // rise with TCGdex's order, which settles the reprints that match two prints.
-// Reprints that share an original number take a letter in TCGdex's order:
-// Liga's Genesect-EX is "Genesect-EX (011b/30)" (Eric, 2026-12-07), so
-// Metagross is 011a, and the three 106s are 106a, 106b, and 106c.
+// Where reprints share an original number, the first keeps it and the next
+// take b and c in TCGdex's order: Metagross 011, Genesect-EX 011b, Palkia
+// LV.X 106, M Gardevoir EX 106b, Shining Celebi 106c (Eric, on Liga,
+// 2026-12-07).
 export const CLASSIC_30TH = Object.freeze({
 	'001': '004', // Charizard, Base Set 4/102
 	'002': '005', // Delcatty, Ruby & Sapphire 5/109
-	'003': '011a', // Metagross δ, Delta Species 11/113
+	'003': '011', // Metagross δ, Delta Species 11/113
 	'004': '011b', // Genesect-EX, Plasma Blast 11/101
 	'005': '018', // Misty, Gym Heroes 18/132
 	'006': '019', // Dark Tyranitar, Team Rocket Returns 19/109
@@ -87,7 +88,7 @@ export const CLASSIC_30TH = Object.freeze({
 	'019': '099', // Darkrai & Cresselia LEGEND (top), HS Triumphant 99/102
 	'020': '100', // Darkrai & Cresselia LEGEND (bottom), HS Triumphant 100/102
 	'021': '101', // N, Noble Victories 101/101
-	'022': '106a', // Palkia, Great Encounters 106/106
+	'022': '106', // Palkia LV.X, Great Encounters 106/106
 	'023': '106b', // M Gardevoir EX, Primal Clash 106/160
 	'024': '106c', // Shining Celebi, Neo Destiny 106/105
 	'025': '108', // Scizor ex, Unseen Forces 108/115
@@ -96,6 +97,12 @@ export const CLASSIC_30TH = Object.freeze({
 	'028': '138', // Zacian V, Sword & Shield 138/202
 	'029': '149', // Lugia, Aquapolis 149/147
 	'030': '203', // Magikarp, Paldea Evolved 203/193
+});
+
+// Liga names a 30th Classic card differently from TCGdex: Palkia is
+// "Palkia LV.X (106/30)" there.
+export const CLASSIC_30TH_NAMES = Object.freeze({
+	'022': 'Palkia LV.X',
 });
 
 const pad3 = (text) => (/^\d+$/.test(text) ? text.padStart(3, '0') : text);
@@ -141,7 +148,9 @@ export function ligaQuery({catalog, localId, name, official, setId, setName} = {
 	if (catalog !== 'ja' && setId === '30th-c') {
 		const original = Object.hasOwn(CLASSIC_30TH, localId) ? CLASSIC_30TH[localId] : null;
 
-		return original ? `${liga} (${original}/${official})` : null;
+		const shown = Object.hasOwn(CLASSIC_30TH_NAMES, localId) ? CLASSIC_30TH_NAMES[localId] : liga;
+
+		return original ? `${shown} (${original}/${official})` : null;
 	}
 
 	if (catalog !== 'ja' && isMcDonalds2023(setId, setName)) {
@@ -151,8 +160,21 @@ export function ligaQuery({catalog, localId, name, official, setId, setName} = {
 	return `${liga} (${localId}/${printedTotal(localId, official)})`;
 }
 
+// A 30th Classic card opens its own Liga page, edition and number given,
+// because Liga's search missed "M Gardevoir-EX (106b/30)" while the card
+// page under that same text opened (Eric, 2026-12-07).
+const CARD = 'https://www.ligapokemon.com.br/?view=cards/card&card=';
+
 export function ligaUrl(card) {
 	const text = ligaQuery(card);
 
-	return text ? SEARCH + encodeURIComponent(text) : null;
+	if (!text) {
+		return null;
+	}
+
+	if (card.catalog !== 'ja' && card.setId === '30th-c') {
+		return `${CARD}${encodeURIComponent(text)}&ed=30C-C&num=${encodeURIComponent(CLASSIC_30TH[card.localId])}`;
+	}
+
+	return SEARCH + encodeURIComponent(text);
 }
