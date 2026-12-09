@@ -1932,6 +1932,7 @@ export function cardView(root, {lang, cardId}) {
 		return h('button', {class: 'small copy-add', id: 'copy-add', onclick: () => openAddSheet({
 			card: sheetCard(card),
 			catalog: catalogFor(lang),
+			chinese: chineseByHand(card),
 			finishes: finishChoices(variants, cardId),
 			lang,
 			offline: Boolean(unreachable),
@@ -2005,26 +2006,27 @@ export function cardView(root, {lang, cardId}) {
 	// those catalogs take no Chinese copies (js/languages.js
 	// copyLanguageCodes), and TCGdex lacks many Chinese sets (the 30th
 	// Celebration, checked 2026-12-09) or lists them with no cards, so the
-	// copy becomes a hand-made card (js/custom-card-view.js) with this card's
-	// name, set, and Pokémon filled in. The number and set code stay empty:
-	// a Chinese print is often numbered apart (Fuecoco ex SIR is 147 in the
-	// 30th Celebration and 124 in M6a), and only the card in hand says which
-	// (Eric, 2026-12-09).
+	// Add a copy sheet links, under Language, to a hand-made card
+	// (js/custom-card-view.js) with this card's name, set, and Pokémon
+	// filled in. The number and set code stay empty: a Chinese print is often
+	// numbered apart (Fuecoco ex SIR is 147 in the 30th Celebration and 124
+	// in M6a), and only the card in hand says which (Eric, 2026-12-09). In
+	// the sheet, not on the page, so Ver na Liga stays on the first screen.
 	const CHINESE = ['zh-cn', 'zh-tw'];
 
-	function chineseHandLink(card) {
-		if (readOnly || CHINESE.includes(lang)) {
+	function chineseByHand(card) {
+		if (CHINESE.includes(lang)) {
 			return null;
 		}
 
-		return h('p', {class: 'copies-hand'}, h('button', {class: 'link-button', id: 'copies-hand-chinese', onclick: () => openCustomCardSheet({
+		return () => openCustomCardSheet({
 			prefill: {
 				dex: (card.dexId || [])[0] || null,
 				language: CHINESE[0],
 				name: mainName(shownNames(card)),
 				setName: (card.set && card.set.name) || '',
 			},
-		}), type: 'button'}, 'Add a Chinese copy by hand'));
+		});
 	}
 
 	// Tick the collections these copies are in (js/collections-view.js, read
@@ -2181,7 +2183,7 @@ export function cardView(root, {lang, cardId}) {
 				h('h3', {id: 'copies-title'}, member ? `Not in ${memberLabel(member)}'s cards` : 'Not in your cards'),
 				readOnly ? null : addButton(card, variants),
 				readOnly ? null : consignButton(card, variants)
-			), ...cardNotes(recordsOfCard(cardRecords(), {card_id: cardId, catalog: catalogFor(lang)})), chineseHandLink(card), movesSlot);
+			), ...cardNotes(recordsOfCard(cardRecords(), {card_id: cardId, catalog: catalogFor(lang)})), movesSlot);
 
 			return;
 		}
@@ -2301,12 +2303,6 @@ export function cardView(root, {lang, cardId}) {
 					: editableRow(group)
 			)),
 		);
-
-		const handLink = chineseHandLink(card);
-
-		if (handLink) {
-			copies.append(handLink);
-		}
 
 		copies.append(movesSlot);
 

@@ -380,14 +380,16 @@ describe('Chinese cards TCGdex lacks', () => {
 		await done();
 	});
 
-	test('a card page offers Add a Chinese copy by hand, with the name and set filled in and the number left empty', async () => {
+	test('Add a copy offers a Chinese copy by hand, with the name and set filled in and the number left empty', async () => {
 		const {done, page} = await phone();
 
 		await page.goto(url('cards/pt/tst1-007'));
-		await page.waitForSelector('#copies-hand-chinese');
+		await page.click('#copy-add');
+		await page.waitForSelector('#copy-add-chinese');
 		await page.screenshot({fullPage: true, path: `${SHOTS}/custom-chinese-link.png`});
-		await page.click('#copies-hand-chinese');
+		await page.click('#copy-add-chinese');
 		await page.waitForSelector('#hand-sheet[open]');
+		assert.equal(await page.locator('#copy-sheet').evaluate((sheet) => sheet.open), false, 'Add a copy closed');
 		assert.equal(await page.locator('#hand-name').inputValue(), 'Carta de teste');
 		assert.equal(await page.locator('#hand-set').inputValue(), 'Conjunto de teste');
 		assert.equal(await page.locator('#hand-code').inputValue(), '');

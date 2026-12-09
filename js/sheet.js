@@ -377,6 +377,12 @@ export function closeSheets(reason = 'route') {
 // How many sheets are open, for tests and for a screen that needs to know.
 export const openSheetCount = () => stack.length;
 
+// Resolves once the history entries of the sheets closed so far are gone,
+// so a sheet opened after one closes is not closed by the closing sheet's
+// own Back (js/copy-sheet.js openAddSheet's Chinese copy? link). Call it
+// after the close has run, as from a microtask in the sheet's onClose.
+export const afterSheetsClosed = () => settled();
+
 // A tap outside a sheet closes it (Eric, 2026-11-30: "anything closes the
 // modal, sometimes even when I press and release outside"). Only a genuine
 // tap counts: the press and the release (the click) both land outside the

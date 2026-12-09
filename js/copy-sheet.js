@@ -47,7 +47,7 @@ import {PRICE_FORM_TEXT, parsePrice, priceForInput, setPendingMove} from './move
 import {pricePatches, salePrice as copySalePrice} from './shop.js';
 import {DEFAULT_CONDITION, startLanguage} from './copy-defaults.js';
 import {CONDITIONS} from './scan/session.js';
-import {closeOnBackdrop, openDialogSheet} from './sheet.js';
+import {afterSheetsClosed, closeOnBackdrop, openDialogSheet} from './sheet.js';
 import {setAddAndSell, shopOwnerKnown, wantsAddAndSell} from './shop-owner.js';
 import {toast} from './shell.js';
 import {kitNamesText} from './kits.js';
@@ -940,11 +940,16 @@ export function changes(entry, catalog, next) {
 //   extra       fields every new copy carries: a hand-made card's own
 //               facts (js/custom-card.js)
 //   offline     as openEditSheet's
-export function openAddSheet({card, catalog, extra = null, finishes, lang, offline = false, plain = null}) {
+// chinese, when given, is called after the sheet closes from its Chinese
+// copy? link: the card's catalog takes no Chinese copies, so the caller opens
+// a hand-made card instead (js/catalog-views.js chineseByHand).
+export function openAddSheet({card, catalog, chinese = null, extra = null, finishes, lang, offline = false, plain = null}) {
 	const sheet = sheetElement();
 	const close = () => sheet.close();
 	const languages = copyLanguages(catalog);
 	const error = h('p', {'aria-live': 'polite', class: 'form-error', id: 'copy-error'});
+	// What the sheet opens once it has closed: the Chinese copy? link's.
+	let next = null;
 
 	// Near Mint and Portuguese first (js/copy-defaults.js, Eric, 2026-12-04);
 	// a catalog with no Portuguese print starts in the language the card is
@@ -995,6 +1000,10 @@ export function openAddSheet({card, catalog, extra = null, finishes, lang, offli
 	// novalidate: the sheet says what is wrong in its own words.
 	const form = h('form', {class: 'copy-form', id: 'copy-form', novalidate: true},
 		field('Language', 'copy-language', language),
+		chinese ? h('p', {class: 'copy-chinese'}, h('button', {class: 'link-button', id: 'copy-add-chinese', onclick: () => {
+			next = chinese;
+			close();
+		}, type: 'button'}, 'Chinese copy? Add it by hand')) : null,
 		field('Finish', 'copy-finish', finish),
 		field('Condition', 'copy-condition', condition),
 		field('Stored in', 'copy-storage', storage.element),
@@ -1085,7 +1094,17 @@ export function openAddSheet({card, catalog, extra = null, finishes, lang, offli
 		form
 	);
 
-	return show(sheet);
+	// The Chinese copy? link's sheet opens once this one's history entry is
+	// gone, or that Back would close it too.
+	return show(sheet, () => {
+		const then = next;
+
+		next = null;
+
+		if (then) {
+			queueMicrotask(() => afterSheetsClosed().then(then));
+		}
+	});
 }
 
 // ------------------------------------------------------ where it is stored

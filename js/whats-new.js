@@ -24,7 +24,7 @@ export const RELEASES = [
 		date: '2026-12-09',
 		items: [
 			'A set that lists no cards, as many Chinese sets do, now has Add a card by hand, with the set and language filled in.',
-			'Card pages in other languages now have Add a Chinese copy by hand, for a Chinese print the catalog lacks, such as the 30th Celebration. It fills in the name and set; you type the number on your card.',
+			'Add a copy now has Chinese copy? Add it by hand, under Language, for a Chinese print the catalog lacks, such as the 30th Celebration. It fills in the name and set; you type the number on your card.',
 		],
 		version: 'v155',
 	},
