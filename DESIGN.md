@@ -5215,8 +5215,9 @@ with; a card bought elsewhere in another condition or language is the exception 
 what each source gives), `js/checklist-sources.js` (reads the phone and the catalog),
 `js/checklist-print-view.js`, `css/checklist-print.css`; the plan and its decisions are
 `plans/checklist-print-plan.md`. A paper list of what is missing (or owned, or both) from what he
-picks, to carry to a store or a trade night. Route `checklist` (Lists tab), opened by **Print a
-checklist** beside New list on the Lists tab, and by **Print checklist** on a set page, a binder, a
+picks, to carry to a store or a trade night. Route `checklist` (Lists tab), opened by **Print** beside New list on the
+Lists tab (one short word, so the Checklists heading stays on one line at 360 px; its accessible
+name is Print a checklist), and by **Print checklist** on a set page, a binder, a
 list, a goal, and the wishlist, which open it with that source picked (`checklist/<kind>/<id>`,
 `checklist/set/<lang>/<id>`, `checklist/wishlist`). Save as a list is not built yet (v157).
 

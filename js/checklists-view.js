@@ -347,9 +347,11 @@ function listsScreen(root, source) {
 	// screen (Eric, 2026-11-20: the form stood open under every list).
 	const newList = adder ? h('button', {'aria-controls': 'add-list', 'aria-expanded': 'false', class: 'button small goal-new', id: 'lists-new', onclick: () => fold(!adder.hidden), type: 'button'},
 		h('span', {'aria-hidden': 'true', class: 'new-mark'}, '+'), 'New list') : null;
-	// Print a checklist opens the Checklist screen with no source picked
-	// (js/checklist-print-view.js).
-	const printList = h('a', {class: 'button small goal-new cl-entry-wide', 'data-link': checklistRoute(), href: `${BASE}${checklistRoute()}`, id: 'lists-print'}, 'Print a checklist');
+	// Print opens the Checklist screen with no source picked
+	// (js/checklist-print-view.js). Its label is one short word so the
+	// Checklists heading, Print, and + New list stay on one line at 360 px,
+	// as the heading and + New list were before it.
+	const printList = h('a', {class: 'button small goal-new cl-entry-wide', 'data-link': checklistRoute(), href: `${BASE}${checklistRoute()}`, 'aria-label': 'Print a checklist', id: 'lists-print', title: 'Print a checklist'}, 'Print');
 	// Your own heading always shows, so + New list is there with no list
 	// yet; a family member's shows only over their lists.
 	const listsHead = h('div', {class: 'lists-head', hidden: Boolean(source.readOnly), id: 'lists-head'},
