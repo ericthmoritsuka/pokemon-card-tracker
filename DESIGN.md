@@ -5261,6 +5261,55 @@ list, a goal, and the wishlist, which open it with that source picked (`checklis
   is kept, its chip marked "not read", left out of the rows and counts, with the note "Some
   sources could not be read now; they are kept and read again next time."
 
+### Arrange Mode in a Binder (Eric, 2026-12-09)
+
+Eric, on a binder made from the Kalos list: "I should be able to add a pocket wherever I wanted in
+the binder... after Pyroar, the binder goes to Flabébé, but I wanted an extra pocket for a female
+Pyroar. But I can't add it there. There's no way, I think." There was a way: the pocket's
+**Insert a pocket before / after** (the viewer's Edit pocket, then the sheet, or the sheet at once
+on a placeholder), which `tests/binder-insert-list-browser.test.mjs` shows working for a binder from
+one list, from several lists (Pyroar last of one, or in the middle of one and on another), with
+Pyroar owned or a placeholder, across a page end, and after a refresh. It took three taps and a
+sheet of other actions to reach, and nothing on the binder said it was there. Eric chose a mode
+over a longer menu.
+
+**Arrange** is a button among the binder's buttons (`#arrange-binder`, after the checklist link,
+for every binder the person can edit; never a family member's). It turns on a mode with a bar above
+the pages (`#binder-arrange`: "Tap + to add an empty pocket, − to remove an empty one." and
+**Done**), so the binder's first screen is the same until it is tapped.
+
+- **+** stands on each pocket's trailing edge, over the gutter between it and the next, and the last
+  pocket of a page has one at the end of the page; page 1's first pocket also has one on its
+  leading edge. A tap inserts an empty pocket there: the later pockets move on one, spilling onto a
+  new page as Insert a pocket does, and a toast says "An empty pocket is now page P, pocket N; the
+  pockets after it moved on one." with Undo. The mode stays on, so several can be added.
+- **−** stands in the middle of an empty pocket and closes it, the pockets after it moving back
+  one, with Undo. A pocket with a card, a placeholder, or Michi art has none.
+- A tap on a pocket does nothing while arranging (the pockets are `inert`, and a long press does
+  not lift them), so a stray tap does not open a card.
+- **Done**, Escape, and Back leave it. It is a sheet with no backdrop (`js/sheet.js openSheet`), so
+  they work as for every other sheet, and leaving the binder closes it.
+
+*Where a + or a − is offered* (`js/binder-arrange.js`, tested in `tests/binder-arrange.test.mjs`).
+Only where it changes something. A hand-made binder offers a + while a pocket in use is at or after
+the place it goes, and a − on an empty pocket while one in use follows it (what `insertPocket` and
+`closePocket` move). A binder from a list offers a + while a pocket of the list follows, so none
+after the list's last pocket or in the empty pockets that end the binder, and a − on an inserted
+pocket or one left empty. Those are the existing paths, not new ones: `insertHere` and `closeHere`
+(`insertPocketAt`, `closePocketAt`) for a hand-made binder, and `insertListPocket` and
+`closeListPocket` (a blank list edit anchored on the next pocket of the list, `blankEdit`; the
+sheet's Remove this empty pocket calls the same `closeListPocket`) for one from a list.
+
+*Drawn* by `js/binder-spread.js` (`arrangeControls`, option `arrange`) over each live page, never
+over the inert pages of a spread seen small: a layer on each pocket cell (`.bs-arrange`) that lets
+taps through except on its buttons. Each button is a 44 × 44 px target on a 26 px dot, centred on
+the gutter, so the grid keeps its size; the + of the last column sits inside the page's edge. The
+bar is in `css/binders.css`, the buttons in `css/binder-spread.css`.
+
+*Found on the way:* Undo of Remove this empty pocket on an inserted pocket of a list's binder said
+"That pocket has changed since" and did nothing, because the edit it left (`none`) was read through
+`listEditsOf`, which leaves taken-away edits out; `undoListEdit` reads `listEditEntries` now.
+
 ## 12. Open Questions
 
 - **Trade matching: built as Trade Ideas in v100** (Eric, 2026-11-23; deferred on 2026-10-01),

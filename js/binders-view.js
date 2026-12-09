@@ -23,6 +23,7 @@ import {presetFor, presetPicker} from './binder-presets.js';
 import {OVERVIEW_QUERY, SIDEWAYS_QUERY, binderSpread, spreadOfPage} from './binder-spread.js';
 import {dropHand, handCopy, openNewsSheet, takeHand} from './binder-hand.js';
 import {binderAdditions} from './binder-add.js';
+import {canCloseHand, canInsertHand, canInsertList} from './binder-arrange.js';
 import {offerCardList} from './card-swipe.js';
 import {pocketDrag} from './pocket-drag.js';
 import {
@@ -47,7 +48,7 @@ import {BASE, backWords, errorText, fromHistory, go, h, rememberInHistory, showE
 import {formatCount, plural} from './format.js';
 import {UNDO_MS, orderSection} from './reorder.js';
 import {toast} from './shell.js';
-import {closeOnBackdrop, openDialogSheet} from './sheet.js';
+import {closeOnBackdrop, openDialogSheet, openSheet as openModeSheet} from './sheet.js';
 import {whenMemberName} from './family.js';
 import {memberDocument} from './sync.js';
 import {imageCardKey, mainArt, mainSlide, onImagesChange} from './photos/index.js';
@@ -96,6 +97,7 @@ import {
 	isGenerated,
 	isHex,
 	isPokemonWant,
+	lastInUse,
 	leaveEmpty,
 	liveBinders,
 	openPockets,
@@ -1186,6 +1188,11 @@ function binderScreen(root, source, id, pageParam) {
 	let entriesById = new Map();
 	let spread = null;
 	let slotCache = new Map();
+	// Arrange mode (Eric, 2026-12-09, see "arrange mode" below): whether it
+	// is on, its sheet handle, and the last pocket in use, read once a draw.
+	let arranging = false;
+	let arrangeHandle = null;
+	let lastUsed = null;
 	// A binder made from a list (js/binder-rules.js): its hand picks, and
 	// what the last read of its list found (items by key, the ranking of
 	// copies), so pockets show their copies and counts; null items until
@@ -1506,9 +1513,11 @@ function binderScreen(root, source, id, pageParam) {
 
 	function drawPage() {
 		slotCache = new Map();
+		lastUsed = null;
 
 		if (!spread) {
 			spread = binderSpread({
+				arrange: source.readOnly ? null : arrangeMode,
 				base: BASE,
 				binder,
 				onChange: drawSummary,
@@ -1527,7 +1536,7 @@ function binderScreen(root, source, id, pageParam) {
 				let lifted = null;
 
 				pocketDrag(shown.element, {
-					canLift: (pocket) => !listMode && pocketsLive() && ['card', 'gone', 'want'].includes(pocket.querySelector('.pocket')?.dataset.kind),
+					canLift: (pocket) => !arranging && !listMode && pocketsLive() && ['card', 'gone', 'want'].includes(pocket.querySelector('.pocket')?.dataset.kind),
 					onDrop: (from, to) => movePockets(
 						{page: Number(from.dataset.page), position: Number(from.dataset.position)},
 						{page: Number(to.dataset.page), position: Number(to.dataset.position)}
@@ -1746,6 +1755,7 @@ function binderScreen(root, source, id, pageParam) {
 			body.replaceChildren(...[
 				h('div', {class: 'binder-head'}, h('div', {class: 'binder-title-row'}, title, statsSlot), meta, notes),
 				listNote,
+				arrangeBar,
 				spreadHolder,
 				summary,
 				leftOut,
@@ -1762,6 +1772,7 @@ function binderScreen(root, source, id, pageParam) {
 						convertButton,
 						printButton,
 						checklistLink,
+						arrangeButton,
 						h('button', {id: 'edit-binder', onclick: openEditor, type: 'button'}, 'Edit binder'),
 						h('button', {id: 'binder-cover-image', onclick: () => pickCoverImage({binder}), type: 'button'}, 'Cover image'),
 						h('button', {class: 'danger', id: 'delete-binder', onclick: remove, type: 'button'}, 'Delete binder')
@@ -2777,11 +2788,18 @@ function binderScreen(root, source, id, pageParam) {
 		return listKeys().slice(i).find((key) => key) || '';
 	}
 
-	function insertListPocket(i, where) {
+	function insertListPocket(i, where, text = null) {
 		const before = where === 'before' ? anchorFrom(i) : anchorFrom(i + 1);
 		const edit = blankEdit({at: nowIso(), before, id: newId()});
 
-		return saveListEdit(edit.key, edit, where === 'before' ? 'An empty pocket was inserted before it.' : 'An empty pocket was inserted after it.');
+		return saveListEdit(edit.key, edit, text || (where === 'before' ? 'An empty pocket was inserted before it.' : 'An empty pocket was inserted after it.'));
+	}
+
+	// Remove this empty pocket of a list's binder: an inserted one is taken
+	// away (its blank edit), one left empty is left out for good; the pockets
+	// after it move back one. mark: emptyMark(i). Undo is the edit's own.
+	function closeListPocket(mark) {
+		return saveListEdit(mark.key, {at: nowIso(), key: mark.key, kind: mark.kind === 'blank' ? 'none' : 'out'}, 'The empty pocket is gone; the pockets after it moved back one.');
 	}
 
 	// What an empty pocket of a list's binder is: {kind: 'blank', key} for
@@ -2854,9 +2872,7 @@ function binderScreen(root, source, id, pageParam) {
 			}, type: 'button'}, 'Add a card here'),
 			inside ? h('button', {id: 'list-insert-before', onclick: () => act(() => insertListPocket(i, 'before'), 'Could not insert the pocket.'), type: 'button'}, 'Insert a pocket before') : null,
 			inside ? h('button', {id: 'list-insert-after', onclick: () => act(() => insertListPocket(i, 'after'), 'Could not insert the pocket.'), type: 'button'}, 'Insert a pocket after') : null,
-			mark ? h('button', {class: 'danger', id: 'list-close', onclick: () => act(() => (mark.kind === 'blank'
-				? saveListEdit(mark.key, {at: nowIso(), key: mark.key, kind: 'none'}, 'The empty pocket is gone; the pockets after it moved back one.')
-				: saveListEdit(mark.key, {at: nowIso(), key: mark.key, kind: 'out'}, 'The empty pocket is gone; the pockets after it moved back one.')), 'Could not remove the pocket.'), type: 'button'}, 'Remove this empty pocket') : null,
+			mark ? h('button', {class: 'danger', id: 'list-close', onclick: () => act(() => closeListPocket(mark), 'Could not remove the pocket.'), type: 'button'}, 'Remove this empty pocket') : null,
 		];
 
 		picker.append(...ownedPicker(page, position, message, {onChoose: (entry) => act(() => placeInList(i, entry), 'Could not add the card.')}));
@@ -4277,6 +4293,123 @@ function binderScreen(root, source, id, pageParam) {
 		timeout: UNDO_MS,
 	});
 
+	// ------------------------------------------------------ arrange mode
+	//
+	// Arrange (Eric, 2026-12-09: "I should be able to add a pocket wherever I
+	// wanted in the binder... after Pyroar, the binder goes to Flabébé, but I
+	// wanted an extra pocket for a female Pyroar"; his design pick): a mode
+	// that stands a + between every two pockets and at the end of each page,
+	// and a − on an empty pocket, over the open pages (js/binder-spread.js
+	// draws them, js/binder-arrange.js says where). A + inserts through the
+	// paths the pocket sheets use (insertHere for a hand-made binder,
+	// insertListPocket for one from a list), with their Undo toast; a −
+	// closes through closeHere and closeListPocket. It is a sheet with no
+	// backdrop (js/sheet.js), so Back and Escape leave it like any other.
+
+	const arrangeBar = h('section', {'aria-label': 'Arrange the pockets', class: 'binder-arrange-bar', hidden: true, id: 'binder-arrange'},
+		h('p', {class: 'muted', id: 'binder-arrange-text'}, 'Tap + to add an empty pocket, − to remove an empty one.'),
+		h('button', {class: 'primary', id: 'arrange-done', onclick: () => leaveArrange(), type: 'button'}, 'Done'));
+	const arrangeButton = source.readOnly ? null : h('button', {id: 'arrange-binder', onclick: () => enterArrange(), type: 'button'}, 'Arrange');
+	const lastPocketUsed = () => {
+		if (lastUsed === null) {
+			lastUsed = lastInUse(binder, placed);
+		}
+
+		return lastUsed;
+	};
+
+	const arrangeMode = {
+		add: (page, position, where) => arrangeAdd(page, position, where),
+		canAdd(page, position, where) {
+			const i = indexAt(page, position, binder.rows, binder.cols);
+
+			return listMode ? canInsertList(listKeys(), i, where) : canInsertHand(lastPocketUsed(), i, where);
+		},
+		canRemove(page, position) {
+			const i = indexAt(page, position, binder.rows, binder.cols);
+
+			return listMode
+				? i < listKeys().length && !listState(i) && Boolean(emptyMark(i))
+				: !slotsOn(page).has(position) && canCloseHand(lastPocketUsed(), i);
+		},
+		on: () => arranging,
+		remove: (page, position) => arrangeRemove(page, position),
+	};
+
+	async function arrangeAdd(page, position, where) {
+		const at = where === 'before' ? [page, position] : pocketAfter(page, position);
+
+		try {
+			if (listMode) {
+				await insertListPocket(indexAt(page, position, binder.rows, binder.cols), where, `An empty pocket is now page ${at[0]}, pocket ${at[1]}; the pockets after it moved on one.`);
+			}
+			else {
+				await insertHere(...at);
+			}
+		}
+		catch (err) {
+			showError('Could not insert the pocket.', err);
+		}
+	}
+
+	async function arrangeRemove(page, position) {
+		try {
+			if (listMode) {
+				await closeListPocket(emptyMark(indexAt(page, position, binder.rows, binder.cols)));
+			}
+			else {
+				await closeHere(page, position);
+			}
+		}
+		catch (err) {
+			showError('Could not remove the pocket.', err);
+		}
+	}
+
+	function enterArrange() {
+		if (arranging || !binder || !spread) {
+			return;
+		}
+
+		arranging = true;
+		arrangeBar.hidden = false;
+		arrangeHandle = openModeSheet(arrangeBar, {
+			lockScroll: false,
+			mount: null,
+			onClose: () => {
+				arrangeHandle = null;
+				stopArrange();
+			},
+			remove: false,
+			trap: false,
+		});
+		spread.update(binder);
+		arrangeBar.scrollIntoView({block: 'start'});
+		arrangeBar.querySelector('#arrange-done').focus({preventScroll: true});
+	}
+
+	function stopArrange() {
+		if (!arranging) {
+			return;
+		}
+
+		arranging = false;
+		arrangeBar.hidden = true;
+
+		if (alive && spread && binder) {
+			spread.update(binder);
+		}
+	}
+
+	function leaveArrange() {
+		if (arrangeHandle) {
+			arrangeHandle.close();
+		}
+		else {
+			stopArrange();
+		}
+	}
+
 	// Move to... with the cards between shifting: to a pocket, or 'end'.
 	async function shiftPockets(from, to) {
 		if (!binder || listMode) {
@@ -5331,6 +5464,7 @@ function binderScreen(root, source, id, pageParam) {
 	return () => {
 		alive = false;
 		closeSheet();
+		leaveArrange();
 		closeResize();
 		closeLayout();
 		clearTimeout(trayNoteTimer);

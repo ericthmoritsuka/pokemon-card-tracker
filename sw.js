@@ -142,6 +142,7 @@ const SHELL = [
 	'js/auto-update.js',
 	'js/binders-view.js',
 	'js/binder-add.js',
+	'js/binder-arrange.js',
 	'js/binder-convert.js',
 	'js/binder-cover.js',
 	'js/binder-hand.js',

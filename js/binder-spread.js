@@ -17,12 +17,14 @@
 //
 // binderSpread() is the component. js/binders-view.js keeps the pockets: it
 // passes renderPocket(page, position), which returns the pocket element with
-// its own tap handler (the picker sheet). The area is
+// its own tap handler (the picker sheet), and arrange, the + and − of Arrange
+// mode (Eric, 2026-12-09) that stand over the pockets while it is on. The area is
 // [data-swipe-own], so js/card-swipe.js leaves its swipes alone.
 //
 // The math at the top is pure, so Node tests it (tests/binder-spread.test.mjs);
 // nothing here touches the DOM until binderSpread() runs.
 
+import {addLabel, removeLabel} from './binder-arrange.js';
 import {coverImageOf, coverTextColor, DEFAULT_COVER, isHex, pageOfPocket} from './binders.js';
 
 export const TURN_MS = 450;
@@ -364,11 +366,18 @@ const finished = (animation) => (animation && animation.finished ? animation.fin
 // readOnly      a family member's binder: words change, nothing else
 // renderPocket  (page, position) => Element, the pocket as the caller draws
 //               it (js/binders-view.js pocket tiles)
+// arrange       Arrange mode (Eric, 2026-12-09), or null: {on() whether it is
+//               on, canAdd(page, position, where) and add(page, position,
+//               where) for a + before or after a pocket, canRemove(page,
+//               position) and remove(page, position) for the − on an empty
+//               one}. While on, each live page draws them over its pockets
+//               and its pockets take no taps.
 // onChange      ({spread, zoom, pages}) => void after the place changes
 //
 // Returns {element, update, refreshCover, state, pages, turn, goTo, zoom,
 // unzoom, destroy}.
 export function binderSpread({
+	arrange = null,
 	base = '',
 	binder: start,
 	onChange = null,
@@ -454,13 +463,52 @@ export function binderSpread({
 
 	// ------------------------------------------------------- pages
 
+	// Arrange mode's + and − over one pocket (Eric, 2026-12-09): a + on the
+	// pocket's trailing edge, which adds an empty pocket after it (at the end
+	// of the page for the last one), a + on the leading edge of page 1's
+	// first pocket, and a − on an empty pocket that can close. Each is a
+	// 44 px target (css/binder-spread.css) over the gutter, so the grid keeps
+	// its size.
+	function arrangeControls(page, position) {
+		const per = binder.rows * binder.cols;
+		const add = (where) => (arrange.canAdd(page, position, where)
+			? el('button', {
+				'aria-label': addLabel({page, per, position, where}),
+				class: `bs-arrange-btn bs-arrange-add bs-arrange-${where}`,
+				'data-page': page,
+				'data-position': position,
+				'data-where': where,
+				onclick: () => arrange.add(page, position, where),
+				type: 'button',
+			}, el('span', {'aria-hidden': 'true'}, '+'))
+			: null);
+		const close = arrange.canRemove(page, position)
+			? el('button', {
+				'aria-label': removeLabel({page, position}),
+				class: 'bs-arrange-btn bs-arrange-remove',
+				'data-page': page,
+				'data-position': position,
+				onclick: () => arrange.remove(page, position),
+				type: 'button',
+			}, el('span', {'aria-hidden': 'true'}, '−'))
+			: null;
+
+		return el('div', {class: 'bs-arrange'}, page === 1 && position === 1 ? add('before') : null, add('after'), close);
+	}
+
 	function pocketsFor(page, interactive) {
 		const grid = el('div', {class: 'bs-grid'});
+		const arranging = Boolean(arrange && interactive && arrange.on());
 
 		for (let position = 1; position <= binder.rows * binder.cols; position++) {
 			const node = renderPocket(page, position);
 
-			grid.append(el('div', {class: 'bs-pocket', 'data-page': page, 'data-position': position}, node, el('span', {'aria-hidden': 'true', class: 'bs-slit'})));
+			// A tap on a pocket does nothing while arranging.
+			if (arranging) {
+				node.inert = true;
+			}
+
+			grid.append(el('div', {class: 'bs-pocket', 'data-page': page, 'data-position': position}, node, el('span', {'aria-hidden': 'true', class: 'bs-slit'}), arranging ? arrangeControls(page, position) : null));
 		}
 
 		grid.inert = !interactive;
@@ -790,6 +838,7 @@ export function binderSpread({
 	function draw() {
 		element.dataset.mode = overview() ? 'overview' : 'direct';
 		element.dataset.view = state.zoom ? 'page' : 'spread';
+		element.dataset.arranging = arrange && arrange.on() ? 'true' : '';
 		spreadView.hidden = Boolean(state.zoom);
 		zoomView.hidden = !state.zoom;
 

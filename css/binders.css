@@ -1597,3 +1597,35 @@ button.link-button.binder-additions-link {
 	text-align: left;
 	width: auto;
 }
+
+/* Arrange mode's bar over the pages (Eric, 2026-12-09, DESIGN.md section 11,
+   Binders, Arrange mode): one line of help and Done. It shows only while
+   arranging, so the binder's first screen is the same without it. */
+.binder-arrange-bar {
+	align-items: center;
+	background: var(--surface, #ffffff);
+	border: 1px solid var(--accent-strong, #306cb3);
+	border-radius: var(--radius-control, 12px);
+	display: flex;
+	gap: var(--space-2, 8px);
+	margin: 0 0 var(--space-2, 8px);
+	padding: var(--space-1, 4px) var(--space-2, 8px);
+}
+
+.binder-arrange-bar[hidden] {
+	display: none;
+}
+
+.binder-arrange-bar p {
+	flex: 1;
+	font: var(--type-small);
+	margin: 0;
+	min-width: 0;
+}
+
+.binder-arrange-bar button {
+	flex: none;
+	min-height: 44px;
+	min-width: 72px;
+	width: auto;
+}

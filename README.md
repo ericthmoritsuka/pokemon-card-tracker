@@ -404,6 +404,15 @@ None of the tests reach the real Supabase project, make an account, or send an e
   picking sources, Sort Type and Set, a binder giving card and Pokémon rows, the list readable on
   screen, Print showing only the sheet, Copy as text, the entry points, and a source that could not
   be read being kept.
+- `node --test tests/binder-arrange.test.mjs`: where Arrange mode offers a + and a −, in a hand-made
+  binder and in one from a list, and their labels.
+- `PLAYWRIGHT=<path to node_modules/playwright> node --test tests/binder-insert-list-browser.test.mjs`:
+  a pocket inserted after Pyroar in a binder from one list or two, owned or a placeholder, kept by a
+  reload and a refresh, with Undo and Remove this empty pocket.
+- `PLAYWRIGHT=<path to node_modules/playwright> node --test tests/binder-arrange-browser.test.mjs`:
+  Arrange mode at 390 × 844 and 360 × 740, in a binder from a list and a hand-made one: the + and −,
+  44 px targets, the grid the same size, inserting with Undo, removing an empty pocket, and Done,
+  Escape, and Back.
 - `bash tests/setup-sql-check.sh`: runs `supabase/setup.sql` twice in a throwaway Postgres
   container (Docker or Podman), with a small stand-in for Supabase's `auth` schema, and checks its
   row-level security and functions as three made-up users.
