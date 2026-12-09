@@ -21,6 +21,7 @@ import {nameOf, regionTag, speciesNames} from './checklists.js';
 import {parseCardQuery, searchOnline, searchSaved} from './card-search.js';
 import {graphql} from './tcgdex.js';
 import {recordOf, recordsOfCard} from './card-info.js';
+import {checklistRoute} from './checklist-print.js';
 import {cardInfoList, isLive, loadDocument, onChange, ownedBySet, ownedIn, sourceNames, updateCards} from './collection.js';
 import {alikeKey, closeCopySheet, copyPlaces, copyStepper, languageName, openAddSheet, openEditSheet, placeText, storedLine} from './copy-sheet.js';
 import {cardPosition, cardSwipe, offerCardList, restoreCardList} from './card-swipe.js';
@@ -1146,7 +1147,10 @@ export function setView(root, {lang, setId}) {
 	const goal = member ? null : setGoalControl({lang, nameOf: () => (shown ? shown[0].name : null), setId});
 
 	// The goal link and Value side by side (design review 2, 2026-11-20).
-	const tools = goal ? h('div', {class: 'set-tools', id: 'set-tools'}, goal, stats) : stats;
+	// And Print checklist (js/checklist-print-view.js), the set picked.
+	const printRoute = checklistRoute(`set:${lang}:${setId}`);
+	const printLink = h('a', {class: 'button small cl-entry', 'data-link': printRoute, href: `${BASE}${printRoute}`, id: 'set-print'}, 'Print checklist');
+	const tools = goal ? h('div', {class: 'set-tools', id: 'set-tools'}, goal, stats, printLink) : stats;
 
 	root.append(...[back, title, meta, tools, filter, note, problem, grid].filter(Boolean));
 	load();

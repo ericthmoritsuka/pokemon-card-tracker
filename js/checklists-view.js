@@ -16,6 +16,7 @@ import {formatCount, plural} from './format.js';
 import {goalsSection} from './goals-view.js';
 import {isGoal, listGoals} from './goals.js';
 import {languageLabel} from './languages.js';
+import {checklistRoute} from './checklist-print.js';
 import {cardStamp, recordListProgress} from './list-progress.js';
 import {searchKey, speciesSearchTerms} from './names.js';
 import {languagesControl, pokemonRoute} from './pokemon-cards-view.js';
@@ -334,6 +335,7 @@ function listsScreen(root, source) {
 
 			if (newList) {
 				newList.hidden = open;
+				printList.hidden = open;
 				fold(true);
 			}
 		},
@@ -345,11 +347,14 @@ function listsScreen(root, source) {
 	// screen (Eric, 2026-11-20: the form stood open under every list).
 	const newList = adder ? h('button', {'aria-controls': 'add-list', 'aria-expanded': 'false', class: 'button small goal-new', id: 'lists-new', onclick: () => fold(!adder.hidden), type: 'button'},
 		h('span', {'aria-hidden': 'true', class: 'new-mark'}, '+'), 'New list') : null;
+	// Print a checklist opens the Checklist screen with no source picked
+	// (js/checklist-print-view.js).
+	const printList = h('a', {class: 'button small goal-new cl-entry-wide', 'data-link': checklistRoute(), href: `${BASE}${checklistRoute()}`, id: 'lists-print'}, 'Print a checklist');
 	// Your own heading always shows, so + New list is there with no list
 	// yet; a family member's shows only over their lists.
 	const listsHead = h('div', {class: 'lists-head', hidden: Boolean(source.readOnly), id: 'lists-head'},
 		h('h3', null, 'Checklists'),
-		order || newList ? h('span', {class: 'goals-head-actions'}, order ? order.button : null, newList) : null
+		order || newList ? h('span', {class: 'goals-head-actions'}, order ? order.button : null, newList ? printList : null, newList) : null
 	);
 
 	if (order) {
@@ -839,7 +844,10 @@ function checklistScreen(root, source, id) {
 			}
 		});
 
-		actions.replaceChildren(h('a', {class: 'button', 'data-link': `binders/new/checklist/${encodeURIComponent(id)}`, href: `${BASE}binders/new/checklist/${encodeURIComponent(id)}`, id: 'make-binder'}, 'Make a binder'), rename, remove);
+		const printRoute = checklistRoute(`list:${id}`);
+
+		actions.replaceChildren(h('a', {class: 'button', 'data-link': `binders/new/checklist/${encodeURIComponent(id)}`, href: `${BASE}binders/new/checklist/${encodeURIComponent(id)}`, id: 'make-binder'}, 'Make a binder'),
+			h('a', {class: 'button', 'data-link': printRoute, href: `${BASE}${printRoute}`, id: 'print-list'}, 'Print checklist'), rename, remove);
 
 		if (goal.kind === 'custom_pokemon') {
 			const edit = h('button', {class: 'wide', id: 'edit-pokemon', type: 'button'}, 'Change the Pokémon');

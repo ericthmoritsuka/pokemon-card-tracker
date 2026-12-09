@@ -12,6 +12,7 @@ import {currentUser} from './auth.js';
 import {heldCopies} from './binders.js';
 import {offerCardList} from './card-swipe.js';
 import {cardImage, viewingLanguage} from './catalog.js';
+import {checklistRoute} from './checklist-print.js';
 import {listCards, loadDocument, onChange} from './collection.js';
 import {withCopyDefaults} from './copy-defaults.js';
 import {BASE, errorText, go, h, listsSwitch} from './dom.js';
@@ -473,7 +474,10 @@ export function wishlistView(root) {
 	const wishedKey = (cardId, catalog) => `${catalog}|${cardId}`;
 	let wishedSet = new Set();
 
-	const addRow = h('div', {class: 'wl-add-row'}, addButton);
+	// Print checklist: the Checklist screen with the wishlist picked
+	// (js/checklist-print-view.js), beside Add a card.
+	const printLink = h('a', {class: 'button cl-entry', 'data-link': checklistRoute('wishlist'), href: `${BASE}${checklistRoute('wishlist')}`, id: 'wishlist-print'}, 'Print checklist');
+	const addRow = h('div', {class: 'wl-add-row cl-entry-row'}, addButton, printLink);
 	// Open, the search takes Add a card's place, and its ✕ gives it back.
 	const showSearch = (open) => {
 		panel.element.hidden = !open;

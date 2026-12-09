@@ -24,6 +24,7 @@
 import {currentUser} from './auth.js';
 import {offerCardList} from './card-swipe.js';
 import {cardImage, savedCardRecords, setList, viewingLanguage} from './catalog.js';
+import {checklistRoute} from './checklist-print.js';
 import {mainName, namesFor, tileNames} from './catalog-views.js';
 import {deleteChecklist, listLanguages, namesLanguages, renameChecklist, reorderGoals, restoreGoal, speciesNames} from './checklists.js';
 import {isLive, listCards, onChange} from './collection.js';
@@ -766,7 +767,10 @@ function goalScreen(root, source, id) {
 			}
 		});
 
-		actions.replaceChildren(h('a', {class: 'button', 'data-link': `binders/new/goal/${encodeURIComponent(id)}`, href: `${BASE}binders/new/goal/${encodeURIComponent(id)}`, id: 'make-binder'}, 'Make a binder'), rename, remove);
+		const printRoute = checklistRoute(`goal:${id}`);
+
+		actions.replaceChildren(h('a', {class: 'button', 'data-link': `binders/new/goal/${encodeURIComponent(id)}`, href: `${BASE}binders/new/goal/${encodeURIComponent(id)}`, id: 'make-binder'}, 'Make a binder'),
+			h('a', {class: 'button', 'data-link': printRoute, href: `${BASE}${printRoute}`, id: 'print-goal'}, 'Print checklist'), rename, remove);
 	}
 
 	function showNotice(node) {

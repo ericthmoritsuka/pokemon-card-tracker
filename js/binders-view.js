@@ -59,6 +59,7 @@ import {showTotal, valueButton} from './value-sheet.js';
 import {SearchHint, addToWishlist, searchCards} from './wishlist.js';
 import {addToBinder, newText, undoAddToBinder, watchBinderNew} from './placeholder-fill.js';
 import {fillPanel} from './fill-view.js';
+import {checklistRoute} from './checklist-print.js';
 import {artworkUrl, handPocketStatus, listPocketStatus, printablePockets} from './placeholder-print.js';
 import {openPlaceholderPrint} from './placeholder-print-view.js';
 import {BLANK, applyListEdits, blankEdit, cardGroups, cardKey, claimIndex, distinctCards, extraKeysOf, extraPagesOf, groupFace, indexAt, layoutWaits, listEditEntries, listEditsOf, listPageCount, moveEdit, parseKey, picksOf, planRefresh, refreshText, ruleKey, shownCopy, skipsOf, sourcesOf, takenFor, withExtraItems, withListEdit} from './binder-rules.js';
@@ -1296,6 +1297,9 @@ function binderScreen(root, source, id, pageParam) {
 	const shareButton = h('button', {class: source.readOnly ? 'wide' : null, id: 'binder-share', onclick: () => sharePage(), type: 'button'}, 'Share page');
 	// Paper cards for the pockets still to fill (openPrint); any binder.
 	const printButton = source.readOnly ? null : h('button', {id: 'binder-print', onclick: () => openPrint(), type: 'button'}, 'Print placeholders');
+	// Print checklist: the Checklist screen with this binder picked
+	// (js/checklist-print-view.js), its pockets as a list to take to a store.
+	const checklistLink = source.readOnly ? null : h('a', {class: 'button', 'data-link': checklistRoute(`binder:${id}`), href: `${BASE}${checklistRoute(`binder:${id}`)}`, id: 'binder-checklist'}, 'Print checklist');
 	const editor = h('div', {id: 'binder-editor'});
 	const body = h('div', {id: 'binder-body'});
 	const sheet = source.readOnly ? null : h('dialog', {'aria-labelledby': 'sheet-title', class: 'pocket-sheet', id: 'pocket-sheet'});
@@ -1757,6 +1761,7 @@ function binderScreen(root, source, id, pageParam) {
 						layoutButton,
 						convertButton,
 						printButton,
+						checklistLink,
 						h('button', {id: 'edit-binder', onclick: openEditor, type: 'button'}, 'Edit binder'),
 						h('button', {id: 'binder-cover-image', onclick: () => pickCoverImage({binder}), type: 'button'}, 'Cover image'),
 						h('button', {class: 'danger', id: 'delete-binder', onclick: remove, type: 'button'}, 'Delete binder')
