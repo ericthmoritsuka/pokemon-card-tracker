@@ -502,6 +502,87 @@ export function dexMapFrom(json) {
 
 export const fetchInternationalDexMap = async () => dexMapFrom({data: await graphql('{ cards { id dexId } }', {attempts: ATTEMPTS})});
 
+// Energy types for every Western card, for the printed checklist's Type sort
+// (js/checklist-print.js; plans/checklist-print-plan.md section 4): its own
+// bulk request and its own stored copy, so the dex map above, and everything
+// that pins its query, stays as it was, and only a person who sorts by type
+// downloads the extra. {cardId: group}: a card's first energy type ("Fire"),
+// else its category when that is Trainer or Energy, else '' (known, with
+// no group). A card the map lacks is unknown, never dropped.
+export const TYPES_QUERY = '{ cards { id types category } }';
+
+const TYPES_KEY = 'dextypes:international';
+
+export function typesMapFrom(json) {
+	const cards = (json && json.data && json.data.cards) || null;
+
+	if (!Array.isArray(cards)) {
+		throw new Error('TCGdex sent no card list.');
+	}
+
+	const map = {};
+
+	for (const card of cards) {
+		if (card && card.id) {
+			const type = Array.isArray(card.types) ? card.types.find((item) => typeof item === 'string' && item) : null;
+
+			map[card.id] = type || (card.category === 'Trainer' || card.category === 'Energy' ? card.category : '');
+		}
+	}
+
+	return map;
+}
+
+export const fetchInternationalTypes = async () => typesMapFrom({data: await graphql(TYPES_QUERY, {attempts: ATTEMPTS})});
+
+let typesMemo = null;
+let typesDownload = null;
+let typesFailure = 0;
+
+// The type map: the copy on the phone while it is under 30 days old, and
+// under 12 hours old when ids (card IDs the caller needs) holds one it
+// lacks; else a download. The copy on the phone is returned when the
+// download fails. {error, map}
+export async function internationalTypesMap({ids = [], onProgress = () => {}} = {}) {
+	const hit = typesMemo || await cacheGet(TYPES_KEY);
+
+	typesMemo = hit || null;
+
+	const age = hit ? Date.now() - hit.at : Infinity;
+	const lacking = hit ? ids.some((id) => !(id in hit.data)) : true;
+	const due = !hit || age > REFETCH_AFTER_MS || (lacking && age > REFETCH_FOR_NEW_AFTER_MS);
+
+	if (!due || !online() || Date.now() - typesFailure < RETRY_LIST_AFTER_MS) {
+		return {error: null, map: hit ? hit.data : null};
+	}
+
+	onProgress({stage: 'types'});
+
+	if (!typesDownload) {
+		typesDownload = (async () => {
+			try {
+				const map = await fetchInternationalTypes();
+
+				typesMemo = {at: Date.now(), data: map};
+				await cachePut(TYPES_KEY, map);
+
+				return {error: null, map};
+			}
+			catch (err) {
+				typesFailure = Date.now();
+
+				return {error: err, map: null};
+			}
+		})().finally(() => {
+			typesDownload = null;
+		});
+	}
+
+	const result = await typesDownload;
+
+	return result.map ? result : {error: result.error, map: hit ? hit.data : null};
+}
+
 // The map stays in memory for the visit after its first read: it is large,
 // and every list view needs it.
 let mapMemo = null;
