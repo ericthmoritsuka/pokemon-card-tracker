@@ -1,0 +1,336 @@
+/* The Checklist screen (js/checklist-print-view.js, DESIGN.md section 11,
+   Printable Checklist): the choices, the list on a white sheet the width of
+   A4, and Print. On screen the sheet is shrunk to the screen's width; on
+   paper only the sheet prints, black on white at 10 pt, in two to four
+   columns. */
+
+.cl-lead {
+	margin: 0 0 var(--space-3);
+}
+
+.cl-screen h3 {
+	font: var(--type-heading);
+	margin: var(--space-4) 0 var(--space-1);
+}
+
+.cl-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+	margin: 0 0 var(--space-2);
+}
+
+.cl-chip {
+	align-items: center;
+	background: var(--surface);
+	border: 1px solid var(--field-border);
+	border-radius: var(--radius-pill);
+	display: inline-flex;
+	gap: var(--space-1);
+	min-height: 40px;
+	padding: 0 var(--space-1) 0 var(--space-3);
+}
+
+.cl-chip-name {
+	font-weight: 600;
+}
+
+.cl-chip-remove {
+	align-items: center;
+	border-radius: 50%;
+	display: inline-flex;
+	height: 32px;
+	justify-content: center;
+	min-height: 0;
+	padding: 0;
+	width: 32px;
+}
+
+.cl-field .segmented {
+	margin-top: var(--space-1);
+}
+
+.cl-seg-4 {
+	grid-template-columns: repeat(4, 1fr);
+}
+
+.cl-sets-button {
+	justify-content: flex-start;
+	text-align: left;
+	width: 100%;
+}
+
+.cl-status:empty {
+	display: none;
+}
+
+.cl-summary {
+	font-weight: 600;
+	margin: var(--space-4) 0 var(--space-2);
+}
+
+.cl-actions.actions {
+	margin-top: var(--space-3);
+}
+
+/* The Add a source sheet and In sets. */
+.cl-picker {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	max-height: 85vh;
+}
+
+.cl-picker[open] {
+	display: flex;
+}
+
+.cl-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1);
+}
+
+.cl-tab {
+	min-height: 40px;
+	padding: 0 var(--space-3);
+}
+
+.cl-tab.on {
+	border: 2px solid var(--text);
+}
+
+.cl-options {
+	display: grid;
+	gap: var(--space-1);
+	min-height: 0;
+	overflow-y: auto;
+}
+
+.cl-option {
+	align-items: center;
+	display: flex;
+	gap: var(--space-3);
+	min-height: 44px;
+}
+
+.cl-option input,
+.cl-series summary input {
+	flex: none;
+	height: 22px;
+	margin: 0;
+	width: 22px;
+}
+
+.cl-option-text {
+	display: grid;
+}
+
+.cl-option-name {
+	font-weight: 600;
+}
+
+.cl-series summary {
+	align-items: center;
+	cursor: pointer;
+	display: flex;
+	gap: var(--space-3);
+	min-height: 44px;
+}
+
+.cl-set-option {
+	padding-left: var(--space-6);
+}
+
+/* The preview: real millimetres, shrunk by --cl-zoom (set from the screen's
+   width) so a 210 mm sheet fits a phone. */
+.cl-preview {
+	zoom: var(--cl-zoom, 1);
+}
+
+.cl-sheet {
+	background: #ffffff;
+	box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
+	box-sizing: border-box;
+	color: #000000;
+	font-size: 10pt;
+	line-height: 1.3;
+	margin: 0 auto;
+	min-height: 120mm;
+	padding: 12mm;
+	width: 210mm;
+}
+
+.cl-head {
+	border-bottom: 0.3mm solid #000000;
+	margin-bottom: 3mm;
+	padding-bottom: 2mm;
+}
+
+.cl-screen .cl-sheet-title {
+	font-size: 14pt;
+	font-weight: 700;
+	margin: 0;
+}
+
+.cl-sheet-meta {
+	color: #44444c;
+	font-size: 9pt;
+	margin: 0;
+}
+
+.cl-empty {
+	color: #44444c;
+	margin: 6mm 0;
+}
+
+/* Rows in columns, each row on one line and never split across a column or
+   a page. A heading stays with its first row. */
+.cl-cols {
+	column-count: var(--cl-columns, 2);
+	column-gap: 4mm;
+	font-variant-numeric: tabular-nums;
+}
+
+.cl-heading {
+	break-after: avoid;
+	break-inside: avoid;
+	font-size: 10pt;
+	font-weight: 700;
+	margin: 2.5mm 0 0.6mm;
+	text-transform: none;
+}
+
+.cl-heading:first-child {
+	margin-top: 0;
+}
+
+.cl-row {
+	align-items: baseline;
+	break-inside: avoid;
+	display: flex;
+	gap: 1.6mm;
+	overflow: hidden;
+	padding: 0.35mm 0;
+	white-space: nowrap;
+}
+
+.cl-box {
+	border: 0.3mm solid #000000;
+	box-sizing: border-box;
+	flex: none;
+	height: 2.8mm;
+	width: 2.8mm;
+}
+
+.cl-box-owned {
+	background: #000000;
+	print-color-adjust: exact;
+}
+
+.cl-text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.cl-num {
+	font-weight: 600;
+}
+
+.cl-tag,
+.cl-wish {
+	color: #44444c;
+	font-size: 8.5pt;
+}
+
+.cl-tag::before {
+	content: " · ";
+}
+
+.cl-sr {
+	height: 1px;
+	left: -9999px;
+	overflow: hidden;
+	position: absolute;
+	width: 1px;
+}
+
+/* Paper. The sheet's own padding adds to the page margin placeholder-print.css
+   sets (6 mm), 12 mm in all, whatever size the print dialog chooses. */
+@media print {
+	body.cl-open {
+		background: #ffffff;
+		min-height: 0;
+		overflow: visible !important;
+		padding: 0;
+	}
+
+	body.cl-open > :not(main) {
+		display: none !important;
+	}
+
+	body.cl-open main {
+		display: block;
+		padding: 0;
+	}
+
+	body.cl-open main > :not(#view) {
+		display: none !important;
+	}
+
+	body.cl-open .cl-screen {
+		margin: 0;
+		padding: 0;
+	}
+
+	body.cl-open .cl-screen > :not(.cl-preview) {
+		display: none !important;
+	}
+
+	body.cl-open .cl-preview {
+		zoom: 1;
+	}
+
+	body.cl-open .cl-sheet {
+		box-shadow: none;
+		min-height: 0;
+		padding: 6mm;
+		width: auto;
+	}
+}
+
+/* Print checklist beside the controls of the screens it opens from: a link
+   that keeps its own width, so it never pushes the screen's first content
+   down by more than a line (set page, wishlist, and the Lists tab). */
+.cl-entry {
+	flex: none;
+	min-height: 44px;
+	padding: 6px 12px;
+	width: auto;
+}
+
+.cl-entry-wide {
+	width: auto;
+}
+
+.wl-add-row.cl-entry-row {
+	align-items: stretch;
+	display: flex;
+	gap: var(--space-2);
+}
+
+.wl-add-row.cl-entry-row .primary {
+	flex: 1 1 auto;
+	width: auto;
+}
+
+.wl-add-row.cl-entry-row .cl-entry {
+	min-height: 48px;
+	padding: var(--space-3) var(--space-4);
+}
+
+.lists-head,
+.lists-head .goals-head-actions {
+	flex-wrap: wrap;
+}

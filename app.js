@@ -11,6 +11,10 @@
 //   scan                      Scan (js/scan/routes.js)
 //   binders[/...]             Binders (js/binders-view.js)
 //   lists, lists/<id>         Lists: Pokémon checklists, and one checklist
+//   checklist[/<kind>/<id>]   The printable checklist, with a source picked:
+//                             checklist/set/<lang>/<setId>, checklist/wishlist,
+//                             checklist/<binder|list|goal|collection>/<id>
+//                             (js/checklist-print-view.js)
 //   pokemon/<dex>/<language>  Every card of a Pokémon, from the card page,
 //                             without a list, one language's flag at a
 //                             time (js/pokemon-cards-view.js)
@@ -47,6 +51,7 @@ import {completeInvite, completeSignIn, currentUser, onUser, restoreSession, sig
 import {followCardLink} from './js/card-swipe.js';
 import {familyCardsView, myCardsView, unplacedCardsView} from './js/cards-view.js';
 import {cardView, setView, setsView} from './js/catalog-views.js';
+import {CHECKLIST_ROUTES} from './js/checklist-print-view.js';
 import {isLanguage} from './js/catalog.js';
 import {copyCleanupAccountViews, copyCleanupRoutes} from './js/copy-cleanup.js';
 import {checklistView, checklistsView, familyChecklistView, familyChecklistsView} from './js/checklists-view.js';
@@ -95,6 +100,7 @@ const ROUTES = [
 	{keys: ['id'], pattern: /^lists\/([^/]+)$/, render: checklistView, tab: 'lists', title: 'List | Card Tracker'},
 	{keys: ['userId'], pattern: /^family\/([^/]+)\/lists$/, render: familyChecklistsView, tab: 'lists', title: 'Family lists | Card Tracker'},
 	{keys: ['userId', 'id'], pattern: /^family\/([^/]+)\/lists\/([^/]+)$/, render: familyChecklistView, tab: 'lists', title: 'Family list | Card Tracker'},
+	...CHECKLIST_ROUTES,
 	...pokemonCardsRoutes,
 	...goalRoutes,
 	...binderRoutes,

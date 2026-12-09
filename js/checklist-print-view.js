@@ -1,0 +1,579 @@
+// The Checklist screen (route `checklist`, DESIGN.md section 11, "Printable
+// Checklist"; plans/checklist-print-plan.md): pick one or more sources, what
+// to show, how to sort, and how many columns, see the list as it prints on a
+// white sheet, then Print or Copy as text. js/checklist-sources.js reads the
+// sources, js/checklist-print.js sorts them and lays them out, and
+// css/checklist-print.css holds the print stylesheet, which shows only the
+// sheet (body.cl-open hides the rest of the app from the printer, as
+// css/placeholder-print.css does for its sheets).
+//
+// Routes:
+//   checklist                       the screen, with the sources it was left with
+//   checklist/set/<lang>/<setId>    one set picked
+//   checklist/<binder|list|goal|collection>/<id>, checklist/wishlist
+//                                   one source picked, in place of the kept ones
+//
+// The choices are kept on the phone (cardTracker.checklistPrint) so a list
+// printed every month is one tap: the sources, Show, Sort, Columns, and the
+// sets the Pokémon rows expand into. A source named in the route replaces the
+// kept sources, so Print checklist on a set page is one tap and more sources
+// are a tap each. Save as a list is not here yet (plan section 7).
+
+import {BASE, backWords, errorText, h} from './dom.js';
+import {loadDocument} from './collection.js';
+import {viewingLanguage, setList} from './catalog.js';
+import {SHOWS, SORTS, COLUMN_CHOICES, NOT_IN_SETS, buildGroups, columnsFor, countRows, countsText, lineParts, lineText, listText, listTitle, refFromParams} from './checklist-print.js';
+import {defaultSetIds, loadExpansion, loadSources, seriesChoices, sourceOptions} from './checklist-sources.js';
+import {languageLabel} from './languages.js';
+import {openDialogSheet} from './sheet.js';
+import {toast} from './shell.js';
+
+const PREFS_KEY = 'cardTracker.checklistPrint';
+
+const SHOW_LABELS = {both: 'Both', missing: 'Missing', owned: 'Owned'};
+
+const SORT_LABELS = {name: 'Name', number: 'Number', set: 'Set', type: 'Type'};
+
+const COLUMN_LABELS = {2: '2', 3: '3', 4: '4', auto: 'Auto'};
+
+const MM_PX = 96 / 25.4;
+
+const SHEET_MM = 210;
+
+function readPrefs() {
+	let saved = {};
+
+	try {
+		saved = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') || {};
+	}
+	catch {
+		saved = {};
+	}
+
+	const pick = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
+
+	return {
+		columns: pick(saved.columns, COLUMN_CHOICES, 'auto'),
+		inSets: Array.isArray(saved.inSets) ? saved.inSets.filter((id) => typeof id === 'string') : null,
+		show: pick(saved.show, SHOWS, 'missing'),
+		sort: pick(saved.sort, SORTS, 'number'),
+		sources: Array.isArray(saved.sources) ? saved.sources.filter((ref) => typeof ref === 'string') : [],
+	};
+}
+
+function savePrefs(prefs) {
+	try {
+		localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+	}
+	catch {
+		// Private mode or storage off: the choices last for this visit.
+	}
+}
+
+async function copyText(text) {
+	if (navigator.clipboard && navigator.clipboard.writeText) {
+		try {
+			await navigator.clipboard.writeText(text);
+
+			return true;
+		}
+		catch {
+			// Fall through to the older method below.
+		}
+	}
+
+	const area = h('textarea', {class: 'offscreen', readonly: true});
+
+	area.value = text;
+	document.body.append(area);
+	area.select();
+	area.setSelectionRange(0, text.length);
+
+	try {
+		return document.execCommand('copy');
+	}
+	catch {
+		return false;
+	}
+	finally {
+		area.remove();
+	}
+}
+
+const today = () => new Date().toLocaleDateString('en-GB', {day: 'numeric', month: 'long', year: 'numeric'});
+
+// A segmented control of radios (style.css .segmented).
+function segmented({id, label, labels, name, onPick, options, value}) {
+	return h('div', {'aria-label': label, class: `segmented cl-seg-${options.length}`, id, role: 'radiogroup'},
+		options.map((option) => h('label', null,
+			h('input', {checked: option === value, name, onchange: () => onPick(option), type: 'radio', value: option}),
+			h('span', null, labels[option])
+		))
+	);
+}
+
+export function checklistPrintView(root, params = {}) {
+	let alive = true;
+	let run = 0;
+	const prefs = readPrefs();
+
+	if (params.kind) {
+		prefs.sources = [refFromParams(params)];
+		savePrefs(prefs);
+	}
+
+	// The loaded sources, their names by ref, and what Sort Set expands into.
+	let loaded = null;
+	let labels = {};
+	let typesLoaded = false;
+	let expansion = null;
+	let expansionKey = '';
+	let series = null;
+
+	const back = h('a', {class: 'back', 'data-link': 'lists', href: `${BASE}lists`}, backWords('Lists'));
+	const title = h('h2', {id: 'cl-title'}, 'Print a checklist');
+	const chips = h('div', {class: 'cl-chips', id: 'cl-chips'});
+	const add = h('button', {class: 'button small', id: 'cl-add', onclick: () => openPicker(), type: 'button'}, 'Add a source');
+	const sources = h('section', {'aria-labelledby': 'cl-sources-label', class: 'cl-sources'},
+		h('h3', {id: 'cl-sources-label'}, 'Sources'), chips, add);
+	const showControl = h('div', {class: 'cl-field'}, h('h3', null, 'Show'),
+		segmented({id: 'cl-show', label: 'Show', labels: SHOW_LABELS, name: 'cl-show', onPick: (value) => change({show: value}), options: SHOWS, value: prefs.show}));
+	const sortControl = h('div', {class: 'cl-field'}, h('h3', null, 'Sort'),
+		segmented({id: 'cl-sort', label: 'Sort', labels: SORT_LABELS, name: 'cl-sort', onPick: (value) => change({sort: value}), options: SORTS, value: prefs.sort}));
+	const setsButton = h('button', {'aria-haspopup': 'dialog', class: 'cl-sets-button', id: 'cl-sets', onclick: () => openSetsPicker(), type: 'button'});
+	const setsControl = h('div', {class: 'cl-field', hidden: true}, h('h3', null, 'In sets'), setsButton);
+	const columnsControl = h('div', {class: 'cl-field'}, h('h3', null, 'Columns'),
+		segmented({id: 'cl-columns', label: 'Columns', labels: COLUMN_LABELS, name: 'cl-columns', onPick: (value) => change({columns: value}), options: COLUMN_CHOICES, value: prefs.columns}));
+	const status = h('p', {'aria-live': 'polite', class: 'muted cl-status', id: 'cl-status'});
+	const summary = h('p', {'aria-live': 'polite', class: 'cl-summary', id: 'cl-summary'});
+	const sheet = h('div', {'aria-label': 'The checklist as it prints', class: 'cl-sheet', id: 'cl-sheet', role: 'region'});
+	const preview = h('div', {class: 'cl-preview', id: 'cl-preview'}, sheet);
+	const printButton = h('button', {class: 'primary', disabled: true, id: 'cl-print', onclick: () => printNow(), type: 'button'}, 'Print');
+	const copyButton = h('button', {disabled: true, id: 'cl-copy', onclick: () => copyNow(), type: 'button'}, 'Copy as text');
+	const actions = h('div', {class: 'actions cl-actions'}, printButton, copyButton);
+	const screen = h('div', {class: 'cl-screen', id: 'cl-screen'},
+		back, title,
+		h('p', {class: 'muted cl-lead'}, 'Pick what to list, then print it, or copy it as text.'),
+		sources, showControl, sortControl, setsControl, columnsControl, status, summary, preview, actions);
+
+	root.append(screen);
+	document.title = 'Print a checklist | Card Tracker';
+	document.body.classList.add('cl-open');
+
+	// What a change to a choice redraws: a new source or the first Sort
+	// Type reads again; the rest only lays the rows out again.
+	function change(patch) {
+		const before = {...prefs};
+
+		Object.assign(prefs, patch);
+		savePrefs(prefs);
+
+		if (patch.sources || (patch.sort === 'type' && !typesLoaded && before.sort !== 'type')) {
+			load();
+		}
+		else {
+			expand().then(draw);
+		}
+	}
+
+	function drawChips() {
+		chips.replaceChildren(...prefs.sources.map((ref) => h('span', {class: 'cl-chip', 'data-ref': ref},
+			h('span', {class: 'cl-chip-name'}, labels[ref] || ref),
+			h('button', {'aria-label': `Remove ${labels[ref] || ref}`, class: 'cl-chip-remove', onclick: () => change({sources: prefs.sources.filter((one) => one !== ref)}), type: 'button'}, '×'))));
+	}
+
+	// ---------------------------------------------------------- reading
+
+	async function load() {
+		const mine = ++run;
+
+		drawChips();
+
+		if (!prefs.sources.length) {
+			loaded = null;
+			expansion = null;
+			draw();
+
+			return;
+		}
+
+		status.textContent = 'Reading your sources...';
+		printButton.disabled = true;
+		copyButton.disabled = true;
+
+		try {
+			const needTypes = prefs.sort === 'type' || typesLoaded;
+			const result = await loadSources({
+				needTypes,
+				onProgress: (step) => {
+					if (alive && mine === run) {
+						status.textContent = step.stage === 'types' ? 'Downloading the energy types (once).' : step.stage === 'list' ? 'Downloading the card list (once, about 750 KB).' : 'Reading your sources...';
+					}
+				},
+				refs: prefs.sources,
+			});
+
+			if (!alive || mine !== run) {
+				return;
+			}
+
+			typesLoaded = typesLoaded || needTypes;
+			loaded = result;
+			labels = {...labels, ...result.labels};
+
+			if (result.gone.length) {
+				prefs.sources = prefs.sources.filter((ref) => !result.gone.includes(ref));
+				savePrefs(prefs);
+			}
+
+			expansion = null;
+			expansionKey = '';
+			await expand();
+
+			if (alive && mine === run) {
+				status.textContent = '';
+				draw();
+			}
+		}
+		catch (err) {
+			if (alive && mine === run) {
+				loaded = null;
+				status.textContent = `The checklist could not be read. ${errorText(err)}`;
+				draw();
+			}
+		}
+	}
+
+	// Sort Set reads the cards of the Pokémon in the picked sets.
+	async function expand() {
+		if (!alive || !loaded || prefs.sort !== 'set' || !loaded.rows.some((row) => row.kind === 'pokemon')) {
+			return;
+		}
+
+		series = series || await seriesChoices().catch(() => []);
+
+		const picked = pickedSets();
+		const key = `${loaded.rows.length}|${picked.join(',')}`;
+
+		if (key === expansionKey && expansion) {
+			return;
+		}
+
+		const mine = run;
+
+		status.textContent = 'Reading the cards of the sets...';
+
+		const result = await loadExpansion({context: loaded.context, pickedSets: picked, rows: loaded.rows});
+
+		if (alive && mine === run) {
+			expansion = result;
+			expansionKey = key;
+			status.textContent = '';
+		}
+	}
+
+	const pickedSets = () => (prefs.inSets || defaultSetIds(series || []));
+
+	// ---------------------------------------------------------- drawing
+
+	let drawnText = '';
+
+	function draw() {
+		drawChips();
+
+		const rows = loaded ? loaded.rows : [];
+		const hasPokemon = rows.some((row) => row.kind === 'pokemon');
+
+		setsControl.hidden = !(prefs.sort === 'set' && hasPokemon);
+		setsButton.textContent = setsSummary();
+
+		const notes = loaded ? loaded.notes.concat(expansion && prefs.sort === 'set' ? expansion.notes : []) : [];
+
+		if (!loaded) {
+			sheet.replaceChildren(h('p', {class: 'cl-empty'}, prefs.sources.length ? 'Reading your sources...' : 'Add a source to start a list.'));
+			summary.textContent = '';
+			printButton.disabled = true;
+			copyButton.disabled = true;
+			drawnText = '';
+			fit();
+
+			return;
+		}
+
+		const names = loaded.titles;
+		const counts = countRows(rows);
+		const expander = prefs.sort === 'set' && expansion ? expansion : null;
+		const groups = buildGroups({expand: expander, rows, show: prefs.show, sort: prefs.sort});
+		const grouped = prefs.sort === 'set';
+		const columns = columnsFor(prefs.columns, groups, {grouped});
+		const lines = groups.reduce((sum, group) => sum + group.entries.length, 0);
+
+		drawnText = listText({counts, groups, names, show: prefs.show, sort: prefs.sort});
+		summary.textContent = `${listTitle(names, prefs.show)}. ${countsText(counts, prefs.show)}.`;
+		status.replaceChildren(...notes.map((note) => h('span', {class: 'cl-note'}, note, ' ')));
+		sheet.dataset.columns = String(columns);
+
+		const body = h('div', {class: 'cl-cols', style: `--cl-columns: ${columns}`});
+
+		for (const group of groups) {
+			if (group.heading) {
+				body.append(h('h4', {class: 'cl-heading'}, group.heading));
+			}
+
+			for (const item of group.entries) {
+				body.append(lineNode(item, {grouped: grouped && group.heading !== NOT_IN_SETS}));
+			}
+		}
+
+		sheet.replaceChildren(
+			h('header', {class: 'cl-head'},
+				h('h3', {class: 'cl-sheet-title'}, listTitle(names, prefs.show)),
+				h('p', {class: 'cl-sheet-meta'}, `${today()} · ${countsText(counts, prefs.show)}`)),
+			lines ? body : h('p', {class: 'cl-empty'}, prefs.show === 'missing' ? 'Nothing is missing from these sources.' : prefs.show === 'owned' ? 'Nothing is owned from these sources yet.' : 'These sources have nothing in them.')
+		);
+		printButton.disabled = !lines;
+		copyButton.disabled = !lines;
+		fit();
+	}
+
+	function lineNode(item, options) {
+		const parts = lineParts(item, options);
+
+		return h('div', {class: `cl-row cl-${item.row.kind}`, 'data-state': parts.box, 'data-text': lineText(parts)},
+			h('span', {'aria-hidden': 'true', class: `cl-box cl-box-${parts.box}`}),
+			h('span', {class: 'cl-text'},
+				parts.num ? h('span', {class: 'cl-num'}, parts.num) : null,
+				' ',
+				h('span', {class: 'cl-name'}, parts.name),
+				parts.tag ? h('span', {class: 'cl-tag'}, parts.tag) : null,
+				parts.wished.length ? h('span', {class: 'cl-wish'}, ` → ${parts.wished.join('; ')}`) : null),
+			h('span', {class: 'cl-sr'}, parts.box === 'owned' ? ' (owned)' : ' (missing)'));
+	}
+
+	// The preview fits the screen's width as the sheet's A4 width; the
+	// printer always gets the real size, since the print stylesheet sets no
+	// zoom.
+	function fit() {
+		// The screen's own width: the preview's, zoomed, is the sheet's.
+		const room = screen.clientWidth || window.innerWidth;
+
+		preview.style.setProperty('--cl-zoom', String(Math.min(1, room / (SHEET_MM * MM_PX))));
+	}
+
+	function setsSummary() {
+		const ids = new Set(pickedSets());
+
+		if (!series) {
+			return prefs.inSets ? `${ids.size} sets` : 'The newest series';
+		}
+
+		const whole = series.filter((serie) => serie.sets.length && serie.sets.every((set) => ids.has(set.id)));
+		const loose = [...ids].filter((id) => !whole.some((serie) => serie.sets.some((set) => set.id === id))).length;
+		const parts = [...whole.map((serie) => serie.name), ...(loose ? [`${loose} more ${loose === 1 ? 'set' : 'sets'}`] : [])];
+
+		return parts.length ? parts.join(', ') : 'No sets picked';
+	}
+
+	// ------------------------------------------------------------ output
+
+	async function printNow() {
+		if (!sheet.querySelector('.cl-row')) {
+			return;
+		}
+
+		// The page is drawn, and the font is in: print what is on the sheet.
+		try {
+			await document.fonts.ready;
+		}
+		catch {
+			// Print anyway.
+		}
+
+		await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+		if (alive) {
+			window.print();
+		}
+	}
+
+	async function copyNow() {
+		toast(drawnText && await copyText(drawnText) ? 'Checklist copied.' : 'The checklist could not be copied. Press and hold the list to select it instead.');
+	}
+
+	// ----------------------------------------------------------- sheets
+
+	// Add a source: tabs for Sets, Binders, Lists, Wishlist, and Collections,
+	// each with search, ticked as many as wanted. Closing the sheet reads
+	// the sources again when the ticks changed.
+	async function openPicker() {
+		let options;
+		let sets = null;
+
+		try {
+			options = sourceOptions(await loadDocument());
+			sets = await setList(viewingLanguage()).then((hit) => hit.data, () => null);
+		}
+		catch (err) {
+			toast(`The sources could not be read. ${errorText(err)}`);
+
+			return;
+		}
+
+		const lang = viewingLanguage();
+		const tabs = [
+			{id: 'sets', label: 'Sets', items: (sets || []).flatMap((serie) => (serie.sets || []).map((set) => ({detail: `${serie.name}${set.code ? ` · ${set.code}` : ''}`, name: set.name, ref: `set:${lang}:${set.id}`})))},
+			{id: 'binders', label: 'Binders', items: options.binders},
+			{id: 'lists', label: 'Lists', items: options.lists},
+			{id: 'wishlist', label: 'Wishlist', items: options.wishlist},
+			{id: 'collections', label: 'Collections', items: options.collections},
+		];
+		const chosen = new Set(prefs.sources);
+		let active = 'sets';
+		let query = '';
+		const search = h('input', {'aria-label': 'Search', autocomplete: 'off', class: 'cl-search', id: 'cl-search', placeholder: 'Search', type: 'search'});
+		const tabList = h('div', {class: 'cl-tabs', role: 'tablist'});
+		const list = h('div', {class: 'cl-options', id: 'cl-options'});
+		const done = h('button', {class: 'primary', id: 'cl-picker-done', type: 'button'}, 'Done');
+		const box = h('dialog', {'aria-label': 'Add a source', class: 'sheet cl-picker', id: 'cl-picker'},
+			h('h3', null, 'Add a source'),
+			h('p', {class: 'muted'}, lang === 'en' ? 'Sets are listed in English.' : `Sets are listed in ${languageLabel(lang)}.`),
+			tabList, search, list,
+			h('div', {class: 'button-row'}, done));
+
+		function drawTabs() {
+			tabList.replaceChildren(...tabs.map((tab) => h('button', {
+				'aria-selected': String(tab.id === active),
+				class: tab.id === active ? 'cl-tab on' : 'cl-tab',
+				'data-tab': tab.id,
+				onclick: () => {
+					active = tab.id;
+					drawTabs();
+					drawOptions();
+				},
+				role: 'tab',
+				type: 'button',
+			}, tab.label)));
+		}
+
+		function drawOptions() {
+			const tab = tabs.find((one) => one.id === active);
+			const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+			const items = tab.items.filter((item) => words.every((word) => `${item.name} ${item.detail} ${item.ref}`.toLowerCase().includes(word)));
+
+			list.replaceChildren(...(items.length ? items.map((item) => h('label', {class: 'cl-option'},
+				h('input', {checked: chosen.has(item.ref), onchange: (event) => {
+					if (event.target.checked) {
+						chosen.add(item.ref);
+						labels[item.ref] = item.name;
+					}
+					else {
+						chosen.delete(item.ref);
+					}
+				}, type: 'checkbox'}),
+				h('span', {class: 'cl-option-text'}, h('span', {class: 'cl-option-name'}, item.name), h('span', {class: 'muted'}, item.detail))))
+				: [h('p', {class: 'muted'}, tab.items.length ? 'Nothing matches.' : 'Nothing here yet.')]));
+		}
+
+		search.addEventListener('input', () => {
+			query = search.value;
+			drawOptions();
+		});
+		drawTabs();
+		drawOptions();
+
+		root.append(box);
+
+		const handle = openDialogSheet(box, {
+			onClose: () => {
+				box.remove();
+
+				const next = [...prefs.sources.filter((ref) => chosen.has(ref)), ...[...chosen].filter((ref) => !prefs.sources.includes(ref))];
+
+				if (next.join('|') !== prefs.sources.join('|') && alive) {
+					change({sources: next});
+				}
+			},
+		});
+
+		done.addEventListener('click', () => handle.close());
+		search.focus();
+	}
+
+	// In sets: the sets the Pokémon rows expand into, by series, each set
+	// tickable.
+	async function openSetsPicker() {
+		series = series || await seriesChoices().catch(() => []);
+
+		const chosen = new Set(pickedSets());
+		const list = h('div', {class: 'cl-options', id: 'cl-set-options'});
+		const done = h('button', {class: 'primary', id: 'cl-sets-done', type: 'button'}, 'Done');
+		const box = h('dialog', {'aria-label': 'In sets', class: 'sheet cl-picker', id: 'cl-sets-picker'},
+			h('h3', null, 'In sets'),
+			h('p', {class: 'muted'}, 'Each Pokémon is listed with its cards in these sets. The newest series start ticked.'),
+			list, h('div', {class: 'button-row'}, done));
+
+		function drawSeries() {
+			list.replaceChildren(...series.map((serie) => {
+				const ticked = serie.sets.filter((set) => chosen.has(set.id)).length;
+				const all = h('input', {'aria-label': `Every set in ${serie.name}`, checked: ticked === serie.sets.length && ticked > 0, 'data-series': serie.id, onchange: (event) => {
+					serie.sets.forEach((set) => (event.target.checked ? chosen.add(set.id) : chosen.delete(set.id)));
+					drawSeries();
+				}, type: 'checkbox'});
+
+				all.indeterminate = ticked > 0 && ticked < serie.sets.length;
+
+				return h('details', {class: 'cl-series', open: ticked > 0 && ticked < serie.sets.length ? true : null},
+					h('summary', null, all, h('span', {class: 'cl-option-name'}, serie.name), h('span', {class: 'muted'}, ` ${ticked} of ${serie.sets.length}`)),
+					serie.sets.map((set) => h('label', {class: 'cl-option cl-set-option'},
+						h('input', {checked: chosen.has(set.id), 'data-set': set.id, onchange: (event) => {
+							event.target.checked ? chosen.add(set.id) : chosen.delete(set.id);
+							const row = event.target.closest('details');
+
+							row.querySelector('summary .muted').textContent = ` ${serie.sets.filter((one) => chosen.has(one.id)).length} of ${serie.sets.length}`;
+							const parent = row.querySelector('summary input');
+							const count = serie.sets.filter((one) => chosen.has(one.id)).length;
+
+							parent.checked = count === serie.sets.length;
+							parent.indeterminate = count > 0 && count < serie.sets.length;
+						}, type: 'checkbox'}),
+						h('span', {class: 'cl-option-name'}, set.name))));
+			}));
+		}
+
+		drawSeries();
+
+		root.append(box);
+
+		const handle = openDialogSheet(box, {
+			onClose: () => {
+				box.remove();
+
+				const next = [...chosen].sort();
+
+				if (alive && next.join('|') !== [...pickedSets()].sort().join('|')) {
+					change({inSets: next});
+				}
+			},
+		});
+
+		done.addEventListener('click', () => handle.close());
+	}
+
+	window.addEventListener('resize', fit);
+	drawChips();
+	draw();
+	load();
+
+	return () => {
+		alive = false;
+		window.removeEventListener('resize', fit);
+		document.body.classList.remove('cl-open');
+	};
+}
+
+export const CHECKLIST_ROUTES = [
+	{pattern: /^checklist$/, render: checklistPrintView, tab: 'lists', title: 'Print a checklist | Card Tracker'},
+	{keys: ['kind'], pattern: /^checklist\/(wishlist)$/, render: checklistPrintView, tab: 'lists', title: 'Print a checklist | Card Tracker'},
+	{keys: ['kind', 'lang', 'id'], pattern: /^checklist\/(set)\/([^/]+)\/([^/]+)$/, render: checklistPrintView, tab: 'lists', title: 'Print a checklist | Card Tracker'},
+	{keys: ['kind', 'id'], pattern: /^checklist\/(binder|list|goal|collection)\/([^/]+)$/, render: checklistPrintView, tab: 'lists', title: 'Print a checklist | Card Tracker'},
+];
