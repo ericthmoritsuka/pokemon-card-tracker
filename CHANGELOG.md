@@ -15,6 +15,20 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-09 (v155)
+
+- **v155:** add Chinese cards by hand from empty sets and from Add a copy. `2e2f5da` `e4bb9ea` `d9379c1`
+  - Added: a set TCGdex lists with no cards (49 of 57 Simplified and 15 of 98 Traditional Chinese
+    sets, checked 2026-12-09) shows Add a card by hand, which opens the hand-made card sheet with
+    the set name, set code, and language filled in.
+  - Added: Add a copy on an international, Japanese, or Korean card offers "Chinese copy? Add it by
+    hand" under Language. Those catalogs take no Chinese copies, and TCGdex has no Chinese 30th
+    Celebration at all (Eric's Fuecoco ex SIR), so it opens the hand-made card sheet with the name,
+    set, and Pokémon filled in and the number left for the card in hand. It sits in the sheet, not
+    on the page, so Ver na Liga stays on the first screen at 360 x 740. `js/sheet.js`
+    `afterSheetsClosed` lets the hand sheet open once Add a copy's history entry is gone; opened at
+    once, that Back closed it.
+
 ### 2026-12-07 (v154)
 
 - **v154:** the New in list always shows, new cards are marked, and Sets counts every card. `3339c0c` `4c15d97` `4c83ffe` `b8df480` `bf228e0` `324e1a3`
