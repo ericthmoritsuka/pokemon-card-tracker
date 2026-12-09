@@ -21,6 +21,14 @@ import {toast} from './shell.js';
 // Newest first. items are short sentences, three or four per release.
 export const RELEASES = [
 	{
+		date: '2026-12-09',
+		items: [
+			'A set that lists no cards, as many Chinese sets do, now has Add a card by hand, with the set and language filled in.',
+			'Card pages in other languages now have Add a Chinese copy by hand, for a Chinese print the catalog lacks, such as the 30th Celebration. It fills in the name and set; you type the number on your card.',
+		],
+		version: 'v155',
+	},
+	{
 		date: '2026-12-07',
 		items: [
 			'Opening an automatic binder now always lists the cards added since you last looked, even offline or when a list loads only in part.',
