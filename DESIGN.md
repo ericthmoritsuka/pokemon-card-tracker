@@ -5209,6 +5209,51 @@ with; a card bought elsewhere in another condition or language is the exception 
   "<N> cards from Scarlet & Violet on set to Near Mint." A listed copy's new condition reaches
   HOTARU at the Shop's next automatic refresh of live listings, not as a Publish changes item.
 
+### Print a Checklist (v156, Eric, 2026-12-09)
+
+`js/checklist-print.js` (pure: rows, sorts, expansion, text, columns), `js/checklist-rows.js` (pure:
+what each source gives), `js/checklist-sources.js` (reads the phone and the catalog),
+`js/checklist-print-view.js`, `css/checklist-print.css`; the plan and its decisions are
+`plans/checklist-print-plan.md`. A paper list of what is missing (or owned, or both) from what he
+picks, to carry to a store or a trade night. Route `checklist` (Lists tab), opened by **Print a
+checklist** beside New list on the Lists tab, and by **Print checklist** on a set page, a binder, a
+list, a goal, and the wishlist, which open it with that source picked (`checklist/<kind>/<id>`,
+`checklist/set/<lang>/<id>`, `checklist/wishlist`). Save as a list is not built yet (v157).
+
+- **A row is as specific as its source's slot.** A set, the wishlist, a collection, and a set or
+  artist goal give cards (`☐ 147 Fuecoco ex · 30C · SIR`). A Pokémon list and a Pokémon goal give
+  Pokémon (`☐ #909 Fuecoco`). A binder is read per pocket, as Print placeholders reads it
+  (`printablePockets`, hand or from a list): a pocket naming a card gives a card row, a pocket
+  naming only a Pokémon gives a Pokémon row, and one binder can give both. A binder pocket is owned
+  when it is filled. Several sources merge: a card or Pokémon two sources share is one row, owned
+  if any says so.
+- **The wishlist fills in Pokémon rows.** A missing Pokémon row takes the wanted (not Got it)
+  wishlist cards that are that Pokémon after it (`☐ #909 Fuecoco → 30th Celebration 147 Fuecoco
+  ex`), also in the copied text, whether or not the wishlist is a picked source. When it is a
+  source, that card is not a row of its own. Under Sort Set such a row files under the wished card's
+  set and is not expanded.
+- **Show** Missing, Owned, or Both. **Sort**: Number (Pokédex order; cards by set then number;
+  Pokémon and Cards headings when both are there), Name, Type (energy headings in the store order,
+  then Trainer, Energy, and Type not known; a Pokémon takes its newest card's type), Set (cards under
+  set headings, newest first). On Set, each missing Pokémon becomes its cards in the **In sets**
+  chosen, which default to the two newest series read from the series list (Mega Evolution and
+  Scarlet & Violet today; nothing hard-coded), and a Pokémon with no card there goes last under Not
+  in these sets. With Both, an owned Pokémon expands to its cards, owned or not one by one.
+- **Energy types** come from their own bulk query, `{ cards { id types category } }`, kept as
+  `dextypes:international` in the same cache as the dex map: `{cardId: first energy type, or
+  Trainer or Energy by category, or ''}`. It is asked for only on Sort Type (and the dex map query
+  and its stored format are untouched, so a map stored before this has nothing to migrate), refetched
+  after 30 days or 12 hours after a card the map lacks turns up, and a failure keeps the old copy; a
+  Pokémon or card with no type known goes under Type not known and the screen says why.
+- **Columns** Auto, 2, 3, or 4. Auto picks four for short Pokémon rows and two for long card lines
+  (`autoColumns`). The preview is the page itself (A4, 6 mm margin) scaled to the screen; Print
+  hides the app with a body class and prints only the sheet, after the fonts are ready, the way
+  Print placeholders does. **Copy as text** puts the list on the clipboard (`☐` and `☑`, headings
+  in capitals) with the textarea fallback and toast the app uses elsewhere.
+- **The choices** (sources, Show, Sort, Columns, In sets) are kept on the phone
+  (`cardTracker.checklistPrint`). A source opened from an entry point replaces the kept ones; a
+  source that is gone is dropped, and the screen says so.
+
 ## 12. Open Questions
 
 - **Trade matching: built as Trade Ideas in v100** (Eric, 2026-11-23; deferred on 2026-10-01),
