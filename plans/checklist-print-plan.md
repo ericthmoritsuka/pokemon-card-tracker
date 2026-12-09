@@ -15,9 +15,12 @@ Status, 2026-12-09: plan settled (section 7), building v156 on branch `print-che
 
 ## 1. Decisions (made by Eric, 2026-12-09)
 
-1. **A row follows its source.** A set, a binder, a set or artist goal, the wishlist, or a
-   collection gives card rows (`☐ 015 Fuecoco ex · SIR`). A Pokémon list (region, every Pokémon,
-   custom) or a Pokémon goal gives Pokémon rows (`☐ #909 Fuecoco`).
+1. **A row is as specific as its source's slot** (Eric, 2026-12-09). A set, a set or artist goal,
+   the wishlist, or a collection gives card rows (`☐ 015 Fuecoco ex · SIR`). A Pokémon list (region,
+   every Pokémon, custom) or a Pokémon goal gives Pokémon rows (`☐ #909 Fuecoco`). A binder gives
+   one row per pocket: a card row where the pocket names a specific card (set and number), a
+   Pokémon row where it names only a Pokémon, as in a region binder or any binder built from a
+   Pokémon list, so one binder can give both.
 1. **Several sources in one list.** Johto and Unova together give one list of the Pokémon missing
    from either, each Pokémon once. A card that two sources share is one row.
 1. **Sort by different values, set and type above all,** because the stores file cards that way.
@@ -63,14 +66,23 @@ list never disagrees with the app:
 | Source | Rows | Owned means | Read with |
 | --- | --- | --- | --- |
 | Set | Its cards, as the set page lists them | A copy in the set's language, or any language when Sets says Any language (DESIGN.md section 3) | `setDetail`, `ownedBySet` |
-| Binder | Its pockets with a card planned | The pocket is filled | `js/placeholder-print.js` `printablePockets` |
+| Binder | One row per pocket: a card row for a pocket that names a specific card, a Pokémon row for a pocket that names only a Pokémon | The pocket is filled | `js/placeholder-print.js` `printablePockets`, and how `js/placeholder-print-view.js` tells the two kinds of pocket apart |
 | Pokémon list | Its Pokémon | A card of it in the list's languages | `checklistDex`, `listByDex` |
 | Set or artist goal | Its cards at the goal's level | As the goal counts | `js/goals.js` |
-| Pokémon goal | Its prints | As the goal counts | `js/pokemon-cards.js` |
+| Pokémon goal | Its Pokémon | As the goal counts | `js/goals.js`, `js/pokemon-cards.js` |
 | Wishlist | Its items | Got it | `js/wishlist.js` |
 | Collection | Its cards | Always owned (a collection holds copies) | `js/collections.js` |
 
 A hand-made card (`custom`) in a source is a card row with its typed name, set, and number.
+
+**The wishlist fills in Pokémon rows** (Eric, 2026-12-09). When a Pokémon row is missing, whether it
+came from a binder, a list, or a goal, and the wishlist has a wanted item (not Got it) whose card
+is that Pokémon (its `dexId` includes the number), the row names the wished card or cards after the
+Pokémon: `☐ #909 Fuecoco → 30th Celebration 147 Fuecoco ex`, in Copy as text too. This holds
+whether or not the wishlist is a picked source. When it is also a source, that card does not print
+a second time as its own row. Under Sort Set, a Pokémon row with a wished card files under the
+wished card's set instead of expanding to every print, since the wish is the specific choice;
+Pokémon rows without one expand as in section 4.
 
 ## 4. Sorting and the Card Expansion
 
