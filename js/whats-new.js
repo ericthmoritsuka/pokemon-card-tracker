@@ -23,6 +23,16 @@ export const RELEASES = [
 	{
 		date: '2026-12-09',
 		items: [
+			'Print a checklist: pick one or more sets, binders, lists, goals, or your wishlist, then see what is missing, owned, or both, in one list.',
+			'Sort it by number, name, type, or set, like the stores file their singles. By set, a missing Pokémon becomes its cards in the newest series, and you can pick other sets.',
+			'A binder pocket waiting for a specific card lists that card; one waiting for any card of a Pokémon lists the Pokémon. A missing Pokémon on your wishlist names the card you want.',
+			'Print it in two to four columns, save it as a PDF from the print window, or copy it as text for WhatsApp.',
+		],
+		version: 'v156',
+	},
+	{
+		date: '2026-12-09',
+		items: [
 			'A set that lists no cards, as many Chinese sets do, now has Add a card by hand, with the set and language filled in.',
 			'Add a copy now has Chinese copy? Add it by hand, under Language, for a Chinese print the catalog lacks, such as the 30th Celebration. It fills in the name and set; you type the number on your card.',
 		],
