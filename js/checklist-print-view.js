@@ -36,10 +36,6 @@ const SORT_LABELS = {name: 'Name', number: 'Number', set: 'Set', type: 'Type'};
 
 const COLUMN_LABELS = {2: '2', 3: '3', 4: '4', auto: 'Auto'};
 
-const MM_PX = 96 / 25.4;
-
-const SHEET_MM = 210;
-
 function readPrefs() {
 	let saved = {};
 
@@ -146,6 +142,7 @@ export function checklistPrintView(root, params = {}) {
 		segmented({id: 'cl-columns', label: 'Columns', labels: COLUMN_LABELS, name: 'cl-columns', onPick: (value) => change({columns: value}), options: COLUMN_CHOICES, value: prefs.columns}));
 	const status = h('p', {'aria-live': 'polite', class: 'muted cl-status', id: 'cl-status'});
 	const summary = h('p', {'aria-live': 'polite', class: 'cl-summary', id: 'cl-summary'});
+	const printNote = h('p', {class: 'muted cl-printnote', hidden: true, id: 'cl-printnote'});
 	const sheet = h('div', {'aria-label': 'The checklist as it prints', class: 'cl-sheet', id: 'cl-sheet', role: 'region'});
 	const preview = h('div', {class: 'cl-preview', id: 'cl-preview'}, sheet);
 	const printButton = h('button', {class: 'primary', disabled: true, id: 'cl-print', onclick: () => printNow(), type: 'button'}, 'Print');
@@ -154,7 +151,7 @@ export function checklistPrintView(root, params = {}) {
 	const screen = h('div', {class: 'cl-screen', id: 'cl-screen'},
 		back, title,
 		h('p', {class: 'muted cl-lead'}, 'Pick what to list, then print it, or copy it as text.'),
-		sources, showControl, sortControl, setsControl, columnsControl, status, summary, preview, actions);
+		sources, showControl, sortControl, setsControl, columnsControl, status, summary, printNote, preview, actions);
 
 	root.append(screen);
 	document.title = 'Print a checklist | Card Tracker';
@@ -177,8 +174,11 @@ export function checklistPrintView(root, params = {}) {
 	}
 
 	function drawChips() {
-		chips.replaceChildren(...prefs.sources.map((ref) => h('span', {class: 'cl-chip', 'data-ref': ref},
+		const unread = new Set(loaded ? loaded.unread : []);
+
+		chips.replaceChildren(...prefs.sources.map((ref) => h('span', {class: 'cl-chip', 'data-ref': ref, ...(unread.has(ref) ? {'data-unread': 'true'} : {})},
 			h('span', {class: 'cl-chip-name'}, labels[ref] || ref),
+			unread.has(ref) ? h('span', {class: 'cl-chip-unread'}, 'not read') : null,
 			h('button', {'aria-label': `Remove ${labels[ref] || ref}`, class: 'cl-chip-remove', onclick: () => change({sources: prefs.sources.filter((one) => one !== ref)}), type: 'button'}, '×'))));
 	}
 
@@ -292,10 +292,10 @@ export function checklistPrintView(root, params = {}) {
 		if (!loaded) {
 			sheet.replaceChildren(h('p', {class: 'cl-empty'}, prefs.sources.length ? 'Reading your sources...' : 'Add a source to start a list.'));
 			summary.textContent = '';
+			printNote.hidden = true;
 			printButton.disabled = true;
 			copyButton.disabled = true;
 			drawnText = '';
-			fit();
 
 			return;
 		}
@@ -312,6 +312,10 @@ export function checklistPrintView(root, params = {}) {
 		summary.textContent = `${listTitle(names, prefs.show)}. ${countsText(counts, prefs.show)}.`;
 		status.replaceChildren(...notes.map((note) => h('span', {class: 'cl-note'}, note, ' ')));
 		sheet.dataset.columns = String(columns);
+		// On screen the list is laid out for reading; the columns chosen
+		// are for the paper, so say what the paper will be.
+		printNote.textContent = `Prints on A4 in ${columns} columns`;
+		printNote.hidden = !lines;
 
 		const body = h('div', {class: 'cl-cols', style: `--cl-columns: ${columns}`});
 
@@ -329,11 +333,10 @@ export function checklistPrintView(root, params = {}) {
 			h('header', {class: 'cl-head'},
 				h('h3', {class: 'cl-sheet-title'}, listTitle(names, prefs.show)),
 				h('p', {class: 'cl-sheet-meta'}, `${today()} · ${countsText(counts, prefs.show)}`)),
-			lines ? body : h('p', {class: 'cl-empty'}, prefs.show === 'missing' ? 'Nothing is missing from these sources.' : prefs.show === 'owned' ? 'Nothing is owned from these sources yet.' : 'These sources have nothing in them.')
+			lines ? body : h('p', {class: 'cl-empty'}, !names.length && loaded.unread.length ? 'None of the picked sources could be read now.' : prefs.show === 'missing' ? 'Nothing is missing from these sources.' : prefs.show === 'owned' ? 'Nothing is owned from these sources yet.' : 'These sources have nothing in them.')
 		);
 		printButton.disabled = !lines;
 		copyButton.disabled = !lines;
-		fit();
 	}
 
 	function lineNode(item, options) {
@@ -348,16 +351,6 @@ export function checklistPrintView(root, params = {}) {
 				parts.tag ? h('span', {class: 'cl-tag'}, parts.tag) : null,
 				parts.wished.length ? h('span', {class: 'cl-wish'}, ` → ${parts.wished.join('; ')}`) : null),
 			h('span', {class: 'cl-sr'}, parts.box === 'owned' ? ' (owned)' : ' (missing)'));
-	}
-
-	// The preview fits the screen's width as the sheet's A4 width; the
-	// printer always gets the real size, since the print stylesheet sets no
-	// zoom.
-	function fit() {
-		// The screen's own width: the preview's, zoomed, is the sheet's.
-		const room = screen.clientWidth || window.innerWidth;
-
-		preview.style.setProperty('--cl-zoom', String(Math.min(1, room / (SHEET_MM * MM_PX))));
 	}
 
 	function setsSummary() {
@@ -559,14 +552,12 @@ export function checklistPrintView(root, params = {}) {
 		done.addEventListener('click', () => handle.close());
 	}
 
-	window.addEventListener('resize', fit);
 	drawChips();
 	draw();
 	load();
 
 	return () => {
 		alive = false;
-		window.removeEventListener('resize', fit);
 		document.body.classList.remove('cl-open');
 	};
 }

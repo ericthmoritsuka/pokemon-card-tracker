@@ -1,8 +1,9 @@
 /* The Checklist screen (js/checklist-print-view.js, DESIGN.md section 11,
-   Printable Checklist): the choices, the list on a white sheet the width of
-   A4, and Print. On screen the sheet is shrunk to the screen's width; on
-   paper only the sheet prints, black on white at 10 pt, in two to four
-   columns. */
+   Printable Checklist): the choices, the list, and Print. On screen the
+   list is a white card laid out to read at the app's text size, in as many
+   columns as the width holds (the Columns choice is for the paper, and a
+   line above the list says what the paper will be); on paper only the sheet
+   prints, black on white at 10 pt, in two to four columns. */
 
 .cl-lead {
 	margin: 0 0 var(--space-3);
@@ -33,6 +34,16 @@
 
 .cl-chip-name {
 	font-weight: 600;
+}
+
+.cl-chip-unread {
+	color: var(--muted);
+	font-size: 0.85em;
+	font-weight: 400;
+}
+
+.cl-chip[data-unread] .cl-chip-name {
+	font-weight: 400;
 }
 
 .cl-chip-remove {
@@ -142,12 +153,10 @@
 	padding-left: var(--space-6);
 }
 
-/* The preview: real millimetres, shrunk by --cl-zoom (set from the screen's
-   width) so a 210 mm sheet fits a phone. */
-.cl-preview {
-	zoom: var(--cl-zoom, 1);
-}
-
+/* The sheet as it prints: millimetres and points, in two to four columns
+   (--cl-columns). The screen overrides these in the @media screen block
+   below, so the list reads at the app's own size; the paper rules, here and
+   in @media print, are what the printer gets. */
 .cl-sheet {
 	background: #ffffff;
 	box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
@@ -256,6 +265,84 @@
 	width: 1px;
 }
 
+/* The screen: the same groups and rows at the app's body size, the box
+   large enough to see, and the whole list in the page's flow (no fixed
+   height), so the page scrolls and the Print bar stays. One column under
+   480 px, two from there, three on wide screens. A long line wraps instead
+   of being cut. */
+@media screen {
+	.cl-printnote {
+		margin: 0 0 var(--space-2);
+	}
+
+	.cl-sheet {
+		border-radius: var(--radius-control);
+		font-size: 15px;
+		line-height: 1.35;
+		min-height: 0;
+		padding: var(--space-3);
+		width: auto;
+	}
+
+	.cl-head {
+		border-bottom-width: 1px;
+		margin-bottom: var(--space-2);
+		padding-bottom: var(--space-2);
+	}
+
+	.cl-sheet-meta {
+		font-size: 13px;
+	}
+
+	.cl-cols {
+		column-count: 1;
+		column-gap: var(--space-6);
+	}
+
+	.cl-heading {
+		font-size: 15px;
+		margin: var(--space-3) 0 var(--space-1);
+	}
+
+	.cl-row {
+		align-items: flex-start;
+		gap: 10px;
+		overflow: visible;
+		padding: 5px 0;
+		white-space: normal;
+	}
+
+	.cl-box {
+		border-width: 1.5px;
+		height: 18px;
+		margin-top: 1px;
+		width: 18px;
+	}
+
+	.cl-text {
+		overflow: visible;
+		overflow-wrap: anywhere;
+		text-overflow: clip;
+	}
+
+	.cl-tag,
+	.cl-wish {
+		font-size: 13px;
+	}
+}
+
+@media screen and (min-width: 480px) {
+	.cl-cols {
+		column-count: 2;
+	}
+}
+
+@media screen and (min-width: 900px) {
+	.cl-cols {
+		column-count: 3;
+	}
+}
+
 /* Paper. The sheet's own padding adds to the page margin placeholder-print.css
    sets (6 mm), 12 mm in all, whatever size the print dialog chooses. */
 @media print {
@@ -286,10 +373,6 @@
 
 	body.cl-open .cl-screen > :not(.cl-preview) {
 		display: none !important;
-	}
-
-	body.cl-open .cl-preview {
-		zoom: 1;
 	}
 
 	body.cl-open .cl-sheet {

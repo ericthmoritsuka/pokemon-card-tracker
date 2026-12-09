@@ -5245,14 +5245,20 @@ list, a goal, and the wishlist, which open it with that source picked (`checklis
   and its stored format are untouched, so a map stored before this has nothing to migrate), refetched
   after 30 days or 12 hours after a card the map lacks turns up, and a failure keeps the old copy; a
   Pokémon or card with no type known goes under Type not known and the screen says why.
-- **Columns** Auto, 2, 3, or 4. Auto picks four for short Pokémon rows and two for long card lines
-  (`autoColumns`). The preview is the page itself (A4, 6 mm margin) scaled to the screen; Print
-  hides the app with a body class and prints only the sheet, after the fonts are ready, the way
-  Print placeholders does. **Copy as text** puts the list on the clipboard (`☐` and `☑`, headings
-  in capitals) with the textarea fallback and toast the app uses elsewhere.
+- **Columns** Auto, 2, 3, or 4, for the paper. Auto picks four for short Pokémon rows and two for
+  long card lines (`autoColumns`). On screen the list is not the paper shrunk: it is the same
+  groups and rows at the app's text size (15 px, a large box), in one column under 480 px, two from
+  there and three from 900 px, in the page's flow (no fixed-height box), with a muted line above it,
+  "Prints on A4 in N columns". Print hides the app with a body class and prints only the sheet,
+  after the fonts are ready, the way Print placeholders does, at 10 pt in the columns chosen with
+  6 mm of padding. **Copy as text** puts the list on the clipboard (`☐` and `☑`, headings in
+  capitals) with the textarea fallback and toast the app uses elsewhere.
 - **The choices** (sources, Show, Sort, Columns, In sets) are kept on the phone
-  (`cardTracker.checklistPrint`). A source opened from an entry point replaces the kept ones; a
-  source that is gone is dropped, and the screen says so.
+  (`cardTracker.checklistPrint`). A source opened from an entry point replaces the kept ones. A
+  source that no longer exists in the document (a deleted binder, list, goal, or collection) is
+  dropped, and the note says so. A source that exists but could not be read (a set while offline)
+  is kept, its chip marked "not read", left out of the rows and counts, with the note "Some
+  sources could not be read now; they are kept and read again next time."
 
 ## 12. Open Questions
 

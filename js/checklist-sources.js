@@ -137,6 +137,8 @@ async function readContext({needTypes, onProgress, refs}) {
 //           the Pokémon rows that are missing
 //   titles  the sources' names, for the list's name; labels, by ref
 //   gone    refs that name nothing now (a deleted binder), left out
+//   unread  refs that exist but could not be read now (a set while offline):
+//           kept by the screen, left out of the rows and counts
 //   notes   what could not be settled, in words for the screen
 //   context what the expansion needs (loadExpansion)
 export async function loadSources({needTypes = false, onProgress = () => {}, refs}) {
@@ -144,6 +146,7 @@ export async function loadSources({needTypes = false, onProgress = () => {}, ref
 	const {doc, entries, index, names, tables} = context;
 	const notes = [];
 	const gone = [];
+	const unread = [];
 	const titles = [];
 	const labels = {};
 	const raw = [];
@@ -155,7 +158,13 @@ export async function loadSources({needTypes = false, onProgress = () => {}, ref
 
 		if (!found) {
 			gone.push(ref);
-			notes.push('A source that is not on this phone, or could not be read, was left out.');
+
+			continue;
+		}
+
+		if (found.unread) {
+			unread.push(ref);
+			labels[ref] = found.title;
 
 			continue;
 		}
@@ -163,6 +172,14 @@ export async function loadSources({needTypes = false, onProgress = () => {}, ref
 		titles.push(found.title);
 		labels[ref] = found.title;
 		raw.push({...found, ref});
+	}
+
+	if (gone.length) {
+		notes.push('A source that no longer exists (a deleted binder, list, goal, or collection) was removed from your choices.');
+	}
+
+	if (unread.length) {
+		notes.push('Some sources could not be read now; they are kept and read again next time.');
 	}
 
 	// Which Pokémon are owned, once, for the lists and Pokémon goals.
@@ -214,7 +231,7 @@ export async function loadSources({needTypes = false, onProgress = () => {}, ref
 		}
 	}
 
-	const setIndex = refsNeeded.length || hasPokemon || raw.some((source) => source.kind === 'set' || source.kind === 'goal') ? (await internationalSets({}).catch(() => ({data: null}))).data || {} : {};
+	const setIndex = refsNeeded.length || unread.length || hasPokemon || raw.some((source) => source.kind === 'set' || source.kind === 'goal') ? (await internationalSets({}).catch(() => ({data: null}))).data || {} : {};
 	const facts = await prefetchFacts(refsNeeded, context, setIndex);
 	const factsOf = (catalog, cardId) => facts.get(indexKey(catalog, cardId)) || {};
 	const typeOfPokemon = (dex) => (context.dexMap && context.typesMap
@@ -222,6 +239,16 @@ export async function loadSources({needTypes = false, onProgress = () => {}, ref
 		: '');
 
 	context.setIndex = setIndex;
+
+	// An unread set is named by the set index when the phone has it.
+	for (const ref of unread) {
+		const named = (setIndex[(parseRef(ref) || {}).id] || {}).name;
+
+		if (named) {
+			labels[ref] = named;
+		}
+	}
+
 	context.dexIndexed = context.dexMap ? dexIndex(context.dexMap) : new Map();
 
 	const lists = [];
@@ -243,7 +270,7 @@ export async function loadSources({needTypes = false, onProgress = () => {}, ref
 		rows = rows.map((row) => (row.kind === 'pokemon' && !row.type ? {...row, type: typeOfPokemon(row.dex)} : row));
 	}
 
-	return {context, gone, labels, notes, rows, titles};
+	return {context, gone, labels, notes, rows, titles, unread};
 }
 
 const setsMap = (setIndex) => new Map(Object.entries(setIndex || {}));
@@ -258,7 +285,14 @@ async function readSource({id, kind, lang}, context) {
 			setCards(catalogFor(lang), id).then((hit) => hit.data, () => null),
 		]);
 
-		return set ? {catalog: catalogFor(lang), details, kind, lang, set, title: set.name} : null;
+		// A set is not in the document, so a failed read cannot tell a set
+		// that is gone from one that could not be reached (offline): the
+		// pick is kept and marked, and read again next time.
+		if (!set) {
+			return {kind, title: id, unread: true};
+		}
+
+		return {catalog: catalogFor(lang), details, kind, lang, set, title: set.name};
 	}
 
 	if (kind === 'binder') {

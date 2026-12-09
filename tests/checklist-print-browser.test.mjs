@@ -171,6 +171,10 @@ async function fakeServices(context, counts, net = {}) {
 		if (set && SETS[set[1]]) {
 			counts.setRecords.push(set[1]);
 
+			if (net.noSet) {
+				return route.fulfill({body: '{}', contentType: 'application/json', status: 500});
+			}
+
 			return reply(setBody(set[1]));
 		}
 
@@ -452,9 +456,54 @@ describe('The Checklist screen', () => {
 		await page.locator('#cl-show label', {hasText: 'Both'}).click();
 		await shot(page, 'checklist-preview');
 
-		// The preview fits a 390 px phone with no sideways scroll.
-		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no horizontal scroll');
-		assert.ok(await page.evaluate(() => document.querySelector('#cl-sheet').getBoundingClientRect().width <= window.innerWidth), 'the sheet is shrunk to the screen');
+		// The list reads on the phone: the app's text size, a box big enough to
+		// see, one column, the whole list in the page's flow, nothing clipped,
+		// and a line above it saying what the paper will be.
+		const screenLayout = () => page.evaluate(() => {
+			const sheetBox = document.querySelector('#cl-sheet').getBoundingClientRect();
+			const rows = [...document.querySelectorAll('#cl-sheet .cl-row')];
+
+			return {
+				boxWidth: parseFloat(getComputedStyle(document.querySelector('.cl-box')).width),
+				clipped: rows.filter((row) => row.scrollWidth > row.clientWidth + 1 || row.getBoundingClientRect().right > sheetBox.right + 1).length,
+				columns: getComputedStyle(document.querySelector('.cl-cols')).columnCount,
+				fontSize: parseFloat(getComputedStyle(document.querySelector('.cl-row')).fontSize),
+				overflowX: document.documentElement.scrollWidth > window.innerWidth,
+				previewFits: document.querySelector('#cl-preview').scrollHeight <= Math.ceil(document.querySelector('#cl-preview').getBoundingClientRect().height),
+				rows: rows.length,
+				sheetWidth: Math.round(sheetBox.width),
+			};
+		});
+		const phone = await screenLayout();
+
+		assert.equal(phone.rows, 6);
+		assert.ok(phone.fontSize >= 15, `row text ${phone.fontSize}px is readable`);
+		assert.ok(phone.boxWidth >= 16, 'the box glyph is big enough to see');
+		assert.equal(phone.columns, '1', 'one column under 480 px');
+		assert.equal(phone.clipped, 0, 'no row is cut off');
+		assert.equal(phone.overflowX, false, 'no sideways scroll');
+		assert.equal(phone.previewFits, true, 'no fixed-height box');
+		assert.ok(phone.sheetWidth <= 390, 'the list is the screen\'s width, not an A4 sheet shrunk to it');
+		assert.equal(await page.locator('#cl-printnote').textContent(), 'Prints on A4 in 4 columns');
+		await page.locator('#cl-columns label', {hasText: /^2$/}).click();
+		assert.equal(await page.locator('#cl-printnote').textContent(), 'Prints on A4 in 2 columns', 'the note follows the Columns choice');
+		assert.equal((await screenLayout()).columns, '1', 'the screen columns do not follow the paper\'s');
+		await page.locator('#cl-columns label', {hasText: 'Auto'}).click();
+		await page.setViewportSize({height: 844, width: 600});
+		assert.equal((await screenLayout()).columns, '2', 'two columns from 480 px');
+		await page.setViewportSize({height: 844, width: 1000});
+		assert.equal((await screenLayout()).columns, '3', 'three on a wide screen');
+		await page.setViewportSize(PHONE);
+
+		// Every row can be reached by scrolling the page, with the Print bar still in view.
+		await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+		assert.ok(await page.evaluate(() => {
+			const last = [...document.querySelectorAll('#cl-sheet .cl-row')].pop().getBoundingClientRect();
+			const bar = document.querySelector('.cl-actions').getBoundingClientRect();
+
+			return last.bottom <= bar.top + 1 && bar.bottom <= window.innerHeight + 1;
+		}), 'the last row is above the Print bar');
+		await page.screenshot({path: `${SHOTS}/checklist-preview-end.png`});
 
 		await page.click('#cl-print');
 		await untilInPage(page, 'window.print called', () => window.printed === 1);
@@ -468,10 +517,14 @@ describe('The Checklist screen', () => {
 			sheet: getComputedStyle(document.querySelector('#cl-sheet')).display,
 			tabs: getComputedStyle(document.querySelector('.tabs')).display,
 			title: getComputedStyle(document.querySelector('#cl-title')).display,
+			padding: getComputedStyle(document.querySelector('#cl-sheet')).paddingLeft,
+			rowSize: getComputedStyle(document.querySelector('.cl-row')).fontSize,
+			rowWrap: getComputedStyle(document.querySelector('.cl-row')).whiteSpace,
 			zoom: getComputedStyle(document.querySelector('.cl-preview')).zoom,
 		}));
 
-		assert.deepEqual(paper, {bar: 'none', columns: '4', header: 'none', sheet: 'block', tabs: 'none', title: 'none', zoom: '1'});
+		// Paper is what it was: 10 pt in the chosen columns, 6 mm of padding, one line a row.
+		assert.deepEqual(paper, {bar: 'none', columns: '4', header: 'none', padding: '22.6772px', rowSize: '13.3333px', rowWrap: 'nowrap', sheet: 'block', tabs: 'none', title: 'none', zoom: '1'});
 		await page.emulateMedia({media: 'screen'});
 
 		await page.click('#cl-copy');
@@ -526,7 +579,8 @@ describe('The Checklist screen', () => {
 		await page.goto(url('checklist/binder/nobody'));
 		await page.waitForSelector('#cl-sheet');
 		await untilInPage(page, 'the gone source dropped', () => document.querySelectorAll('#cl-chips .cl-chip').length === 0);
-		assert.match(await page.locator('#cl-status').textContent(), /left out/);
+		assert.match(await page.locator('#cl-status').textContent(), /no longer exists/);
+		assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('cardTracker.checklistPrint')).sources), [], 'a deleted source is dropped from the saved choices');
 
 		await page.click('#cl-add');
 		await page.fill('#cl-search', 'neo');
@@ -535,6 +589,51 @@ describe('The Checklist screen', () => {
 		await page.click('#cl-picker-done');
 		await loaded(page);
 		assert.deepEqual(await lines(page), ['[ ] 072 Cyndaquil · N1 · C'], 'Totodile is owned, so it is not missing');
+		await done();
+	});
+	test('a source that exists but could not be read is kept and marked, and read again next time; one that is gone is dropped', {timeout: TEST_TIMEOUT}, async () => {
+		const net = {noSet: true};
+		const {done, page} = await open({net});
+		const ids = await seed(page, {wish: false});
+		const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('cardTracker.checklistPrint')).sources);
+
+		// A set that cannot be read (offline), picked beside a list that can.
+		await page.goto(url(`checklist/list/${ids.johto}`));
+		await loaded(page);
+		await page.goto(url('checklist/set/en/sv01'));
+		await untilInPage(page, 'the set chip', () => document.querySelectorAll('#cl-chips .cl-chip').length === 1);
+		await untilInPage(page, 'the note', () => /could not be read now/.test(document.querySelector('#cl-status').textContent));
+		assert.equal(await page.locator('#cl-chips .cl-chip[data-unread] .cl-chip-unread').textContent(), 'not read');
+		assert.match(await page.locator('#cl-status').textContent(), /Some sources could not be read now; they are kept and read again next time\./);
+		assert.equal(await page.locator('#cl-sheet .cl-row').count(), 0, 'its rows are left out');
+		assert.match(await page.locator('#cl-sheet .cl-empty').textContent(), /None of the picked sources could be read now/);
+		assert.deepEqual(await saved(), ['set:en:sv01'], 'the pick is kept');
+
+		// Add the list beside it: the list's rows and counts come alone.
+		await pick(page, 'lists', ['Johto picks']);
+		await untilInPage(page, 'the list rows', () => document.querySelectorAll('#cl-sheet .cl-row').length === 2);
+		assert.deepEqual(await saved(), ['set:en:sv01', `list:${ids.johto}`]);
+		assert.equal(await page.locator('#cl-summary').textContent(), 'Johto picks: missing. 2 missing of 3.', 'the unread set is not in the counts or the name');
+		assert.equal(await page.locator('#cl-chips .cl-chip[data-unread]').count(), 1);
+
+		// Next time, with the network back, the set is read and the mark goes.
+		net.noSet = false;
+		await page.goto(url('checklist'));
+		await untilInPage(page, 'the set read', () => document.querySelectorAll('#cl-sheet .cl-row').length > 3 && !document.querySelector('#cl-chips [data-unread]'));
+		assert.deepEqual(await page.locator('#cl-chips .cl-chip-name').allTextContents(), ['Scarlet & Violet', 'Johto picks']);
+		assert.doesNotMatch(await page.locator('#cl-status').textContent(), /could not be read now/);
+
+		// A source that no longer exists is dropped, and the note says so.
+		await page.evaluate(async (id) => {
+			const lists = await import('/pokemon-card-tracker/js/checklists.js');
+			const doc = await (await import('/pokemon-card-tracker/js/collection.js')).loadDocument();
+
+			window.removed = (doc.goals || []).some((goal) => goal.id === id) && await lists.deleteChecklist(id);
+		}, ids.johto);
+		await page.reload();
+		await untilInPage(page, 'the removed list dropped', () => document.querySelectorAll('#cl-chips .cl-chip').length === 1);
+		assert.match(await page.locator('#cl-status').textContent(), /no longer exists/);
+		assert.deepEqual(await saved(), ['set:en:sv01']);
 		await done();
 	});
 });
