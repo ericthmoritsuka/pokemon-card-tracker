@@ -11,7 +11,7 @@ cards, 3 x 3 to a sheet, `js/placeholder-print.js`) and Export CSV (every copy, 
 Lists and goals already show owned and missing on screen; the new part is a list made from several
 of them at once, sorted for a store, that leaves the app.
 
-Status, 2026-12-09: plan only, on branch `print-checklist`. Section 7 holds the open questions.
+Status, 2026-12-09: plan settled (section 7), building v156 on branch `print-checklist`.
 
 ## 1. Decisions (made by Eric, 2026-12-09)
 
@@ -130,14 +130,12 @@ FIRE
 - A list that keeps itself up to date from its sources: Save as a list makes a copy as it is that
   day.
 
-## 7. Open Questions for Eric
+## 7. Settled With Eric (2026-12-09)
 
-1. **Default In sets for the expansion.** Recommended: the newest series (Mega Evolution, and
-   Scarlet & Violet), which is most of what stores in Recife sell as singles. Eric can tick any
-   series or set, and the choice is kept.
-1. **One release or two.** Recommended: v156 with the screen, every source, Show, the four sorts,
-   the expansion, Print, and Copy as text; v157 with Save as a list, which writes to three
-   different lists and wants its own tests.
+1. **Default In sets for the expansion: the newest series,** Mega Evolution and Scarlet & Violet.
+   Eric can tick any series or set, and the choice is kept.
+1. **Two releases.** v156: the screen, every source, Show, the four sorts, the expansion, Print,
+   and Copy as text. v157: Save as a list.
 
 ## 8. Tests
 
