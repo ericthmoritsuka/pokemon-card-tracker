@@ -396,6 +396,14 @@ None of the tests reach the real Supabase project, make an account, or send an e
 - `PLAYWRIGHT=<path to node_modules/playwright> node --test tests/account-password.test.mjs`: the
   same setup, for the name-and-password sign-in, one message for a wrong name or password, the
   account name shown instead of its placeholder address, and Change password in Profile.
+- `node --test tests/checklist-print.test.mjs`: the printable checklist's rows for each source, one
+  row for what two sources share, Show, the four sorts and the card expansion, the wishlist naming a
+  wished card after a missing Pokémon, Copy as text, and the columns Auto picks.
+- `PLAYWRIGHT=<path to node_modules/playwright> node --test tests/checklist-print-browser.test.mjs`:
+  the Checklist screen at 390 × 844 with TCGdex, PokeAPI, and the rates faked and no Supabase:
+  picking sources, Sort Type and Set, a binder giving card and Pokémon rows, the list readable on
+  screen, Print showing only the sheet, Copy as text, the entry points, and a source that could not
+  be read being kept.
 - `bash tests/setup-sql-check.sh`: runs `supabase/setup.sql` twice in a throwaway Postgres
   container (Docker or Podman), with a small stand-in for Supabase's `auth` schema, and checks its
   row-level security and functions as three made-up users.
