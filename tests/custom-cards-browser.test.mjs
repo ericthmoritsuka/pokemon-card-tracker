@@ -42,6 +42,9 @@ const RECORDS = {
 	'pt/series/tst': {id: 'tst', name: 'Test series', sets: [{cardCount: SET.cardCount, id: 'tst1', name: SET.name}]},
 	'pt/sets': [],
 	'pt/sets/tst1': {...SET, cards: [{id: 'tst1-007', localId: '007', name: 'Carta de teste'}]},
+	// An invented Simplified Chinese set TCGdex lists with no cards, as it
+	// lists 49 of its 57 (checked 2026-12-09).
+	'zh-cn/sets/csx1': {cardCount: {official: 100, total: 100}, cards: [], id: 'csx1', name: '测试集'},
 };
 
 let server;
@@ -347,6 +350,59 @@ describe('hand-made cards', () => {
 
 		assert.equal(entries.length, 2);
 		assert.ok(entries.every((entry) => entry.catalog === 'custom' && entry.name_local === 'Invented energy'));
+		await done();
+	});
+});
+
+describe('Chinese cards TCGdex lacks', () => {
+	test('a set TCGdex lists with no cards offers Add a card by hand, with the set filled in', async () => {
+		const {done, page} = await phone();
+
+		await page.goto(url('sets/zh-cn/csx1'));
+		await page.waitForSelector('#set-hand-add');
+		await page.screenshot({fullPage: true, path: `${SHOTS}/custom-empty-set.png`});
+		await page.click('#set-hand-add');
+		await page.waitForSelector('#hand-sheet[open]');
+		assert.equal(await page.locator('#hand-set').inputValue(), '测试集');
+		assert.equal(await page.locator('#hand-code').inputValue(), 'csx1');
+		assert.equal(await page.locator('#hand-language').inputValue(), 'zh-cn');
+		assert.equal(await page.locator('#hand-number').inputValue(), '');
+		await page.fill('#hand-name', 'Fuecoco ex');
+		await page.fill('#hand-number', '201');
+		await page.click('#hand-save');
+		await page.waitForURL(/\/cards\/zh-cn\/hand/);
+
+		const entries = await liveEntries(page);
+
+		assert.deepEqual(entries.map((entry) => [entry.catalog, entry.language, entry.name_local, entry.set_name_local, entry.set_code, entry.number_local]), [
+			['custom', 'zh-cn', 'Fuecoco ex', '测试集', 'csx1', '201'],
+		]);
+		await done();
+	});
+
+	test('a card page offers Add a Chinese copy by hand, with the name and set filled in and the number left empty', async () => {
+		const {done, page} = await phone();
+
+		await page.goto(url('cards/pt/tst1-007'));
+		await page.waitForSelector('#copies-hand-chinese');
+		await page.screenshot({fullPage: true, path: `${SHOTS}/custom-chinese-link.png`});
+		await page.click('#copies-hand-chinese');
+		await page.waitForSelector('#hand-sheet[open]');
+		assert.equal(await page.locator('#hand-name').inputValue(), 'Carta de teste');
+		assert.equal(await page.locator('#hand-set').inputValue(), 'Conjunto de teste');
+		assert.equal(await page.locator('#hand-code').inputValue(), '');
+		assert.equal(await page.locator('#hand-number').inputValue(), '');
+		assert.equal(await page.locator('#hand-language').inputValue(), 'zh-cn');
+		await page.selectOption('#hand-language', 'zh-tw');
+		await page.fill('#hand-number', '9');
+		await page.click('#hand-save');
+		await page.waitForURL(/\/cards\/zh-tw\/hand/);
+
+		const entries = await liveEntries(page);
+
+		assert.deepEqual(entries.map((entry) => [entry.catalog, entry.language, entry.name_local, entry.set_name_local, entry.number_local]), [
+			['custom', 'zh-tw', 'Carta de teste', 'Conjunto de teste', '9'],
+		]);
 		await done();
 	});
 });

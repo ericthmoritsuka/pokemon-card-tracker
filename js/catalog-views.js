@@ -48,7 +48,7 @@ import {checkShopOwner, setConsignPick, setShopTab, shopOwnerKnown, wantsConsign
 import {kitNamesText} from './kits.js';
 import {HELD_TEXT, heldByOrder, kitNamesFor, withdrawListings, withdrawNoticeText} from './store-publish.js';
 import {isCustomId} from './custom-card.js';
-import {customCardView} from './custom-card-view.js';
+import {customCardView, openCustomCardSheet} from './custom-card-view.js';
 import {artistLink, setGoalControl} from './goals-view.js';
 import {cardDexIds, pokemonCardsRoute} from './pokemon-cards.js';
 import {addToBinderButton} from './binder-hand.js';
@@ -974,7 +974,18 @@ export function setView(root, {lang, setId}) {
 			.join(' · ');
 
 		if (!cards.length) {
-			grid.replaceChildren(h('p', {class: 'muted grid-wide'}, `TCGdex lists no cards for this set in ${languageLabel(lang)}.`));
+			// TCGdex lists many Chinese sets with no cards (49 of 57 Simplified
+			// and 15 of 98 Traditional, checked 2026-12-09), so this page is the
+			// one place a card of the set could be added from: a hand-made card
+			// (js/custom-card-view.js) with the set and language filled in, and
+			// the set code that links it once TCGdex lists the card (Eric,
+			// 2026-12-09). Never under a member's lens.
+			grid.replaceChildren(
+				h('p', {class: 'muted grid-wide'}, `TCGdex lists no cards for this set in ${languageLabel(lang)}.`),
+				member ? null : h('p', {class: 'grid-wide'}, h('button', {class: 'button set-hand-add', id: 'set-hand-add', onclick: () => openCustomCardSheet({
+					prefill: {language: lang, setCode: set.id, setName: set.name},
+				}), type: 'button'}, 'Add a card by hand'))
+			);
 			offerCardList([], set.name);
 
 			return;
@@ -1990,6 +2001,32 @@ export function cardView(root, {lang, cardId}) {
 		return slot;
 	}
 
+	// A Chinese copy of a card on an international, Japanese, or Korean page:
+	// those catalogs take no Chinese copies (js/languages.js
+	// copyLanguageCodes), and TCGdex lacks many Chinese sets (the 30th
+	// Celebration, checked 2026-12-09) or lists them with no cards, so the
+	// copy becomes a hand-made card (js/custom-card-view.js) with this card's
+	// name, set, and Pokémon filled in. The number and set code stay empty:
+	// a Chinese print is often numbered apart (Fuecoco ex SIR is 147 in the
+	// 30th Celebration and 124 in M6a), and only the card in hand says which
+	// (Eric, 2026-12-09).
+	const CHINESE = ['zh-cn', 'zh-tw'];
+
+	function chineseHandLink(card) {
+		if (readOnly || CHINESE.includes(lang)) {
+			return null;
+		}
+
+		return h('p', {class: 'copies-hand'}, h('button', {class: 'link-button', id: 'copies-hand-chinese', onclick: () => openCustomCardSheet({
+			prefill: {
+				dex: (card.dexId || [])[0] || null,
+				language: CHINESE[0],
+				name: mainName(shownNames(card)),
+				setName: (card.set && card.set.name) || '',
+			},
+		}), type: 'button'}, 'Add a Chinese copy by hand'));
+	}
+
 	// Tick the collections these copies are in (js/collections-view.js, read
 	// when the button is tapped, so card detail loads without it).
 	function collectButton(live, shownName) {
@@ -2144,7 +2181,7 @@ export function cardView(root, {lang, cardId}) {
 				h('h3', {id: 'copies-title'}, member ? `Not in ${memberLabel(member)}'s cards` : 'Not in your cards'),
 				readOnly ? null : addButton(card, variants),
 				readOnly ? null : consignButton(card, variants)
-			), ...cardNotes(recordsOfCard(cardRecords(), {card_id: cardId, catalog: catalogFor(lang)})), movesSlot);
+			), ...cardNotes(recordsOfCard(cardRecords(), {card_id: cardId, catalog: catalogFor(lang)})), chineseHandLink(card), movesSlot);
 
 			return;
 		}
@@ -2264,6 +2301,12 @@ export function cardView(root, {lang, cardId}) {
 					: editableRow(group)
 			)),
 		);
+
+		const handLink = chineseHandLink(card);
+
+		if (handLink) {
+			copies.append(handLink);
+		}
 
 		copies.append(movesSlot);
 
