@@ -307,4 +307,30 @@ describe('Insert a pocket after Pyroar in a binder from a list (Eric, 2026-12-09
 		await untilInPage(page, 'the empty pocket first on page 2', () => document.querySelector('#bs-zoom-sheet .pocket[data-position="1"]')?.dataset.kind === 'open' && document.querySelector('#bs-zoom-sheet .pocket[data-position="2"]')?.dataset.key === 'dex:669');
 		await done();
 	});
+
+	// Remove this empty pocket on a pocket inserted, then its Undo: the
+	// pocket comes back (the Undo said "That pocket has changed since" and
+	// left it closed, as a blank edit taken away reads as no edit).
+	test('Remove this empty pocket of an inserted pocket, and Undo, brings it back', async () => {
+		const {done, page} = await open(PHONE);
+
+		await seed(page, documentWith({binders: [binderOf([KALOS], KEYS, true)], cards: [card('c668', 'tstk-668')], goals: [KALOS]}));
+		await page.goto(url('binders/gen'));
+		await page.waitForSelector('#binder-spread .bs-page');
+		await page.waitForTimeout(500);
+		await openPage(page, 1);
+		await tapPyroar(page, 3, true);
+		await page.waitForSelector('#list-insert-after');
+		await page.click('#list-insert-after');
+		await untilInPage(page, 'the empty pocket in 4', () => document.querySelector('#bs-zoom-sheet .pocket[data-position="4"]')?.dataset.kind === 'open');
+		await page.click(zoomed(4));
+		await page.waitForSelector('#list-close');
+		await page.click('#list-close');
+		await undoOn(page, 'The empty pocket is gone; the pockets after it moved back one.').waitFor();
+		await untilInPage(page, 'the pocket closed', () => document.querySelector('#bs-zoom-sheet .pocket[data-position="4"]')?.dataset.key === 'dex:669');
+		await undoOn(page, 'The empty pocket is gone').click();
+		await untilInPage(page, 'the empty pocket back in 4', () => document.querySelector('#bs-zoom-sheet .pocket[data-position="4"]')?.dataset.kind === 'open');
+		assert.deepEqual((await localDoc(page)).binders[0].snapshot.keys, ['dex:666', 'dex:667', 'dex:668', '', 'dex:669', 'dex:670', 'dex:671']);
+		await done();
+	});
 });

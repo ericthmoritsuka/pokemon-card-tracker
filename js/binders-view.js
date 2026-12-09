@@ -2745,7 +2745,10 @@ function binderScreen(root, source, id, pageParam) {
 	async function undoListEdit(binderId, key, made, previous) {
 		try {
 			const fresh = await getBinder(binderId);
-			const current = fresh ? listEditsOf(fresh).find((item) => item.key === key) : null;
+			// Every saved edit, taken-away ones included: the edit Remove this
+			// empty pocket leaves on an inserted pocket is kept as 'none'
+			// (Eric, 2026-12-09), which listEditsOf leaves out.
+			const current = fresh ? listEditEntries(fresh).find((item) => item.key === key) : null;
 
 			if (!current || current.at !== made.at || current.kind !== made.kind) {
 				toast('That pocket has changed since, so it stays as it is.');
