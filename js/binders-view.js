@@ -1772,7 +1772,6 @@ function binderScreen(root, source, id, pageParam) {
 						convertButton,
 						printButton,
 						checklistLink,
-						arrangeButton,
 						h('button', {id: 'edit-binder', onclick: openEditor, type: 'button'}, 'Edit binder'),
 						h('button', {id: 'binder-cover-image', onclick: () => pickCoverImage({binder}), type: 'button'}, 'Cover image'),
 						h('button', {class: 'danger', id: 'delete-binder', onclick: remove, type: 'button'}, 'Delete binder')
@@ -4309,7 +4308,6 @@ function binderScreen(root, source, id, pageParam) {
 	const arrangeBar = h('section', {'aria-label': 'Arrange the pockets', class: 'binder-arrange-bar', hidden: true, id: 'binder-arrange'},
 		h('p', {class: 'muted', id: 'binder-arrange-text'}, 'Tap + to add an empty pocket, − to remove an empty one.'),
 		h('button', {class: 'primary', id: 'arrange-done', onclick: () => leaveArrange(), type: 'button'}, 'Done'));
-	const arrangeButton = source.readOnly ? null : h('button', {id: 'arrange-binder', onclick: () => enterArrange(), type: 'button'}, 'Arrange');
 	const lastPocketUsed = () => {
 		if (lastUsed === null) {
 			lastUsed = lastInUse(binder, placed);
@@ -4334,6 +4332,7 @@ function binderScreen(root, source, id, pageParam) {
 		},
 		on: () => arranging,
 		remove: (page, position) => arrangeRemove(page, position),
+		toggle: () => (arranging ? leaveArrange() : enterArrange()),
 	};
 
 	async function arrangeAdd(page, position, where) {

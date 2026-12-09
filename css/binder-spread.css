@@ -799,7 +799,7 @@ button.bs-zoom-step {
    caption, which leaves the caption its row. 44 px square, as every
    control on the binder is, rather than the review's 40 px: the row is as
    tall as the arrows either way. */
-@media (orientation: portrait) and (max-width: 380px) {
+@media (orientation: portrait) and (max-width: 380px), (orientation: portrait) and (min-width: 412px) and (max-width: 463px) {
 	.bs-zoom-bar {
 		flex-wrap: nowrap;
 	}
@@ -821,6 +821,77 @@ button.bs-zoom-step {
 	.bs-zoom-steps {
 		flex-basis: auto;
 	}
+}
+
+/* The Arrange button (Eric, 2026-12-09): at the right of the row Both pages is
+   in, so the first screen is no taller for it. Pressed while arranging. */
+button.bs-arrange-open {
+	flex: 0 0 auto;
+	gap: 0;
+	margin-left: auto;
+	min-height: 44px;
+	padding: 4px 12px;
+	width: auto;
+}
+
+.bs-arrange-open-icon {
+	display: none;
+	height: 22px;
+	width: 22px;
+}
+
+button.bs-arrange-open[hidden] {
+	display: none;
+}
+
+/* Where the words would take the caption's room (380 px and under, and from
+   412 to 509 px, where the caption would wrap to a row of its own), Arrange is
+   its icon, 44 px square, at the right of the row. From 381 to 411 px the
+   caption is on its own row already, and Arrange sits in the row of Both
+   pages. At 380 px and under the caption's type and the gaps give up a little
+   for the extra 52 px. */
+@media (orientation: portrait) and (max-width: 380px), (orientation: portrait) and (min-width: 412px) and (max-width: 509px) {
+	button.bs-arrange-open {
+		order: 3;
+		padding: 0;
+		width: 44px;
+	}
+
+	.bs-arrange-open-icon {
+		display: block;
+	}
+
+	.bs-arrange-open-text {
+		display: none;
+	}
+}
+
+/* Wide enough for it all on one row: Both pages, the caption, then Arrange at
+   the right (the icon rule above sets this order too). */
+@media (orientation: portrait) and (min-width: 412px) {
+	button.bs-arrange-open {
+		order: 3;
+	}
+}
+
+@media (orientation: portrait) and (max-width: 380px) {
+	.bs-zoom-bar {
+		gap: 6px;
+	}
+
+	.bs-zoom-steps {
+		gap: 4px;
+	}
+
+	.bs-zoom-steps .bs-caption {
+		font-size: 0.9rem;
+	}
+}
+
+button.bs-arrange-open[aria-pressed="true"] {
+	background: var(--accent, #306cb3);
+	border-color: var(--accent, #306cb3);
+	color: var(--on-accent, #ffffff);
 }
 
 /* ------------------------------------------------------- arrange mode */
@@ -1128,6 +1199,22 @@ button.bc-handle:focus-visible::after {
 		grid-row: 1;
 	}
 
+	/* Arrange shares the page menu's column, which gives it 92 px. */
+	.bs-bar:has(> .bs-arrange-open) > .bs-jump-wrap {
+		margin-right: 92px;
+	}
+
+	button.bs-arrange-open {
+		grid-column: 3;
+		grid-row: 1;
+		height: 34px;
+		justify-self: end;
+		margin: 0;
+		min-height: 0;
+		padding: 0;
+		width: 84px;
+	}
+
 	.bs-bar .bs-jump {
 		height: 34px;
 		min-height: 0;
@@ -1199,5 +1286,10 @@ button.bc-handle:focus-visible::after {
 		min-height: 44px;
 		padding: 4px 12px;
 		width: auto;
+	}
+
+	/* Arrange, after the size buttons. */
+	button.bs-arrange-open {
+		margin-left: 0;
 	}
 }

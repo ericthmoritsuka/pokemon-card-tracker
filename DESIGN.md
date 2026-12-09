@@ -5273,10 +5273,24 @@ Pyroar owned or a placeholder, across a page end, and after a refresh. It took t
 sheet of other actions to reach, and nothing on the binder said it was there. Eric chose a mode
 over a longer menu.
 
-**Arrange** is a button among the binder's buttons (`#arrange-binder`, after the checklist link,
-for every binder the person can edit; never a family member's). It turns on a mode with a bar above
-the pages (`#binder-arrange`: "Tap + to add an empty pocket, − to remove an empty one." and
-**Done**), so the binder's first screen is the same until it is tapped.
+**Arrange** is a toggle button (`#arrange-binder`, pressed while the mode is on) in the row that
+holds **‹ Both pages** above the page, so the binder's first screen shows it and is no taller for
+it (the page's grid is where v156 drew it, tested at 390 × 844 and 360 × 740). It is for every
+binder the person can edit, never a family member's. Where it goes depends on the width
+(`js/binder-spread.js placeArrange`, `css/binder-spread.css`):
+
+- **381 to 411 px upright** (390): its words, at the right of the Both pages row, which has room
+  because the caption is on its own row below.
+- **380 px and under** (360): its icon, 44 px square, at the right of the one row; the caption's
+  type goes from 16 to 14.4 px and the gaps from 8 and 6 px to 6 and 4 px to give it the room.
+- **412 to 509 px upright**: its icon at the right of the one row, which gets the words back at 510
+  px. From 412 to 463 px Both pages is its icon too, so the row stays one row (it was words and the
+  caption on one row before).
+- **A spread** (held sideways, or on a wide screen): beside the page menu under the book, 84 × 34 px
+  held sideways. A spread seen small, upright, has no Arrange, as its pages take no taps.
+
+It turns on a mode with a bar above the pages (`#binder-arrange`: "Tap + to add an empty pocket, −
+to remove an empty one." and **Done**), which shows only while arranging.
 
 - **+** stands on each pocket's trailing edge, over the gutter between it and the next, and the last
   pocket of a page has one at the end of the page; page 1's first pocket also has one on its

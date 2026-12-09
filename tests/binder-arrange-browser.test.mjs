@@ -32,6 +32,12 @@ const SHOTS = process.env.SHOTS || '/tmp/binder-arrange';
 const AT = '2026-11-01T00:00:00.000Z';
 const VIEWPORTS = [{height: 844, width: 390}, {height: 740, width: 360}];
 
+// The top of the page's grid on the binder's first screen, as v156 drew it
+// (commit 13483df, before Arrange), measured for the binders below: a binder
+// from a list has its "From a list" line above the pages. The Arrange button
+// sits in the row that was there already, so no pocket moves down.
+const GRID_TOP = {hand: {360: 227, 390: 278}, list: {360: 251, 390: 302}};
+
 const card = (id, cardId) => ({card_id: cardId, catalog: 'international', created_at: AT, deleted_at: null, id, language: 'en', language_source: 'manual', updated_at: AT});
 
 const record = (id, name, dex) => ({
@@ -167,6 +173,37 @@ const gridBox = (page) => page.locator('#bs-zoom-sheet .bs-grid').evaluate((node
 	return {height: Math.round(box.height), width: Math.round(box.width)};
 });
 
+const gridTop = (page) => page.locator('#bs-zoom-sheet .bs-grid').evaluate((node) => Math.round(node.getBoundingClientRect().top));
+
+// Arrange is in the row of Both pages, on the first screen, 44 px tall, and
+// right-aligned where the row has room (390 px, where the caption has its own
+// row below); that row's height is the same as before it.
+async function checkButton(page, viewport, kind) {
+	const found = await page.evaluate(() => {
+		const button = document.getElementById('arrange-binder');
+		const bar = document.querySelector('.bs-zoom-bar');
+		const back = document.getElementById('bs-zoom-back');
+		const box = (node) => {
+			const rect = node.getBoundingClientRect();
+
+			return {bottom: rect.bottom, left: rect.left, right: rect.right, top: rect.top};
+		};
+
+		return {back: box(back), bar: box(bar), button: box(button), inBar: bar.contains(button), looks: [...button.children].some((child) => getComputedStyle(child).display !== 'none' && child.getBoundingClientRect().width > 0), pressed: button.getAttribute('aria-pressed'), shown: !button.hidden, text: button.getAttribute('aria-label')};
+	});
+
+	assert.equal(found.inBar, true, 'in the row of Both pages');
+	assert.equal(found.shown, true);
+	assert.equal(found.looks, true, 'its words or its icon show');
+	assert.equal(found.text, 'Arrange');
+	assert.equal(found.pressed, 'false');
+	assert.ok(found.button.bottom <= viewport.height - 64, `on the first screen above the tab bar: ${found.button.bottom}`);
+	assert.ok(found.button.bottom - found.button.top >= 44 && found.button.right - found.button.left >= 44, 'a 44 px target');
+	assert.ok(Math.abs(found.button.top - found.back.top) < 2, 'in the line of Both pages');
+	assert.ok(Math.abs(found.button.right - found.bar.right) < 2, `at the right of the row: ${found.button.right} of ${found.bar.right}`);
+	assert.equal(await gridTop(page), GRID_TOP[kind][viewport.width], `the grid is where v156 had it at ${viewport.width} px`);
+}
+
 const arrangeOn = (page) => page.evaluate(() => !document.getElementById('binder-arrange').hidden && document.getElementById('binder-spread').dataset.arranging === 'true');
 
 // The 44 px targets are on screen across, and none is smaller.
@@ -200,6 +237,9 @@ describe('Arrange mode in a binder from a list (Eric, 2026-12-09)', () => {
 			// Not arranging: no bar, no + or −, and the first screen as it was.
 			assert.equal(await page.locator('#binder-arrange').isHidden(), true);
 			assert.equal(await page.locator('.bs-arrange').count(), 0);
+
+			await checkButton(page, viewport, 'list');
+			await page.screenshot({path: `${SHOTS}/arrange-button-${tag}.png`});
 
 			const before = await gridBox(page);
 
@@ -326,9 +366,10 @@ describe('Arrange mode in a hand-made binder (Eric, 2026-12-09)', () => {
 			await page.waitForSelector('#binder-spread .bs-page');
 			await openPage(page, 1);
 			assert.equal(await page.locator('.bs-arrange').count(), 0);
-
+			await checkButton(page, viewport, 'hand');
 			await page.click('#arrange-binder');
 			await page.waitForSelector('#bs-zoom-sheet .bs-arrange-add');
+			assert.equal(await page.locator('#arrange-binder').getAttribute('aria-pressed'), 'true', 'Arrange shows it is on');
 
 			// Before pocket 1, and after each of the nine; a − on empty pocket 4.
 			let list = await controls(page);

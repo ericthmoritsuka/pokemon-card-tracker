@@ -273,6 +273,18 @@ function bothPagesIcon() {
 	return box;
 }
 
+// The Arrange button's icon: a pocket outline with a plus.
+function arrangeIcon() {
+	const box = svg('svg', {'aria-hidden': 'true', class: 'bs-arrange-open-icon', fill: 'none', focusable: 'false', stroke: 'currentColor', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-width': 2, viewBox: '0 0 24 24'});
+
+	box.append(
+		svg('rect', {height: 16, rx: 2, width: 12, x: 3, y: 4}),
+		svg('path', {d: 'M18 9v6M15 12h6'})
+	);
+
+	return box;
+}
+
 function el(tag, attrs, ...children) {
 	const node = document.createElement(tag);
 
@@ -367,7 +379,8 @@ const finished = (animation) => (animation && animation.finished ? animation.fin
 // renderPocket  (page, position) => Element, the pocket as the caller draws
 //               it (js/binders-view.js pocket tiles)
 // arrange       Arrange mode (Eric, 2026-12-09), or null: {on() whether it is
-//               on, canAdd(page, position, where) and add(page, position,
+//               on, toggle() for its button (in the row of Both pages, or
+//               under the book in a spread), canAdd(page, position, where) and add(page, position,
 //               where) for a + before or after a pocket, canRemove(page,
 //               position) and remove(page, position) for the − on an empty
 //               one}. While on, each live page draws them over its pockets
@@ -441,12 +454,18 @@ export function binderSpread({
 	const zoomNext = el('button', {'aria-label': 'Next page', class: 'small bs-zoom-step', id: 'bs-zoom-next', type: 'button'}, '›');
 	const zoomSheet = el('div', {class: 'bs-zoom-sheet', id: 'bs-zoom-sheet'});
 	const zoomFrame = el('div', {class: 'bs-zoom-frame'}, zoomSheet);
-	const zoomView = el('div', {class: 'bs-zoom', hidden: true, id: 'bs-zoom'},
-		// One row: Both pages, then ‹ Page 1 of 20 · 3×3 › with the steps at
-		// its ends.
-		el('div', {class: 'bs-zoom-bar'}, zoomBack,
-			el('div', {class: 'bs-zoom-steps'}, zoomPrev, el('p', {class: 'bs-label bs-caption'}, zoomLabel, zoomShape), zoomNext)),
-		zoomFrame);
+	const zoomSteps = el('div', {class: 'bs-zoom-steps'}, zoomPrev, el('p', {class: 'bs-label bs-caption'}, zoomLabel, zoomShape), zoomNext);
+	// One row: Both pages, then ‹ Page 1 of 20 · 3×3 › with the steps at
+	// its ends. Arrange (Eric, 2026-12-09) joins Both pages, at the right,
+	// without a row of its own (placeArrange).
+	const zoomBar = el('div', {class: 'bs-zoom-bar'}, zoomBack, zoomSteps);
+	const zoomView = el('div', {class: 'bs-zoom', hidden: true, id: 'bs-zoom'}, zoomBar, zoomFrame);
+	// Arrange (Eric, 2026-12-09): a toggle, pressed while the mode is on.
+	const arrangeOpen = arrange
+		? el('button', {'aria-label': 'Arrange', 'aria-pressed': 'false', class: 'bs-arrange-open', id: 'arrange-binder', onclick: () => arrange.toggle(), type: 'button'},
+			arrangeIcon(),
+			el('span', {'aria-hidden': 'true', class: 'bs-arrange-open-text'}, 'Arrange'))
+		: null;
 
 	const hint = el('div', {class: 'bs-hint', hidden: true, id: 'bs-hint', role: 'note'},
 		el('span', {'aria-hidden': 'true', class: 'bs-hint-icon'}),
@@ -687,6 +706,30 @@ export function binderSpread({
 			});
 	}
 
+	// Arrange goes in the row Both pages is in on a page open alone, and
+	// beside the page menu under the book in a spread, so it costs no height.
+	function placeArrange() {
+		if (!arrangeOpen) {
+			return;
+		}
+
+		const home = state.zoom ? zoomBar : spreadBar;
+
+		if (arrangeOpen.parentNode !== home) {
+			if (state.zoom) {
+				zoomBar.insertBefore(arrangeOpen, zoomSteps);
+			}
+			else {
+				spreadBar.append(arrangeOpen);
+			}
+		}
+
+		// A spread seen small, upright, has pages that take no taps, so there
+		// is nothing to arrange until a page is open.
+		arrangeOpen.hidden = !state.zoom && overview();
+		arrangeOpen.setAttribute('aria-pressed', String(arrange.on()));
+	}
+
 	function drawZoom() {
 		const side = sideOfPage(state.zoom);
 
@@ -850,6 +893,7 @@ export function binderSpread({
 		}
 
 		drawControls();
+		placeArrange();
 		drawHint();
 		drawSize();
 		placeEdges();
