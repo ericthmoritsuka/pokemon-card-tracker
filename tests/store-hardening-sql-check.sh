@@ -19,7 +19,7 @@ run_check() {
 	local hardening="$1"
 	local name="card-tracker-hardening-check-$$-${RANDOM}"
 
-	"${engine}" run --detach --env POSTGRES_PASSWORD=check --name "${name}" --rm postgres:17-alpine >/dev/null
+	"${engine}" run --detach --cpus=2 --env POSTGRES_PASSWORD=check --name "${name}" --rm postgres:17-alpine >/dev/null
 
 	until "${engine}" exec "${name}" pg_isready --username=postgres >/dev/null 2>&1
 	do
