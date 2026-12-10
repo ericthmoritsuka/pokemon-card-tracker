@@ -361,7 +361,7 @@ export function pocketFor(lens, entry, card = {}) {
 
 // The copy a pocket shows now, as stored: a hand pick of a live copy, else
 // the stored default while it is live; null when none.
-function shownIn(lens, key, liveById) {
+export function shownIn(lens, key, liveById) {
 	const picked = lens.picks.get(key);
 
 	if (picked && liveById.has(picked)) {
