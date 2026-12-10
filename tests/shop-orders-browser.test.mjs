@@ -71,8 +71,12 @@ function openOrders() {
 // deliveries: {order code: delivery} as store_order_deliveries answers it
 // (store-hardening.sql version 7, local delivery by bairro); null, that
 // script not run yet.
-async function attachOrders(page, {orders = openOrders(), setUp = true, owner = true, stages = true, delivered = [], deliveries = null} = {}) {
+// undo: whether undo_payment exists (store-hardening.sql version 10);
+// false, the database still on v9. oldReceipts: the receipt files
+// store_old_receipts names (version 10); null, that version not run yet.
+async function attachOrders(page, {orders = openOrders(), setUp = true, owner = true, stages = true, delivered = [], deliveries = null, undo = true, oldReceipts = null} = {}) {
 	const calls = [];
+	const removed = [];
 	const ticks = new Map();
 	const isOpen = (one) => Boolean(one) && orders.includes(one);
 	const fail = (route, status, code, message) => route.fulfill({body: JSON.stringify({code, details: null, hint: null, message}), contentType: 'application/json', status});
@@ -178,9 +182,45 @@ async function attachOrders(page, {orders = openOrders(), setUp = true, owner = 
 
 		return route.fulfill({body: JSON.stringify({address_deleted_at: one.address_deleted_at, code: args.order_code}), contentType: 'application/json', status: 200});
 	});
+	await page.route(/\/rest\/v1\/rpc\/(undo_payment|store_old_receipts|forget_old_buyers)$/, (route) => {
+		const name = route.request().url().split('/rpc/')[1];
+		const args = route.request().postDataJSON() || {};
+
+		calls.push([name, args.order_code || null]);
+
+		if (name === 'undo_payment' ? !undo : !oldReceipts) {
+			return fail(route, 404, 'PGRST202', `Could not find the function public.${name} in the schema cache`);
+		}
+
+		if (name === 'store_old_receipts') {
+			return route.fulfill({body: JSON.stringify(oldReceipts), contentType: 'application/json', status: 200});
+		}
+
+		if (name === 'forget_old_buyers') {
+			return route.fulfill({body: JSON.stringify(removed.length ? 1 : 0), contentType: 'application/json', status: 200});
+		}
+
+		const order = orders.find((one) => one.code === args.order_code);
+
+		if (!order || order.status !== 'paid') {
+			return fail(route, 400, '22023', `Order ${args.order_code} is not paid.`);
+		}
+
+		orders.splice(orders.indexOf(order), 1);
+
+		return route.fulfill({body: JSON.stringify({code: args.order_code, status: 'cancelled', withdrawn: 1}), contentType: 'application/json', status: 200});
+	});
+	// Storage's remove: DELETE with the names as prefixes.
+	await page.route(/\/storage\/v1\/object\/store-receipts$/, (route) => {
+		const prefixes = (route.request().postDataJSON() || {}).prefixes || [];
+
+		removed.push(...prefixes);
+
+		return route.fulfill({body: JSON.stringify(prefixes.map((name) => ({bucket_id: 'store-receipts', name}))), contentType: 'application/json', status: 200});
+	});
 	await page.route('**/storage/v1/object/sign/store-receipts/**', (route) => route.fulfill({body: JSON.stringify({signedURL: '/object/sign/store-receipts/receipt.png?token=t'}), contentType: 'application/json', status: 200}));
 
-	return {calls, delivered, orders, ticks};
+	return {calls, delivered, orders, removed, ticks};
 }
 
 // A phone signed in as the family's owner, whose copies are on the server.
@@ -318,7 +358,8 @@ describe('Shop orders', () => {
 		assert.match(await text(order(page, 'HTR-0007').locator('.shop-order-state')), /^Waiting for payment · 4[67] h left$/);
 		assert.equal(await text(order(page, 'HTR-0007').locator('.shop-order-receipt')), 'No receipt yet');
 		assert.equal(await order(page, 'HTR-0007').locator('.shop-order-who a').getAttribute('href'), 'tel:8199999-0000'.replace('-', ''));
-		assert.match(await text(order(page, 'HTR-0008').locator('.shop-order-state')), /^(29|30) min left · Receipt sent: check the Pix$/);
+		// A receipt holds the order, not reserved_until (v161).
+		assert.equal(await text(order(page, 'HTR-0008').locator('.shop-order-state')), 'Receipt waiting 12 min · check the Pix · lapses in 7 days');
 		assert.equal(await text(order(page, 'HTR-0007').locator('.shop-order-total')), 'Total R$ 5,00');
 
 		// Each card names its finish: the listing's, or on a listing
@@ -792,6 +833,118 @@ describe('Shop orders', () => {
 		await order(page, 'HTR-0007').waitFor(TIMEOUT);
 		assert.ok(await order(page, 'HTR-0007').locator('button:has-text("Payment received")').isDisabled());
 		assert.equal(await text(order(page, 'HTR-0007').locator('.shop-order-missing')), '1 copy of this order is no longer in your cards. Cancel the order, or add it back.');
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	// Sales-flow audit (Eric, 2026-12-10): a receipt holds a pending order
+	// past reserved_until (store-hardening.sql v9, at most 7 days from v10),
+	// so it never shows Expired; it is urgent once the receipt waited a day,
+	// and the longest-waiting receipt comes first.
+	test('an order with a receipt past its hold says how long the receipt has waited, not Expired, and comes first', async () => {
+		const orders = openOrders();
+
+		orders.push({...orders[2], code: 'HTR-0009', id: '00000000-0000-4000-8000-000000000009', items: [item('c-09', 'Squirtle', 4)], name: 'Davi', receipt_at: hours(-50), receipt_path: '1c1d2e3f-4a5b-4c6d-8e7f-901234567890/abc.png', reserved_until: hours(-2), total: 4});
+
+		const {context, errors, page} = await ownerPhone({orders});
+
+		await openShop(page);
+		await order(page, 'HTR-0009').waitFor(TIMEOUT);
+		assert.deepEqual(await shownCodes(page), ['HTR-0009', 'HTR-0008', 'HTR-0007'], 'receipts first, the longest waiting first');
+		assert.equal(await text(order(page, 'HTR-0009').locator('.shop-order-state')), 'Receipt waiting 2 days · check the Pix · lapses in 5 days');
+		assert.ok(await order(page, 'HTR-0009').locator('.shop-order-state.shop-order-urgent').count(), 'a receipt waiting over a day is urgent');
+		assert.equal(await order(page, 'HTR-0008').locator('.shop-order-state.shop-order-urgent').count(), 0, 'a fresh receipt is not urgent yet');
+		assert.match(await text(order(page, 'HTR-0007').locator('.shop-order-state')), /^Waiting for payment · 4[67] h left$/, 'no receipt: as before');
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	// Undo payment (Eric, 2026-12-10): on a paid order not delivered, asked
+	// first; the server cancels it and the sale leaves Trades, so the copies
+	// are back in the collection.
+	test('Undo payment asks first, then cancels the order and undoes its sale in Trades', async () => {
+		const {context, errors, page, store} = await ownerPhone();
+
+		await openShop(page);
+		await order(page, 'HTR-0007').waitFor(TIMEOUT);
+		await order(page, 'HTR-0007').locator('button:has-text("Payment received")').click();
+		await order(page, 'HTR-0007').locator('button:has-text("Yes, received")').click();
+		await page.locator('#shop-international-tsa1-004-en').waitFor({state: 'detached', ...TIMEOUT});
+		await showStage(page, 'separating');
+		await order(page, 'HTR-0007').locator('button:has-text("Undo payment")').click();
+		assert.equal(await text(order(page, 'HTR-0007').locator('.shop-order-ask')), 'Undo the payment of HTR-0007? Refund R$ 5,00 to Ana by Pix yourself. The sale leaves Trades and the cards come back to your collection, waiting in the Shop for Publish changes.');
+		await order(page, 'HTR-0007').locator('button:has-text("Back")').click();
+		assert.equal(store.calls.filter(([name]) => name === 'undo_payment').length, 0, 'Back undoes nothing');
+		await order(page, 'HTR-0007').locator('button:has-text("Undo payment")').click();
+		await order(page, 'HTR-0007').locator('.shop-order-actions button:has-text("Undo payment")').click();
+		await order(page, 'HTR-0007').waitFor({state: 'detached', ...TIMEOUT});
+		assert.deepEqual(store.calls.filter(([name]) => name === 'undo_payment'), [['undo_payment', 'HTR-0007']]);
+		await page.waitForFunction(() => /payment undone/.test((document.querySelector('.toast[data-toast-key="shop"] .toast-text') || {}).textContent || ''), null, TIMEOUT);
+		assert.equal(await text(page.locator('.toast[data-toast-key="shop"] .toast-text')), 'HTR-0007: payment undone. Refund R$ 5,00 to Ana by Pix. The cards are back in your collection, waiting in the Shop for Publish changes.');
+
+		const sale = await page.evaluate(async () => {
+			const {loadDocument} = await import('/pokemon-card-tracker/js/collection.js');
+			const doc = await loadDocument();
+			const move = doc.moves.find((one) => one.id === '00000000-0000-4000-8000-000000000007');
+
+			return {live: ['c-03', 'c-04'].every((id) => doc.cards.some((entry) => entry.id === id && !entry.deleted_at)), undone: Boolean(move && move.deleted_at)};
+		});
+
+		assert.deepEqual(sale, {live: true, undone: true});
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	test('Undo payment before store script v10 says to run it, and changes nothing', async () => {
+		const {context, errors, page, store} = await ownerPhone({undo: false});
+
+		await openShop(page);
+		await showStage(page, 'separating');
+		await order(page, 'HTR-0006').waitFor(TIMEOUT);
+		await order(page, 'HTR-0006').locator('button:has-text("Undo payment")').click();
+		await order(page, 'HTR-0006').locator('.shop-order-actions button:has-text("Undo payment")').click();
+		await page.waitForFunction(() => /not undone/.test((document.querySelector('.toast[data-toast-key="shop"] .toast-text') || {}).textContent || ''), null, TIMEOUT);
+		assert.equal(await text(page.locator('.toast[data-toast-key="shop"] .toast-text')), 'HTR-0006: the payment was not undone. Run the store script v10 first: supabase/store-hardening.sql in the Supabase SQL Editor.');
+		assert.equal(await order(page, 'HTR-0006').count(), 1, 'the order is still there');
+		assert.deepEqual(store.calls.filter(([name]) => name === 'undo_payment'), [['undo_payment', 'HTR-0006']]);
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	// Old buyer data (Eric, 2026-12-10, LGPD): when the owner's orders load,
+	// at most once a day on a device, the old receipt files are removed from
+	// Storage and then the old buyers are forgotten.
+	test('old receipts are removed and old buyers forgotten once a day when the orders load', async () => {
+		const files = ['0c1d2e3f-4a5b-4c6d-8e7f-000000000001/a.png', '0c1d2e3f-4a5b-4c6d-8e7f-000000000002/b.pdf'];
+		const {context, errors, page, store} = await ownerPhone({oldReceipts: files});
+		const called = (name) => store.calls.filter(([one]) => one === name).length;
+
+		await openShop(page);
+		await order(page, 'HTR-0007').waitFor(TIMEOUT);
+		await page.waitForFunction(() => Boolean(localStorage.getItem('cardTracker.oldBuyersCheckedAt')), null, TIMEOUT);
+		assert.deepEqual([...store.removed].sort(), files);
+		assert.deepEqual([called('store_old_receipts'), called('forget_old_buyers')], [1, 1]);
+		assert.ok(store.calls.findIndex(([name]) => name === 'forget_old_buyers') > store.calls.findIndex(([name]) => name === 'store_old_receipts'));
+
+		// The same day, a second load asks nothing.
+		await page.reload();
+		await page.click('#shop-tab-orders');
+		await order(page, 'HTR-0007').waitFor(TIMEOUT);
+		assert.deepEqual([called('store_old_receipts'), called('forget_old_buyers')], [1, 1]);
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
+	test('before store script v10 the old buyer check asks nothing more and stamps nothing', async () => {
+		const {context, errors, page, store} = await ownerPhone();
+
+		await openShop(page);
+		await order(page, 'HTR-0007').waitFor(TIMEOUT);
+		await page.waitForFunction(() => document.querySelector('#order-HTR-0007'), null, TIMEOUT);
+		await page.waitForTimeout(300);
+		assert.equal(store.calls.filter(([name]) => name === 'forget_old_buyers').length, 0);
+		assert.equal(await page.evaluate(() => localStorage.getItem('cardTracker.oldBuyersCheckedAt')), null);
+		assert.deepEqual(store.removed, []);
 		assert.deepEqual(errors, []);
 		await context.close();
 	});

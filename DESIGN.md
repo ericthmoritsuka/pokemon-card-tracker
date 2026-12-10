@@ -4885,6 +4885,24 @@ store-hardening. The decisions:
   rows, known from `store_order_items`) is still available: the cards are reserved again and the
   order is marked paid. If any was sold, reserved, or withdrawn meanwhile it refuses, saying so.
   The address lines an expired delivery order lost do not come back.
+  From version 10 (Eric, 2026-12-10, sales-flow audit) the receipt holds the order at most 7 days
+  (`store_limit('receipt_hold_days')`) from its first receipt, which `attach_receipt` keeps: then
+  `release_expired` expires it and `receipt_order_open` takes no more files. `mark_paid`'s revival
+  still takes a real payment while the cards are available. The Shop's Orders tab shows such an
+  order as "Receipt waiting 2 days · check the Pix · lapses in 5 days", urgent after a day, and
+  HOTARU says an order that lapsed this way was not confirmed in 7 days.
+- **Undo payment** (version 10). `undo_payment` takes a paid order not delivered back: cancelled,
+  `paid_at` kept, its unpaid `store_payouts` rows deleted (a leftover row would block the payout of
+  the card's next sale, since `mark_paid` inserts with `on conflict (listing_id) do nothing`), its
+  singles withdrawn so they wait for Publish changes, its consigned cards and sealed units back on
+  sale. It refuses when a consignor was already paid. The Shop then undoes the logged sale in
+  Trades; Eric refunds the Pix himself.
+- **Old buyer data** (version 10, LGPD). 180 days (`store_limit('buyer_data_days')`) after an
+  order is over (delivered, expired, or cancelled), the Shop's Orders tab, once a day per device,
+  removes the receipt files `store_old_receipts` names from Storage (SQL cannot delete a Storage
+  object), then `forget_old_buyers` sets the name and phone to `Removed` and drops the note, keys,
+  and receipt link, skipping an order whose file is still there. The order, totals, items, and
+  cards stay; so do the buyer names in Trades, Eric's own records.
 - **M5, receipt uploads.** At most 3 files under one order's token, checked in
   `receipt_upload_open`, which the bucket's insert policy calls. A Storage policy sees a name, not
   a size, so the size stays bounded by the bucket's 5 MB file limit: at most 15 MB per order.

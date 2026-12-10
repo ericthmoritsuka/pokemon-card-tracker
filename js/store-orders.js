@@ -71,6 +71,72 @@ export const forgetAddress = (code) => call('forget_order_address', {order_code:
 
 export const markPaid = (code) => call('mark_paid', {order_code: code});
 
+// Undo payment on a paid order not delivered yet (Eric, 2026-12-10;
+// store-hardening.sql version 10): resolves {code, status: 'cancelled',
+// withdrawn: <singles withdrawn>}.
+export const undoPayment = (code) => call('undo_payment', {order_code: code});
+
+// Why Undo payment failed: the database still on store script v9 has no
+// undo_payment, which PostgREST answers PGRST202 (Postgres 42883).
+export function undoPaymentErrorText(error) {
+	const code = error && error.code;
+	const message = String((error && error.message) || '');
+
+	if (code === 'PGRST202' || code === '42883' || /undo_payment/.test(message)) {
+		return 'Run the store script v10 first: supabase/store-hardening.sql in the Supabase SQL Editor.';
+	}
+
+	return message || 'The server did not answer.';
+}
+
+// Old buyer data (Eric, 2026-12-10, LGPD; store-hardening.sql version 10):
+// 180 days after an order is over, its buyer's name, phone, note, and
+// receipt go. SQL cannot delete a Storage file, so this device removes the
+// receipt files store_old_receipts names (at most 200 a call), with the
+// bucket's owner delete policy, then forget_old_buyers blanks the orders
+// whose files are gone; one whose file stayed is taken the next time. Run
+// when the owner's Orders tab loads, at most once a day on each device.
+// The sales in Trades keep the buyer's name: they are Eric's own records.
+export const OLD_BUYERS_KEY = 'cardTracker.oldBuyersCheckedAt';
+const OLD_BUYERS_EVERY_MS = 24 * 60 * 60 * 1000;
+
+export async function forgetOldBuyers({now = Date.now()} = {}) {
+	try {
+		const last = Number(localStorage.getItem(OLD_BUYERS_KEY));
+
+		if (Number.isFinite(last) && last > 0 && now - last < OLD_BUYERS_EVERY_MS) {
+			return null;
+		}
+	}
+	catch {
+		return null;
+	}
+
+	// Before store script v10 (PGRST202) or offline: nothing is stamped, so
+	// the next load tries again.
+	const paths = await call('store_old_receipts');
+	let removed = 0;
+
+	if (Array.isArray(paths) && paths.length) {
+		const client = await getClient();
+		const {error} = await client.storage.from(RECEIPT_BUCKET).remove(paths);
+
+		// forget_old_buyers checks which files are still there itself.
+		removed = error ? 0 : paths.length;
+	}
+
+	const orders = await call('forget_old_buyers');
+
+	try {
+		localStorage.setItem(OLD_BUYERS_KEY, String(now));
+	}
+	catch {
+		// Tried again on the next load.
+	}
+
+	return {orders: Number(orders) || 0, receipts: removed};
+}
+
 export const markDelivered = (code) => call('mark_delivered', {order_code: code});
 
 export const cancelOrder = (code) => call('cancel_order', {order_code: code});
