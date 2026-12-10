@@ -94,13 +94,25 @@ $$;
 -- and mark_paid (redefined here from store-consignment.sql) revives an
 -- expired order whose cards are all still available, refusing one whose
 -- cards were sold or withdrawn meanwhile.
+-- Version 10 (Eric, 2026-12-10: sales-flow audit) caps the receipt hold:
+-- release_expired expires a pending order whose first receipt waited more
+-- than receipt_hold_days (7) without Eric marking it paid, receipt_order_open
+-- and attach_receipt stop taking files for it, and attach_receipt keeps the
+-- first receipt's time, so a second file does not restart the 7 days.
+-- mark_paid's v9 revival still lets Eric accept a real payment later if the
+-- cards are still available. It adds undo_payment (a paid order not yet
+-- delivered goes back: cancelled, its payouts deleted, its cards back), and
+-- deletes old buyer data after buyer_data_days (180): store_old_receipts
+-- names the receipt files the Shop removes from Storage, and
+-- forget_old_buyers then blanks the name, phone, note, and receipt link of
+-- each order over that long (buyer_data_deleted_at).
 create or replace function private.store_hardening_version()
 returns int
 language sql
 immutable
 set search_path = ''
 as $$
-	select 9;
+	select 10;
 $$;
 
 revoke all on function private.store_hardening_version() from public, anon, authenticated;
@@ -119,6 +131,12 @@ revoke all on function private.store_hardening_version() from public, anon, auth
 --                       reserved_cards with unpaid orders
 --   reserved_cards      cards all pending orders together may hold
 --   receipts_per_order  files the receipts bucket takes under one order
+--   receipt_hold_days   days a receipt holds a pending order (v10), counted
+--                       from the first receipt; then release_expired
+--                       expires it
+--   buyer_data_days     days after an order is over (delivered, expired, or
+--                       cancelled) that its buyer's name, phone, note, and
+--                       receipt are deleted (v10, forget_old_buyers)
 create or replace function private.store_limit(name text)
 returns int
 language sql
@@ -131,6 +149,8 @@ as $$
 		when 'cards_per_client' then 20
 		when 'reserved_cards' then 100
 		when 'receipts_per_order' then 3
+		when 'receipt_hold_days' then 7
+		when 'buyer_data_days' then 180
 	end;
 $$;
 
@@ -306,6 +326,9 @@ alter table public.store_orders add column if not exists delivery_address_delete
 -- delivery, or as soon as the order expired or was cancelled), false or
 -- null when the owner clicked Delete address.
 alter table public.store_orders add column if not exists delivery_address_deleted_auto boolean;
+-- v10: when forget_old_buyers blanked the buyer's name, phone, note, and
+-- receipt link, buyer_data_days after the order was over.
+alter table public.store_orders add column if not exists buyer_data_deleted_at timestamptz;
 
 -- v8: the orders whose address can still be deleted, so the lazy check on
 -- every call reads only those.
@@ -1112,7 +1135,10 @@ grant execute on function public.place_order(text[], text, text, text, uuid[], u
 -- receipt_upload_open so attach_receipt can record the file that was the
 -- last one allowed. v9: a pending order with a receipt stays open past
 -- reserved_until, since release_expired no longer expires it; the
--- receipts_per_order cap still bounds its files.
+-- receipts_per_order cap still bounds its files. v10: only for
+-- receipt_hold_days after its first receipt, the same rule release_expired
+-- applies, so a receipt order past it takes no more files even before
+-- release_expired has marked it expired.
 create or replace function private.receipt_order_open(token uuid)
 returns boolean
 language sql
@@ -1123,7 +1149,9 @@ as $$
 	select exists (
 		select 1
 		from public.store_orders o
-		where o.receipt_token = token and o.status = 'pending' and (o.reserved_until > now() or o.receipt_at is not null)
+		where o.receipt_token = token and o.status = 'pending'
+			and ((o.receipt_at is null and o.reserved_until > now())
+				or (o.receipt_at is not null and o.receipt_at >= now() - make_interval(days => private.store_limit('receipt_hold_days'))))
 	);
 $$;
 
@@ -1171,6 +1199,9 @@ grant execute on function public.receipt_upload_open(text) to anon, authenticate
 --   M4: a receipt moves the order's deadline to at least 48 hours from now,
 --       so a buyer who pays at hour 47 is not expired before Eric looks.
 --       It never shortens a deadline.
+--   v10: receipt_at keeps the first receipt's time, since the
+--       receipt_hold_days clock counts from it; a second or third file
+--       (receipts_per_order) does not restart it.
 create or replace function public.attach_receipt(token uuid, path text)
 returns jsonb
 language plpgsql
@@ -1192,7 +1223,7 @@ begin
 	end if;
 
 	update public.store_orders
-	set receipt_path = path, receipt_at = now(), reserved_until = greatest(reserved_until, now() + private.store_hold())
+	set receipt_path = path, receipt_at = coalesce(receipt_at, now()), reserved_until = greatest(reserved_until, now() + private.store_hold())
 	where receipt_token = token
 	returning * into o;
 
@@ -1758,7 +1789,11 @@ revoke all on function private.recheck_released(text[]) from public, anon, authe
 -- deletes the addresses of the orders it expires and of those delivered
 -- more than 30 days ago. v9: a pending order with a receipt is never
 -- expired here: the buyer has paid, so it keeps its cards until Eric marks
--- it paid or cancels it.
+-- it paid or cancels it. v10 (Eric, 2026-12-10): it waits at most
+-- receipt_hold_days (7) from its first receipt, then expires like any other,
+-- so a receipt Eric never confirms does not hold the cards forever. If the
+-- Pix did arrive, mark_paid's v9 revival still takes the payment while the
+-- cards are available.
 create or replace function private.release_expired()
 returns void
 language plpgsql
@@ -1771,7 +1806,9 @@ begin
 	with gone as (
 		update public.store_orders o
 		set status = 'expired', ended_at = now()
-		where o.status = 'pending' and o.reserved_until < now() and o.receipt_at is null
+		where o.status = 'pending'
+			and ((o.reserved_until < now() and o.receipt_at is null)
+				or o.receipt_at < now() - make_interval(days => private.store_limit('receipt_hold_days')))
 		returning o.id
 	), back as (
 		update public.store_listings l
@@ -1912,6 +1949,176 @@ $$;
 
 revoke all on function public.cancel_order(text) from public, anon;
 grant execute on function public.cancel_order(text) to authenticated;
+
+-- ----------------------------------------------------------- undo_payment
+
+-- v10 (Eric, 2026-12-10: sales-flow audit): Payment received tapped by
+-- mistake, or a buyer who wants the money back before the hand-over. Only
+-- a paid order not delivered yet; Eric refunds the Pix himself. Modelled
+-- on cancel_order:
+--   - the order becomes cancelled and ended_at now; paid_at stays, as
+--     history of what happened.
+--   - its consignment payouts go, unless a consignor was already paid
+--     (refused: Eric settles that by hand first). Deleting them matters:
+--     store_payouts.listing_id is unique and mark_paid inserts with
+--     on conflict (listing_id) do nothing, so a leftover row would silently
+--     drop the payout of the card's next sale.
+--   - its sold singles become withdrawn, not available: the Shop's Publish
+--     changes relists a withdrawn single only when Eric asks (store_sync
+--     with relist true, js/store-publish.js), after the Trades sale is
+--     undone and the copies are back in his collection. Consigned cards and
+--     sealed units go straight back on sale (store_sync never handles them;
+--     a sealed product's available count is its available unit rows,
+--     store-sealed.sql). A kit is for sale again once all its listings are
+--     available (store_bundles), so a kit with a single waits for Publish
+--     changes too.
+--   - the address lines go, as for any cancelled order
+--     (forget_delivered_addresses).
+-- Returns {code, status: 'cancelled', withdrawn: <singles withdrawn>}.
+create or replace function public.undo_payment(order_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	o public.store_orders%rowtype;
+	withdrawn int;
+begin
+	if not private.is_store_owner() then
+		raise exception 'Only the shop owner can do this.' using errcode = '42501';
+	end if;
+
+	select * into o from public.store_orders where code = order_code for update;
+
+	if not found then
+		raise exception 'No order %.', order_code using errcode = 'P0002';
+	end if;
+
+	if o.status = 'paid' and o.delivered_at is not null then
+		raise exception 'Order % is delivered; it cannot be undone.', order_code using errcode = '22023';
+	end if;
+
+	if o.status <> 'paid' then
+		raise exception 'Order % is not paid.', order_code using errcode = '22023';
+	end if;
+
+	if exists (select 1 from public.store_payouts p where p.order_id = o.id and p.paid_at is not null) then
+		raise exception 'Order % has a consignor already paid for a card in it; settle that by hand before undoing the payment.', order_code using errcode = '22023';
+	end if;
+
+	delete from public.store_payouts p where p.order_id = o.id;
+
+	update public.store_orders set status = 'cancelled', ended_at = now() where id = o.id;
+
+	update public.store_listings l
+	set status = 'withdrawn', order_id = null, updated_at = now()
+	where l.order_id = o.id and l.status = 'sold' and l.kind = 'single';
+
+	get diagnostics withdrawn = row_count;
+
+	update public.store_listings l
+	set status = 'available', order_id = null, updated_at = now()
+	where l.order_id = o.id and l.status = 'sold' and l.kind in ('consigned', 'sealed');
+
+	perform private.forget_delivered_addresses();
+
+	return jsonb_build_object('code', o.code, 'status', 'cancelled', 'withdrawn', withdrawn);
+end;
+$$;
+
+revoke all on function public.undo_payment(text) from public, anon;
+grant execute on function public.undo_payment(text) to authenticated;
+
+-- ------------------------------------------------------ old buyer data
+
+-- v10 (Eric, 2026-12-10: LGPD, sales-flow audit): an order over for more
+-- than buyer_data_days (180) keeps its code, totals, items, and cards, but
+-- not who bought it. Over: paid and delivered that long ago, or expired or
+-- cancelled that long ago. A paid order not delivered is never over.
+create or replace function private.buyer_data_due(o public.store_orders)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+	select o.buyer_data_deleted_at is null
+		and ((o.status = 'paid' and o.delivered_at < now() - make_interval(days => private.store_limit('buyer_data_days')))
+			or (o.status in ('expired', 'cancelled') and o.ended_at < now() - make_interval(days => private.store_limit('buyer_data_days'))));
+$$;
+
+revoke all on function private.buyer_data_due(public.store_orders) from public, anon, authenticated;
+
+-- The receipt files of those orders, by name (<receipt_token>/<file> in
+-- store-receipts), at most 200 a call. SQL cannot delete a Storage file
+-- (deleting the storage.objects row leaves the object, and newer projects
+-- refuse it), so the Shop's Orders tab removes these with the Storage
+-- client (the bucket's owner delete policy), then calls forget_old_buyers.
+create or replace function public.store_old_receipts()
+returns text[]
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+	if not private.is_store_owner() then
+		raise exception 'Only the shop owner can do this.' using errcode = '42501';
+	end if;
+
+	return coalesce((
+		select array_agg(f.name order by f.name)
+		from (
+			select s.name
+			from public.store_orders o
+			join storage.objects s on s.bucket_id = 'store-receipts' and s.name like o.receipt_token::text || '/%'
+			where private.buyer_data_due(o)
+			order by s.name
+			limit 200
+		) f
+	), '{}');
+end;
+$$;
+
+revoke all on function public.store_old_receipts() from public, anon;
+grant execute on function public.store_old_receipts() to authenticated;
+
+-- Blanks the buyer of every order over for buyer_data_days: name and
+-- phone become 'Removed' (both are not null, 1 to 80 and 1 to 40
+-- characters), the note, phone_key, client_key, and receipt link go, and
+-- buyer_data_deleted_at says when. An order with a receipt file still in
+-- Storage is skipped, whatever the Shop's removal did, so the link is never
+-- lost while the file stays; the next day's run takes it. Returns how many
+-- orders it blanked.
+create or replace function public.forget_old_buyers()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	n integer;
+begin
+	if not private.is_store_owner() then
+		raise exception 'Only the shop owner can do this.' using errcode = '42501';
+	end if;
+
+	update public.store_orders o
+	set name = 'Removed', phone = 'Removed', note = null, phone_key = null, client_key = null,
+		receipt_path = null, buyer_data_deleted_at = now()
+	where private.buyer_data_due(o)
+		and not exists (
+			select 1 from storage.objects s
+			where s.bucket_id = 'store-receipts' and s.name like o.receipt_token::text || '/%'
+		);
+
+	get diagnostics n = row_count;
+	return n;
+end;
+$$;
+
+revoke all on function public.forget_old_buyers() from public, anon;
+grant execute on function public.forget_old_buyers() to authenticated;
 
 -- ------------------------------------------------- kits with sealed units
 
@@ -2178,12 +2385,12 @@ begin
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('private.receipt_order_open(uuid)'));
-	if body is null or body not like '%o.receipt_at is not null%' then
+	if body is null or body not like '%o.receipt_at is not null%' or body not like '%receipt_hold_days%' then
 		missing := array_append(missing, 'receipt_order_open (store-hardening.sql)');
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.attach_receipt(uuid,text)'));
-	if body is null or body not like '%store_hold%' then
+	if body is null or body not like '%store_hold%' or body not like '%coalesce(receipt_at, now())%' then
 		missing := array_append(missing, 'attach_receipt (store-hardening.sql)');
 	end if;
 
@@ -2205,7 +2412,7 @@ begin
 	end if;
 
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('private.release_expired()'));
-	if body is null or body not like '%recheck_released%' or body not like '%forget_delivered_addresses%' or body not like '%o.receipt_at is null%' then
+	if body is null or body not like '%recheck_released%' or body not like '%forget_delivered_addresses%' or body not like '%o.receipt_at is null%' or body not like '%receipt_hold_days%' then
 		missing := array_append(missing, 'release_expired (store-hardening.sql)');
 	end if;
 
@@ -2232,6 +2439,25 @@ begin
 	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.store_orders_delivered(integer)'));
 	if body is null or body not like '%delivery_fee_cents%' then
 		missing := array_append(missing, 'store_orders_delivered (store-order-stages.sql, then store-hardening.sql)');
+	end if;
+
+	-- v10: the receipt hold, undo_payment, and the old buyer data.
+	if private.store_hardening_version() is distinct from 10
+		or private.store_limit('receipt_hold_days') is distinct from 7
+		or private.store_limit('buyer_data_days') is distinct from 180
+	then
+		missing := array_append(missing, 'store_hardening_version or store_limit (store-hardening.sql)');
+	end if;
+
+	body := (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = to_regprocedure('public.undo_payment(text)'));
+	if body is null or body not like '%store_payouts%' or body not like '%forget_delivered_addresses%' then
+		missing := array_append(missing, 'undo_payment (store-hardening.sql)');
+	end if;
+
+	if to_regprocedure('public.store_old_receipts()') is null or to_regprocedure('public.forget_old_buyers()') is null
+		or to_regprocedure('private.buyer_data_due(public.store_orders)') is null
+	then
+		missing := array_append(missing, 'store_old_receipts or forget_old_buyers (store-hardening.sql)');
 	end if;
 
 	if cardinality(missing) > 0 then

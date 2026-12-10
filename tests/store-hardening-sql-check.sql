@@ -341,7 +341,7 @@ select t.ok((select status from public.store_listings where id = 'pair-1') = 'av
 select t.ok(t.sync(array['pair-1', 'flip-a'], true) -> 'flip-a' ->> 'status' = 'available', 'H2: relist true (Publish changes) revives it');
 reset role;
 select t.ok(to_regprocedure('public.store_sync(jsonb)') is null, 'H2: the one-argument store_sync is gone, so a v127 client fails closed');
-select t.ok(private.store_hardening_version() = 9, 'M6: the guard is at version 9');
+select t.ok(private.store_hardening_version() = 10, 'M6: the guard is at version 10');
 
 -- QA shop 5: a card an expired or cancelled order puts back passes the
 -- invariant first. flip-a is on sale; flip-b comes back from an order.
@@ -683,6 +683,192 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select t.ok(t.msg(format('select public.mark_paid(%L)', (select j ->> 'code' from t.v where k = 'pd3'))) like '22023 Order % expired, and some of its cards were sold or withdrawn meanwhile, so it cannot be marked paid.', 'PAID: an expired order whose card was resold is refused, naming why');
 select t.ok(t.st((select j ->> 'code' from t.v where k = 'pd3')) = 'expired' and t.lst(53, 53) = '{available}' and t.lst(54, 54) = '{reserved}', 'PAID: the refused revival changes nothing');
 reset role;
+rollback;
+
+-- ================================== HOLD7 (v10: a receipt holds 7 days)
+
+-- Eric, 2026-12-10: a pending order with a receipt waits at most
+-- receipt_hold_days (7) from its first receipt, then expires; past that it
+-- takes no more files; a second file does not restart the clock; and
+-- mark_paid's revival still takes a real payment. Rolled back.
+begin;
+update public.store_listings set status = 'available', order_id = null where kind = 'single' and status = 'reserved';
+update public.store_orders set status = 'cancelled' where status = 'pending';
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(50, 60));
+create function t.msg(stmt text) returns text language plpgsql as $$
+begin
+	execute stmt;
+	return null;
+exception when others then
+	return sqlstate || ' ' || sqlerrm;
+end $$;
+grant execute on function t.msg(text) to anon, authenticated;
+create function t.st(c text) returns text language sql stable security definer as
+	$$ select o.status from public.store_orders o where o.code = c $$;
+grant execute on function t.st(text) to anon, authenticated;
+create function t.lst(a int, b int) returns text[] language sql stable security definer as
+	$$ select array_agg(distinct l.status) from public.store_listings l where l.id = any (t.cards(a, b)) $$;
+grant execute on function t.lst(int, int) to anon, authenticated;
+delete from t.v where k like 'h7%';
+
+set local role anon;
+insert into t.v select 'h7a', public.place_order(t.cards(50, 50), 'Ana', 'a7');
+insert into t.v select 'h7b', public.place_order(t.cards(51, 51), 'Bia', 'b7');
+reset role;
+insert into storage.objects (bucket_id, name) select 'store-receipts', (j ->> 'receipt_token') || '/r1.jpg' from t.v where k in ('h7a', 'h7b');
+insert into storage.objects (bucket_id, name) select 'store-receipts', (j ->> 'receipt_token') || '/r2.jpg' from t.v where k = 'h7b';
+set local role anon;
+select public.attach_receipt((j ->> 'receipt_token')::uuid, (j ->> 'receipt_token') || '/r1.jpg') from t.v where k in ('h7a', 'h7b');
+reset role;
+-- h7b's first receipt came six days ago; a second file now keeps that time.
+update public.store_orders set receipt_at = now() - interval '6 days' where code = (select j ->> 'code' from t.v where k = 'h7b');
+set local role anon;
+select public.attach_receipt((j ->> 'receipt_token')::uuid, (j ->> 'receipt_token') || '/r2.jpg') from t.v where k = 'h7b';
+reset role;
+select t.ok((select receipt_at < now() - interval '5 days' from public.store_orders where code = (select j ->> 'code' from t.v where k = 'h7b')), 'HOLD7: a second receipt keeps the first receipt''s time');
+
+-- h7a's receipt waited eight days: no more files, and it expires.
+update public.store_orders set reserved_until = now() - interval '6 days', receipt_at = now() - interval '8 days'
+where code = (select j ->> 'code' from t.v where k = 'h7a');
+set local role anon;
+select t.ok(not public.receipt_upload_open((select j ->> 'receipt_token' from t.v where k = 'h7a') || '/r2.jpg'), 'HOLD7: a receipt order past 7 days takes no more files');
+select public.order_status(array[(select (j ->> 'receipt_token')::uuid from t.v where k = 'h7a')]);
+select t.ok(t.st((select j ->> 'code' from t.v where k = 'h7a')) = 'expired', 'HOLD7: a receipt order past 7 days expires');
+select t.ok(t.st((select j ->> 'code' from t.v where k = 'h7b')) = 'pending', 'HOLD7: a receipt order under 7 days stays pending');
+reset role;
+
+-- The Pix did arrive: Eric can still mark it paid while the card is on sale.
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(50, 50));
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t.ok(t.msg(format('select public.mark_paid(%L)', (select j ->> 'code' from t.v where k = 'h7a'))) is null, 'HOLD7: mark_paid still revives the expired receipt order');
+reset role;
+rollback;
+
+-- ======================================== UNDO (v10: undo_payment)
+
+-- A paid order not delivered goes back: cancelled with paid_at kept, its
+-- unpaid payout deleted, its single withdrawn, its consigned card and
+-- sealed unit available. Refused for anon, a delivered order, a pending
+-- one, and one whose consignor was paid. Rolled back.
+begin;
+update public.store_listings set status = 'available', order_id = null where kind = 'single' and status = 'reserved';
+update public.store_orders set status = 'cancelled' where status = 'pending';
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(56, 60));
+create function t.msg(stmt text) returns text language plpgsql as $$
+begin
+	execute stmt;
+	return null;
+exception when others then
+	return sqlstate || ' ' || sqlerrm;
+end $$;
+grant execute on function t.msg(text) to anon, authenticated;
+create function t.ls(id text) returns text language sql stable security definer as
+	$$ select l.status || coalesce(':' || l.order_id::text, '') from public.store_listings l where l.id = ls.id $$;
+grant execute on function t.ls(text) to anon, authenticated;
+delete from t.v where k like 'u%';
+insert into public.store_listings (id, kind, card_id, language, name, price_brl, status) values ('k001', 'consigned', 'kx', 'en', 'Consigned', 40, 'available'), ('k002', 'consigned', 'ky', 'en', 'Consigned 2', 40, 'available');
+insert into public.store_consignors (id, name) values ('20000000-0000-0000-0000-000000000000', 'Caio');
+insert into public.store_consignments (listing_id, consignor_id, commission_pct, min_commission_brl) values ('k001', '20000000-0000-0000-0000-000000000000', 20, 5), ('k002', '20000000-0000-0000-0000-000000000000', 20, 5);
+insert into public.store_listings (id, kind, card_id, language, name, price_brl, status) values ('s001', 'sealed', 'sx', 'pt', 'Booster', 30, 'available');
+
+set local role anon;
+insert into t.v select 'u1', public.place_order(array['c056', 'k001', 's001'], 'Rui', 'r1');
+insert into t.v select 'u2', public.place_order(array['c057', 'k002'], 'Sol', 's1');
+select t.ok(t.msg(format('select public.undo_payment(%L)', (select j ->> 'code' from t.v where k = 'u1'))) like '42501 %', 'UNDO: anon is refused');
+reset role;
+
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t.ok(t.msg(format('select public.undo_payment(%L)', (select j ->> 'code' from t.v where k = 'u1'))) like '22023 Order % is not paid.', 'UNDO: a pending order is refused');
+select public.mark_paid(j ->> 'code') from t.v where k in ('u1', 'u2');
+reset role;
+select t.ok((select count(*) from public.store_payouts where order_id = (select id from public.store_orders where code = (select j ->> 'code' from t.v where k = 'u1'))) = 1, 'UNDO: the paid order has its payout');
+-- u2's consignor was paid already.
+update public.store_payouts set paid_at = now() where listing_id = 'k002';
+
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into t.v select 'u1r', public.undo_payment((select j ->> 'code' from t.v where k = 'u1'));
+select t.ok(t.msg(format('select public.undo_payment(%L)', (select j ->> 'code' from t.v where k = 'u2'))) like '22023 Order % has a consignor already paid%', 'UNDO: an order whose consignor was paid is refused');
+reset role;
+select t.ok((select j ->> 'status' = 'cancelled' and (j ->> 'withdrawn')::int = 1 from t.v where k = 'u1r'), 'UNDO: it returns cancelled and one single withdrawn');
+select t.ok((select status = 'cancelled' and paid_at is not null and ended_at is not null from public.store_orders where code = (select j ->> 'code' from t.v where k = 'u1')), 'UNDO: the order is cancelled and keeps paid_at');
+select t.ok(not exists (select 1 from public.store_payouts where listing_id = 'k001'), 'UNDO: its unpaid payout is deleted');
+select t.ok(t.ls('c056') = 'withdrawn' and t.ls('k001') = 'available' and t.ls('s001') = 'available', 'UNDO: single withdrawn, consigned and sealed available, no order ');
+select t.ok(t.ls('c057') like 'sold:%' and exists (select 1 from public.store_payouts where listing_id = 'k002'), 'UNDO: the refused order is unchanged');
+
+-- A delivered order cannot be undone.
+update public.store_orders set delivered_at = now() where code = (select j ->> 'code' from t.v where k = 'u2');
+update public.store_payouts set paid_at = null where listing_id = 'k002';
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t.ok(t.msg(format('select public.undo_payment(%L)', (select j ->> 'code' from t.v where k = 'u2'))) like '22023 Order % is delivered; it cannot be undone.', 'UNDO: a delivered order is refused');
+-- The consigned card sells again, and its payout is created (no leftover row).
+reset role;
+set local role anon;
+insert into t.v select 'u3', public.place_order(array['k001'], 'Teo', 't1');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.mark_paid(j ->> 'code') from t.v where k = 'u3';
+reset role;
+select t.ok((select order_id = (select id from public.store_orders where code = (select j ->> 'code' from t.v where k = 'u3')) from public.store_payouts where listing_id = 'k001'), 'UNDO: the resale gets its own payout');
+rollback;
+
+-- ===================================== BUYERS (v10: old buyer data goes)
+
+-- Orders over for more than 180 days lose the buyer's name, phone, note,
+-- keys, and receipt link; an order with a receipt file still in Storage
+-- waits. A recent or open order keeps everything. Rolled back.
+begin;
+update public.store_listings set status = 'available', order_id = null where kind = 'single' and status = 'reserved';
+update public.store_orders set status = 'cancelled' where status = 'pending';
+update public.store_listings set status = 'available', order_id = null where id = any (t.cards(56, 60));
+delete from t.v where k like 'b%';
+create function t.msg(stmt text) returns text language plpgsql as $$
+begin
+	execute stmt;
+	return null;
+exception when others then
+	return sqlstate || ' ' || sqlerrm;
+end $$;
+grant execute on function t.msg(text) to anon, authenticated;
+set local role anon;
+insert into t.v select 'b1', public.place_order(t.cards(56, 56), 'Old Paid', 'o1', 'a note');
+insert into t.v select 'b2', public.place_order(t.cards(57, 57), 'Old Expired', 'o2');
+reset role;
+set local role anon;
+insert into t.v select 'b3', public.place_order(t.cards(58, 58), 'Old Receipt', 'o3');
+insert into t.v select 'b4', public.place_order(t.cards(59, 59), 'Recent', 'o4');
+reset role;
+insert into storage.objects (bucket_id, name) select 'store-receipts', (j ->> 'receipt_token') || '/r1.jpg' from t.v where k in ('b1', 'b3');
+update public.store_orders set receipt_path = (select (j ->> 'receipt_token') || '/r1.jpg' from t.v where k = 'b1') where code = (select j ->> 'code' from t.v where k = 'b1');
+update public.store_orders set status = 'paid', paid_at = now() - interval '200 days', delivered_at = now() - interval '190 days', ended_at = now() - interval '200 days'
+where code = (select j ->> 'code' from t.v where k = 'b1');
+update public.store_orders set status = 'expired', ended_at = now() - interval '181 days' where code in (select j ->> 'code' from t.v where k in ('b2', 'b3'));
+update public.store_orders set status = 'cancelled', ended_at = now() - interval '10 days' where code = (select j ->> 'code' from t.v where k = 'b4');
+
+set local role anon;
+select t.ok(t.msg('select public.store_old_receipts()') like '42501 %' and t.msg('select public.forget_old_buyers()') like '42501 %', 'BUYERS: anon is refused');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into t.v select 'brec', to_jsonb(public.store_old_receipts());
+select t.ok((select jsonb_array_length(j) = 2 from t.v where k = 'brec'), 'BUYERS: store_old_receipts names both old receipt files');
+-- The Shop removed only b1's file (b3's removal failed).
+reset role;
+delete from storage.objects where name = (select (j ->> 'receipt_token') || '/r1.jpg' from t.v where k = 'b1');
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select t.ok(public.forget_old_buyers() = 2, 'BUYERS: forget_old_buyers blanks the two orders whose files are gone');
+select t.ok(public.forget_old_buyers() = 0, 'BUYERS: a second run changes nothing');
+reset role;
+select t.ok((select name = 'Removed' and phone = 'Removed' and note is null and phone_key is null and client_key is null and receipt_path is null and buyer_data_deleted_at is not null and total > 0
+	from public.store_orders where code = (select j ->> 'code' from t.v where k = 'b1')), 'BUYERS: the old paid order keeps its total, not its buyer');
+select t.ok((select count(*) = 1 from public.store_order_items where order_id = (select id from public.store_orders where code = (select j ->> 'code' from t.v where k = 'b1'))), 'BUYERS: its items stay');
+select t.ok((select name = 'Old Receipt' and buyer_data_deleted_at is null from public.store_orders where code = (select j ->> 'code' from t.v where k = 'b3')), 'BUYERS: an order whose file is still there waits');
+select t.ok((select name = 'Recent' from public.store_orders where code = (select j ->> 'code' from t.v where k = 'b4')), 'BUYERS: a recent order keeps its buyer');
 rollback;
 
 -- ================================================ kits with sealed units

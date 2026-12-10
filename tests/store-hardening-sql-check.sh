@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs every store script in the order Eric ran them, then
 # supabase/store-hardening.sql twice, against a throwaway Postgres container,
-# and checks each review fix (H1, H2, H3, M4, M5, M6, the developer review M3, and the v8 stale request, the v9 card limit, the cf-connecting-ip client key, receipted orders that never expire, and released copies Not for sale or starred) failing before and
+# and checks each review fix (H1, H2, H3, M4, M5, M6, the developer review M3, and the v8 stale request, the v9 card limit, the cf-connecting-ip client key, receipted orders that never expire, and released copies Not for sale or starred; v10: the 7-day receipt hold, undo_payment, and old buyer data) failing before and
 # passing after (tests/store-hardening-sql-check.sql). Needs Docker or
 # Podman. Nothing touches the real Supabase project. The errors it prints
 # from store-orders.sql ("store-hardening.sql has run") are the refusal it
@@ -111,3 +111,12 @@ mutation_check SEALED "s/or (l.kind = 'sealed' and (l.status = 'available'/or (f
 # Kit descriptions (Eric, 2026-11-30): save_bundle and the table check go back to 500.
 mutation_check DESC 's/char_length(clean_description) > 2000/char_length(clean_description) > 500/'
 mutation_check DESC 's/char_length(description) <= 2000)/char_length(description) <= 500)/'
+
+# v10 receipt hold (Eric, 2026-12-10): release_expired keeps a receipted order past 7 days again.
+mutation_check HOLD7 "s/or o.receipt_at < now() - make_interval(/or o.receipt_at < now() - interval '1000 days' - make_interval(/"
+
+# v10 undo_payment: the order's payouts are left behind.
+mutation_check UNDO 's/delete from public.store_payouts p where p.order_id = o.id;/perform 1;/'
+
+# v10 old buyer data: forget_old_buyers blanks an order whose receipt file is still there.
+mutation_check BUYERS 's/and not exists (/and true or not exists (/'

@@ -146,7 +146,7 @@ select t.ok((select o.status = 'cancelled' and o.delivery_street = 'Rua C7' from
 -- ============================================== version 8 over version 7
 
 \ir ../supabase/store-hardening.sql
-select t.ok(private.store_hardening_version() = 9, 'UPGRADE: the hardening is version 9');
+select t.ok(private.store_hardening_version() = 10, 'UPGRADE: the hardening is version 10');
 select t.ok(private.store_verify() = 'store ok', 'VERIFY: store_verify passes with version 8');
 
 -- The small copies of own and sealed photos (js/shop.js lowPicturePath).
