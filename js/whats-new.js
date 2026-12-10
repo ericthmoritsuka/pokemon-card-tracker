@@ -23,6 +23,14 @@ export const RELEASES = [
 	{
 		date: '2026-12-09',
 		items: [
+			'Save as a list on Print a checklist: the missing Pokémon become a list of yours that ticks itself as cards arrive, missing cards go to your wishlist, and owned ones become a collection. Undo takes it all back.',
+			'History in each binder, under the pages: every card in it with the day it arrived and its pocket, newest first, main card or another version. Tap one to jump to its pocket.',
+		],
+		version: 'v158',
+	},
+	{
+		date: '2026-12-09',
+		items: [
 			'Arrange in a binder: tap it, then a + between any two pockets adds an empty pocket there, such as one for a female Pyroar right after Pyroar. A − on an empty pocket takes it away. Both have Undo.',
 			'Arrange sits beside Both pages, at the top of the binder; tap Done when you finish.',
 			'Undo after removing an empty pocket you had added to a binder from a list now brings it back.',
