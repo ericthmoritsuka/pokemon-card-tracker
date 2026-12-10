@@ -23,6 +23,15 @@ export const RELEASES = [
 	{
 		date: '2026-12-10',
 		items: [
+			'Print a checklist answers right away: "Arranging the list..." shows while it works, and the screen no longer freezes. Big lists are several times faster.',
+			'The list on screen now shows the columns you pick, as many as fit: one on a phone, up to four on a computer.',
+			'Sort by Type lists a Pokémon under every energy type its cards come in, among the sets you pick in In sets: Charizard can be under Fire and Darkness, marked "also Darkness".',
+		],
+		version: 'v160',
+	},
+	{
+		date: '2026-12-10',
+		items: [
 			'Shop: a price you are typing no longer jumbles when a suggestion appears mid-typing (2,30 could become ,302).',
 			'Print a checklist: the sets it starts with are always the two newest main series, even when a McDonald\'s or other yearly set comes out later.',
 		],
