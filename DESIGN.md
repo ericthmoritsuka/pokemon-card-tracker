@@ -2727,7 +2727,51 @@ Not done, and why:
 - ISO 8601 dates. Money as decimal plus an explicit `currency` column. BRL and USD will coexist
   in the same file, so a currency column is not optional.
 
-**JSON** export is the person's document as stored: the lossless backup.
+**JSON** export is the person's document as stored: the lossless backup. Built as the full
+backup below (2026-12-10), inside a ZIP with the photos.
+
+**Full backup** (Eric, 2026-12-10; `js/zip.js`, `js/backup.js`, `js/backup-run.js`,
+`js/backup-view.js`). Profile's Backup section saves one file,
+`card-tracker-backup-<YYYY-MM-DD>.zip`, and restores one.
+
+- **The file** is a ZIP written by the app's own store-only writer: no compression (the photos are
+  WebP already), CRC-32 in JS, built as a Blob of parts so a backup of about 100 MB never sits in
+  one buffer on a phone. It holds `manifest.json` (`app: 'card-tracker'`, `format: 1`,
+  `app_version`, `created_at`, `user_id`, `display_name`, `counts` of live copies, binders, lists
+  (collections and goals), wishlist items, and photos, and `photos_missing`), `document.json` (the
+  document exactly as stored, tombstones included), and `photos/<photo_id>.webp` (or `.jpg`) for
+  each live photo of a live card record, with `photos/<photo_id>-detail.<ext>` beside one that has
+  a detail copy. Each photo is read from the phone first, else from the bucket; one that cannot be
+  read is listed in `photos_missing`, and the backup still completes and says how many and why.
+  The manifest and document go last, since the manifest names the missing photos; the reader finds
+  files by the central directory. Progress shows per photo, and Cancel stops between photos.
+- **The reader** takes only what the writer makes (single disk, every entry stored, no
+  encryption) and slices the picked File per entry; anything else is refused with a message.
+- **Before any change**, a restore shows the backup's date and account and, per list (Copies,
+  Binders, Lists, Wishlist, Trades and sales), how many entries are new here, already here, and
+  deleted here since, and how many photos are new here. A backup of another account says whose it
+  is and needs an extra confirm.
+- **Merge** (the default) is `mergeDocuments(current, backup)` saved as an edit, so it syncs like
+  one: it brings back what is missing and never undoes an edit or a removal made after the backup.
+  The fields worked out on each save (`photo_index*`, `sync_delta`) and `person`/`user_id` are
+  never taken from the backup.
+- **Replace everything**, after a loud confirm that counts what changes, makes every list what the
+  backup held: each live entry the backup lacks or holds removed becomes a tombstone with
+  `removed_by: {at, run, by: 'restore'}`; each entry the backup holds live is written back newer
+  than everything (`restoreEntry` for one removed here, then `stampEntry` for every differing
+  field), so the merge on other phones keeps the backup's state; entries only the backup has are
+  added as they were. **Card records are merged, not replaced**: taking a photo out of a record
+  would queue its bucket file for deletion after 14 days, and a restore deletes nothing for good.
+  Settings stay as they are. Undo is kept beside the document for 7 days, as Start over's is, and
+  puts back each entry Replace wrote while it still holds Replace's stamp (an entry edited since,
+  on any phone, is kept).
+- **Photos**: after either way, each photo file in the backup whose photo is live in the document
+  and is neither on the phone nor in the bucket (a download is tried; offline counts as not there)
+  is saved on the phone and queued through the normal upload queue.
+- **The reminder**: Profile says "Last backup <date>" or "Never backed up". When the last backup is
+  more than 30 days old, or there is none and the person has a copy, the avatar carries a dot and
+  Profile a line "Last backup N days ago · Back up now". The time is `settings.last_backup_at`,
+  written after the file is handed to the browser, so it syncs and one backup clears every phone.
 
 **Option not yet decided:** match TCGplayer's or Deckbox's existing CSV column shape instead of
 inventing one. Buys import from other collection trackers for free, at the cost of awkward columns.

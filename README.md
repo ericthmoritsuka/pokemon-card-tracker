@@ -110,6 +110,10 @@ Three parts, switched at the top: Checklists, Wishlist, and Collections.
 - Profile also holds the theme (twelve, one for each energy type and a default), a favorite Pokémon,
   **Import from monprice** (CSV or JSON, with a match report before anything is saved), **Export
   CSV**, Trades and sales, Phone check, and a list of what changed in each version.
+- **Backup** in Profile saves one ZIP with the whole collection and every photo, and restores one
+  with a report first: **Merge** brings back what is missing, **Replace everything** (with Undo for
+  7 days) makes the collection what it was on the backup's date. A dot on the avatar reminds you
+  after 30 days without a backup.
 
 ### Offline and Sync
 
