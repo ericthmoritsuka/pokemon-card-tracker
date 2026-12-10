@@ -15,6 +15,19 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-09 (v157)
+
+- **v157:** Arrange a binder to add a pocket anywhere. `3f2b819` `d282090` `02a12d1` `c5000da` `1b24af9` `743adde`
+  - Added: Arrange mode (`js/binder-arrange.js`). An Arrange toggle beside ‹ Both pages shows a +
+    between every two pockets and at each page's end, and a − on each empty pocket, with Undo, in
+    hand-made and list binders alike. Eric could not find how to add a female Pyroar pocket after
+    Pyroar in his Kanto binder; the insert existed but sat under tap card, Edit pocket (2026-12-09).
+  - Arrange is words at 390 px and wider than 509 px, an icon elsewhere; ‹ Both pages is unchanged
+    at every width, and the grid top matches v156 (tests at 360, 390, 412, 440, 463, 480, 509 px).
+    Room at 360 and 412 to 479 px comes from tighter gaps and the caption.
+  - Fixed: Undo of Remove this empty pocket in a list binder did nothing; `undoListEdit` read
+    `listEditsOf`, which drops `none` edits, and now reads `listEditEntries`.
+
 ### 2026-12-09 (v156)
 
 - **v156:** print a checklist from several sets, binders, and lists. `aad36b0` `bd3312f` `1bd3f58` `8b0f626` `95b6192` `3dacb8a` `542c175` `278ce90` `50a6b7a` `13483df`
