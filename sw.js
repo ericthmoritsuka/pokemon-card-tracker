@@ -146,6 +146,8 @@ const SHELL = [
 	'js/binder-convert.js',
 	'js/binder-cover.js',
 	'js/binder-hand.js',
+	'js/binder-history.js',
+	'js/binder-history-view.js',
 	'js/binder-layout.js',
 	'js/binder-presets.js',
 	'js/binder-rule-view.js',

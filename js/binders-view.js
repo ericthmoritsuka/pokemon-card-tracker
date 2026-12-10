@@ -23,6 +23,8 @@ import {presetFor, presetPicker} from './binder-presets.js';
 import {OVERVIEW_QUERY, SIDEWAYS_QUERY, binderSpread, spreadOfPage} from './binder-spread.js';
 import {dropHand, handCopy, openNewsSheet, takeHand} from './binder-hand.js';
 import {binderAdditions} from './binder-add.js';
+import {binderHistory, historyRoute} from './binder-history.js';
+import {openHistorySheet} from './binder-history-view.js';
 import {canCloseHand, canInsertHand, canInsertList} from './binder-arrange.js';
 import {offerCardList} from './card-swipe.js';
 import {pocketDrag} from './pocket-drag.js';
@@ -1173,9 +1175,22 @@ export const familyBinderView = (root, {id, page, userId}) => binderScreen(root,
 // drops it at once, so Back and a reload do not open it again.
 export const POCKET_PARAM = 'pocket';
 
+// ?mark=N on a binder's page, from a row of its History (js/binder-history.js
+// historyRoute): pocket N of that page is marked for a few seconds, and the
+// page scrolls to it (Eric, 2026-12-09). Like POCKET_PARAM, it is read once
+// and the address drops it.
+export const MARK_PARAM = 'mark';
+const MARK_MS = 4000;
+
 function binderScreen(root, source, id, pageParam) {
 	// The pocket the address asks for (POCKET_PARAM), once.
 	let askedPocket = Number.parseInt(new URLSearchParams(window.location.search).get(POCKET_PARAM), 10);
+	// The pocket History asked to show (MARK_PARAM): marked from the first
+	// draw, and for MARK_MS after it is found.
+	let askedMark = Number.parseInt(new URLSearchParams(window.location.search).get(MARK_PARAM), 10);
+	let marked = Number.isInteger(askedMark) && askedMark >= 1 ? {page: Number.parseInt(pageParam, 10) || 1, position: askedMark} : null;
+	let markTimer = null;
+	const markClass = (pg, position) => (marked && marked.page === pg && marked.position === position ? ' pocket-found' : '');
 	let alive = true;
 	let binder = null;
 	let data = null;
@@ -1302,6 +1317,10 @@ function binderScreen(root, source, id, pageParam) {
 	// page numbers (js/share-image.js, read only when tapped). First of the
 	// binder's buttons, and alone on a family member's binder.
 	const shareButton = h('button', {class: source.readOnly ? 'wide' : null, id: 'binder-share', onclick: () => sharePage(), type: 'button'}, 'Share page');
+	// History (Eric, 2026-12-09): the binder's cards by the day they were
+	// added, from the document, in a sheet (openHistory). Any binder, and
+	// read only on a family member's.
+	const historyButton = h('button', {'aria-haspopup': 'dialog', class: source.readOnly ? 'wide' : null, id: 'binder-history', onclick: () => openHistory(), type: 'button'}, 'History');
 	// Paper cards for the pockets still to fill (openPrint); any binder.
 	const printButton = source.readOnly ? null : h('button', {id: 'binder-print', onclick: () => openPrint(), type: 'button'}, 'Print placeholders');
 	// Print checklist: the Checklist screen with this binder picked
@@ -1473,7 +1492,7 @@ function binderScreen(root, source, id, pageParam) {
 		const content = pocketContent(slotsOn(pg).get(position) || null);
 		const attrs = {
 			'aria-label': `Page ${pg}, pocket ${position}: ${content.label}`,
-			class: `pocket pocket-${content.kind}`,
+			class: `pocket pocket-${content.kind}${markClass(pg, position)}`,
 			'data-item': content.item || null,
 			'data-kind': content.kind,
 			'data-page': pg,
@@ -1762,9 +1781,10 @@ function binderScreen(root, source, id, pageParam) {
 				emptyHint,
 				unplacedLink,
 				source.readOnly
-					? h('div', {class: 'actions'}, shareButton)
+					? h('div', {class: 'actions'}, shareButton, historyButton)
 					: h('div', {class: 'actions'},
 						shareButton,
+						historyButton,
 						refreshButton,
 						fill.button,
 						addTrayButton,
@@ -1788,6 +1808,88 @@ function binderScreen(root, source, id, pageParam) {
 		}
 
 		openAskedPocket();
+		showMark();
+	}
+
+	// The pocket History asked for (MARK_PARAM), once the pages are drawn:
+	// the address drops the parameter, a phone held upright opens the page
+	// at full size (a spread seen small takes no taps), the page scrolls to
+	// the pocket, and the mark goes after MARK_MS. Pockets drawn meanwhile
+	// carry it (markClass).
+	function showMark() {
+		if (!Number.isInteger(askedMark) || !marked || !binder || !spread) {
+			return;
+		}
+
+		askedMark = null;
+
+		const params = new URLSearchParams(window.location.search);
+
+		params.delete(MARK_PARAM);
+
+		const search = params.toString();
+
+		history.replaceState(history.state, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`);
+
+		if (marked.page > binder.page_count || marked.position > binder.rows * binder.cols) {
+			marked = null;
+
+			return;
+		}
+
+		if (window.matchMedia && window.matchMedia(OVERVIEW_QUERY).matches && !spread.state().zoom) {
+			spread.zoom(marked.page);
+		}
+
+		requestAnimationFrame(() => {
+			const node = alive && spread && [...spread.element.querySelectorAll('.pocket-found')].find((one) => one.getClientRects().length > 0);
+
+			if (node) {
+				node.scrollIntoView({block: 'center', inline: 'nearest'});
+			}
+		});
+		clearTimeout(markTimer);
+		markTimer = setTimeout(() => {
+			marked = null;
+
+			if (spread) {
+				for (const node of spread.element.querySelectorAll('.pocket-found')) {
+					node.classList.remove('pocket-found');
+				}
+			}
+		}, MARK_MS);
+	}
+
+	// History (Eric, 2026-12-09, DESIGN.md section 11): this binder's cards
+	// by the day they were added, newest first. From the document and the
+	// stored layout, so it works offline and on a family member's binder.
+	// A tap on a row opens the binder on its page with its pocket marked
+	// (showMark).
+	function openHistory() {
+		if (!binder || !data) {
+			return;
+		}
+
+		const cardOf = (entry) => {
+			const record = index.get(`${entry.catalog || 'international'}|${entry.card_id}`);
+			const dexIds = (record && record.dex_ids) || [];
+
+			return {dexIds, form: copyForm(entry, index, dexIds.length ? dexIds : null)};
+		};
+		const found = binderHistory(binder, data.doc || {binders: data.binders, binder_picks: data.picks, cards: data.cards}, {cardOf});
+
+		openHistorySheet({
+			binder,
+			history: found,
+			route: (row) => historyRoute(source.base, binder.id, row),
+			rowOf: (row) => {
+				const entry = entriesById.get(row.entryId);
+				const info = entryInfo(entry, index, viewing);
+
+				return {art: cardArt(info, info.image), meta: [info.setName, info.number ? `#${info.number}` : null].filter(Boolean).join(' · '), name: info.shown};
+			},
+			versions: listMode,
+		});
 	}
 
 	function openAskedPocket() {
@@ -2163,7 +2265,7 @@ function binderScreen(root, source, id, pageParam) {
 		const content = listPocketContent(state);
 		const attrs = {
 			'aria-label': `Page ${pg}, pocket ${position}: ${content.label}`,
-			class: `pocket pocket-${content.kind}`,
+			class: `pocket pocket-${content.kind}${markClass(pg, position)}`,
 			'data-item': state ? state.item.kind : null,
 			'data-key': state ? state.key : null,
 			'data-kind': content.kind,
@@ -5468,6 +5570,7 @@ function binderScreen(root, source, id, pageParam) {
 		closeLayout();
 		clearTimeout(trayNoteTimer);
 		clearTimeout(handMessageTimer);
+		clearTimeout(markTimer);
 		document.removeEventListener('keydown', onHandKey);
 		document.removeEventListener('visibilitychange', onVisible);
 		stop();

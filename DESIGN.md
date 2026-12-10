@@ -5345,6 +5345,50 @@ bar is in `css/binders.css`, the buttons in `css/binder-spread.css`.
 "That pocket has changed since" and did nothing, because the edit it left (`none`) was read through
 `listEditsOf`, which leaves taken-away edits out; `undoListEdit` reads `listEditEntries` now.
 
+### A Binder's History (Eric, 2026-12-09)
+
+Eric: "remember we developed a way to show when a card was automatically added to a binder? is
+there a way to keep the history of the changes in a binder? just so I can see again where each one
+was added?" The "New in" list (v151, v154) shows the copies added since the binder's `seen_at` and
+is gone once he has looked, and nothing stored the rest. He chose **History from today's data,
+nothing new stored** over a log of changes.
+
+**History** is a button in the binder's action row (`#binder-history`, beside Share page), so the
+first screen is unchanged: no row above the pages, and the grid stays where it was. It opens a sheet
+(`#binder-history-sheet`, `js/binder-history-view.js`, a dialog sheet like the "New in" list): every
+card in the binder, grouped by the day it was added under headings like "Wednesday, 9 December
+2026", the newest day first and the newest card first within a day. Each row is the card's picture,
+its name, its set and number, its page and pocket, and for an automatic binder **Main card** or
+**Another version**. A row that has no date goes under **Date not known**, last, and is never
+dropped. A card that has since left the binder is not listed: nothing was kept for it, which Eric
+accepted. It is for every binder, and read only on a family member's, since it works from the
+document alone.
+
+*Where the dates and pockets come from* (`js/binder-history.js`, tested in
+`tests/binder-history.test.mjs`):
+
+- **An automatic binder** places no copy ("A view, not a place"), so a copy's day is its own
+  `created_at`, and its pocket is where the binder's stored layout puts it: the pocket that shows
+  it, else the pocket `pocketFor` finds, the machinery behind the "New in" list, the add summary,
+  and the card page (`js/binder-add.js`), over every live copy instead of the new ones and with no
+  `seen_at` cutoff. A copy is Main card when its pocket shows it, or shows nothing and it is the
+  first to fit; any other copy that fits the pocket is another version. A copy that fits no pocket
+  of the stored layout is not a row, as in "New in". A binder with no layout yet says so, and
+  its History shows once it has been laid out.
+- **A hand-made binder** keeps a slot per card, so the day is the slot's `placed_at` and the pocket
+  is the slot's own. Placeholders, empty, cleared, and Michi art slots are not rows. A copy in its
+  tray, not in a pocket, is not in the binder yet.
+- **A day** is the phone's calendar day (`Intl`, no fixed zone), so a copy added at 22:30 in Recife
+  belongs to that evening.
+
+A row is a link to `binders/<id>/<page>?mark=<position>` (`family/<userId>/binders/...` on a
+family member's). The binder opens on that page, a phone held upright opens the page at full size,
+and the pocket is ringed (`.pocket-found`) and scrolled into view for four seconds
+(`js/binders-view.js showMark`). `mark` is read once and the address drops it, as `?pocket=` is, but
+unlike `?pocket=` it opens nothing, so a tap on a row never lands on Remove. Tested at 390 × 844 and
+360 × 740 in `tests/binder-history-browser.test.mjs`, which also checks that nothing of History
+stands above the pages.
+
 ## 12. Open Questions
 
 - **Trade matching: built as Trade Ideas in v100** (Eric, 2026-11-23; deferred on 2026-10-01),

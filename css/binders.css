@@ -1588,6 +1588,103 @@ button.atb-binder {
 	margin-top: var(--space-1);
 }
 
+/* A binder's History (js/binder-history-view.js; Eric, 2026-12-09): days
+   newest first, a card on each line, and a tap goes to its pocket. */
+.binder-history-intro {
+	margin: 0 0 var(--space-3);
+}
+
+.binder-history-day + .binder-history-day {
+	margin-top: var(--space-4);
+}
+
+.binder-history-day h3 {
+	font: var(--type-body);
+	font-weight: 700;
+	margin: 0 0 var(--space-2);
+}
+
+.binder-history-list {
+	display: grid;
+	gap: var(--space-1);
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.binder-history-row {
+	align-items: center;
+	border-radius: var(--radius-control, 12px);
+	color: inherit;
+	display: flex;
+	gap: var(--space-3);
+	min-height: var(--target);
+	padding: var(--space-1) var(--space-2);
+	text-decoration: none;
+}
+
+.binder-history-row:hover,
+.binder-history-row:focus-visible {
+	background: var(--bg);
+}
+
+.binder-history-art {
+	flex: 0 0 44px;
+	width: 44px;
+}
+
+/* A card with no image yet is its card back, whose words do not fit 44 px. */
+.binder-history-art .card-back span {
+	display: none;
+}
+
+.binder-history-text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.binder-history-name {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.binder-history-tag {
+	background: var(--bg);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-badge, 6px);
+	font-size: 0.8125rem;
+	margin-left: var(--space-2);
+	padding: 0 var(--space-1);
+	white-space: nowrap;
+}
+
+.binder-history-tag.other {
+	color: var(--muted);
+}
+
+/* The pocket a History row went to: ringed for a few seconds
+   (js/binders-view.js showMark). An outline, which the pocket's own
+   overflow does not clip. */
+.pocket-found {
+	animation: pocket-found 1.2s ease-in-out 3;
+	outline: 3px solid var(--accent-strong, #306cb3);
+	outline-offset: 2px;
+}
+
+@keyframes pocket-found {
+	50% {
+		outline-offset: 5px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.pocket-found {
+		animation: none;
+	}
+}
+
 /* The summary as a link, in a toast, the scanner's saved line, or the
    import report: a full-height target that reads as text. */
 button.link-button.binder-additions-link {
