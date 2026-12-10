@@ -5283,9 +5283,11 @@ binder the person can edit, never a family member's. Where it goes depends on th
   because the caption is on its own row below.
 - **380 px and under** (360): its icon, 44 px square, at the right of the one row; the caption's
   type goes from 16 to 14.4 px and the gaps from 8 and 6 px to 6 and 4 px to give it the room.
-- **412 to 509 px upright**: its icon at the right of the one row, which gets the words back at 510
-  px. From 412 to 463 px Both pages is its icon too, so the row stays one row (it was words and the
-  caption on one row before).
+- **412 to 509 px upright**: its icon at the right of the one row (the words come back at 510 px).
+  Both pages is never changed for it, and it is the owner's phones' width, so from 412 to 479 px the
+  caption and gaps give: gaps of 4 and 2 px, then the caption's " · 3×3" to 435 px (the page shows
+  its shape), its type at 14.4 px from 436 to 451 px, and nothing more from 452 px. These apply only
+  while Arrange is in the row, so a family member's binder keeps the row as it was.
 - **A spread** (held sideways, or on a wide screen): beside the page menu under the book, 84 × 34 px
   held sideways. A spread seen small, upright, has no Arrange, as its pages take no taps.
 

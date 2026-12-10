@@ -799,7 +799,7 @@ button.bs-zoom-step {
    caption, which leaves the caption its row. 44 px square, as every
    control on the binder is, rather than the review's 40 px: the row is as
    tall as the arrows either way. */
-@media (orientation: portrait) and (max-width: 380px), (orientation: portrait) and (min-width: 412px) and (max-width: 463px) {
+@media (orientation: portrait) and (max-width: 380px) {
 	.bs-zoom-bar {
 		flex-wrap: nowrap;
 	}
@@ -848,8 +848,9 @@ button.bs-arrange-open[hidden] {
    412 to 509 px, where the caption would wrap to a row of its own), Arrange is
    its icon, 44 px square, at the right of the row. From 381 to 411 px the
    caption is on its own row already, and Arrange sits in the row of Both
-   pages. At 380 px and under the caption's type and the gaps give up a little
-   for the extra 52 px. */
+   pages. Both pages is never changed for it: where the row is short, the
+   caption and the gaps give up room, and only while Arrange is in the row
+   (a family member's binder keeps the row as it was). */
 @media (orientation: portrait) and (max-width: 380px), (orientation: portrait) and (min-width: 412px) and (max-width: 509px) {
 	button.bs-arrange-open {
 		order: 3;
@@ -874,16 +875,46 @@ button.bs-arrange-open[hidden] {
 	}
 }
 
+/* 360 px: the caption's type goes from 16 to 14.4 px, and the gaps from 8 and
+   6 px to 6 and 4. */
 @media (orientation: portrait) and (max-width: 380px) {
-	.bs-zoom-bar {
+	.bs-zoom-bar:has(> .bs-arrange-open:not([hidden])) {
 		gap: 6px;
 	}
 
-	.bs-zoom-steps {
+	.bs-zoom-bar:has(> .bs-arrange-open:not([hidden])) .bs-zoom-steps {
 		gap: 4px;
 	}
 
-	.bs-zoom-steps .bs-caption {
+	.bs-zoom-bar:has(> .bs-arrange-open:not([hidden])) .bs-caption {
+		font-size: 0.9rem;
+	}
+}
+
+/* 412 to 479 px: Both pages in words, the icon, and the caption between ‹ and
+   › need 432 px of the row's 380 to 447, so the gaps shrink (8 and 6 px to 4
+   and 2); then the caption gives up the rest: its " · 3×3" to 435 px, which
+   the page itself shows, its type to 14.4 px from 436 to 451, and nothing
+   from 452 px. */
+@media (orientation: portrait) and (min-width: 412px) and (max-width: 479px) {
+	.bs-zoom-bar:has(> .bs-arrange-open:not([hidden])) {
+		column-gap: 4px;
+	}
+
+	.bs-zoom-bar:has(> .bs-arrange-open:not([hidden])) .bs-zoom-steps {
+		flex-basis: auto;
+		gap: 2px;
+	}
+}
+
+@media (orientation: portrait) and (min-width: 412px) and (max-width: 435px) {
+	.bs-zoom-bar:has(> .bs-arrange-open:not([hidden])) .bs-shape {
+		display: none;
+	}
+}
+
+@media (orientation: portrait) and (min-width: 436px) and (max-width: 451px) {
+	.bs-zoom-bar:has(> .bs-arrange-open:not([hidden])) .bs-caption {
 		font-size: 0.9rem;
 	}
 }

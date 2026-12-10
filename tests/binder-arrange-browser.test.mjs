@@ -355,6 +355,74 @@ const handPockets = (doc) => doc.binders[0].slots
 
 const START = ['1.1:c666', '1.2:c667', '1.3:c668', '1.5:669', '1.6:670', '1.7:671', '1.8:666', '1.9:667', '2.1:668'].sort();
 
+// Both pages, as v156 drew it on a hand-made binder's page (commit 13483df,
+// measured before Arrange): its box, whether it shows its words or its icon,
+// and the grid's top, at the widths the owner's phones and the media rules
+// in css/binder-spread.css turn on. Arrange joins the row without changing
+// the control.
+const BOTH_PAGES = {
+	360: {back: [16, 158, 60, 202], icon: true, top: 227},
+	390: {back: [16, 158, 145, 202], icon: false, top: 278},
+	412: {back: [16, 158, 145, 202], icon: false, top: 230},
+	440: {back: [16, 158, 145, 202], icon: false, top: 231},
+	463: {back: [16, 158, 145, 202], icon: false, top: 233},
+	480: {back: [16, 158, 145, 202], icon: false, top: 234},
+	509: {back: [16, 158, 145, 202], icon: false, top: 235},
+};
+
+describe('Both pages with Arrange beside it (Eric, 2026-12-09)', () => {
+	for (const [width, want] of Object.entries(BOTH_PAGES)) {
+		test(`at ${width} px Both pages is as v156 drew it, Arrange is in its row, and the grid has not moved`, async () => {
+			const viewport = {height: Number(width) <= 380 ? 740 : 844, width: Number(width)};
+			const {done, page} = await open(viewport);
+
+			await seed(page, HAND_DOC);
+			await page.goto(url('binders/hand'));
+			await page.waitForSelector('#binder-spread .bs-page');
+			await page.waitForTimeout(500);
+			await openPage(page, 1);
+			await page.waitForTimeout(300);
+
+			const found = await page.evaluate(() => {
+				const back = document.getElementById('bs-zoom-back');
+				const box = back.getBoundingClientRect();
+				const button = document.getElementById('arrange-binder').getBoundingClientRect();
+				const caption = document.querySelector('.bs-zoom-steps .bs-caption');
+				const text = document.querySelector('.bs-zoom-back-text');
+				const icon = document.querySelector('.bs-zoom-back-icon');
+
+				return {
+					back: [box.left, box.top, box.right, box.bottom].map(Math.round),
+					button: {left: button.left, right: button.right, top: button.top},
+					clipped: caption.scrollWidth > caption.clientWidth,
+					icon: getComputedStyle(icon).display !== 'none',
+					label: back.getAttribute('aria-label'),
+					over: document.documentElement.scrollWidth,
+					text: getComputedStyle(text).display !== 'none' ? text.textContent : null,
+					top: Math.round(document.querySelector('#bs-zoom-sheet .bs-grid').getBoundingClientRect().top),
+				};
+			});
+
+			assert.deepEqual(found.back, want.back, 'Both pages has the box it had');
+			assert.equal(found.icon, want.icon);
+			assert.equal(found.text, want.icon ? null : '‹ Both pages');
+			assert.equal(found.label, 'Both pages');
+			assert.equal(found.top, want.top, 'the grid is where it was');
+			assert.ok(Math.abs(found.button.top - want.back[1]) < 2, `Arrange is in the line of Both pages: ${found.button.top}`);
+			assert.ok(found.button.left >= want.back[2], 'Arrange is after Both pages');
+			assert.ok(found.button.right <= viewport.width - 16 + 1, 'Arrange is on screen');
+			assert.equal(found.clipped, false, 'the page caption is not cut off');
+			assert.ok(found.over <= viewport.width, 'no sideways scroll');
+
+			if (viewport.width === 412) {
+				await page.screenshot({path: `${SHOTS}/arrange-button-412.png`});
+			}
+
+			await done();
+		});
+	}
+});
+
 describe('Arrange mode in a hand-made binder (Eric, 2026-12-09)', () => {
 	for (const viewport of VIEWPORTS) {
 		test(`at ${viewport.width} x ${viewport.height}: + between pockets and at the end of a page spilling onto the next, and − on an empty pocket`, async () => {
