@@ -23,6 +23,16 @@ export const RELEASES = [
 	{
 		date: '2026-12-10',
 		items: [
+			'An unpaid order with a receipt no longer says Expired: it shows how long the receipt has waited and when the order lapses, and the longest wait comes first under Unpaid.',
+			'A receipt now holds an order for 7 days at most. Marking it paid later still works while the cards are on sale.',
+			'Undo payment on a paid order not delivered yet: the order is cancelled, the sale leaves Trades, and the cards wait in the Shop for Publish changes. You refund the Pix yourself.',
+			'A buyer\'s name, phone, note, and receipt are deleted 180 days after the order is over. The order, its total, and its cards stay.',
+		],
+		version: 'v161',
+	},
+	{
+		date: '2026-12-10',
+		items: [
 			'Print a checklist answers right away: "Arranging the list..." shows while it works, and the screen no longer freezes. Big lists are several times faster.',
 			'The list on screen now shows the columns you pick, as many as fit: one on a phone, up to four on a computer.',
 			'Sort by Type lists a Pokémon under every energy type its cards come in, among the sets you pick in In sets: Charizard can be under Fire and Darkness, marked "also Darkness".',
