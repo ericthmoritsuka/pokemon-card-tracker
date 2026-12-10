@@ -1098,13 +1098,26 @@ export function shopView(root) {
 				continue;
 			}
 
-			const hadFocus = element.contains(document.activeElement);
+			const active = element.contains(document.activeElement) ? document.activeElement : null;
+			const caret = active ? {end: active.selectionEnd, start: active.selectionStart} : null;
 			const fresh = row(group);
 
 			element.replaceWith(fresh);
 
-			if (hadFocus) {
-				fresh.querySelector('.shop-price-input').focus();
+			if (active) {
+				// The caret too, as drawList keeps it: a fresh field takes the
+				// caret to its start, so a suggestion landing between "2" and
+				// ",30" made the price ",302" (2026-12-09).
+				const input = fresh.querySelector('.shop-price-input');
+
+				input.focus({preventScroll: true});
+
+				try {
+					input.setSelectionRange(caret.start, caret.end);
+				}
+				catch {
+					// A field that holds no caret; the focus is what matters.
+				}
 			}
 		}
 	}

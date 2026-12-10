@@ -473,6 +473,47 @@ describe('Shop publishing', () => {
 		await context.close();
 	});
 
+	// 2026-12-09: a suggestion that arrived between "2" and ",30" drew the
+	// row again with the caret at the start of the field, so the price became
+	// ",302" (patchSuggestions kept the focus, not the caret).
+	test('a suggestion arriving mid-typing keeps the caret where it was', async () => {
+		const {context, errors, page} = await ownerPhone({index: indexRecords()});
+		let release;
+		const held = new Promise((resolve) => {
+			release = resolve;
+		});
+		let asked = false;
+
+		await page.route('**/v2/en/cards/tsa1-004', async (route) => {
+			asked = true;
+			await held;
+			await route.fulfill({body: JSON.stringify({id: 'tsa1-004', localId: '004', name: 'Charmander', set: {id: 'tsa1', name: 'Test Set A'}}), contentType: 'application/json', status: 200});
+		});
+		await openShop(page);
+
+		const field = `${CHARMANDER_EN} .shop-price-input`;
+
+		await page.click(field);
+		await page.keyboard.type('2');
+		await page.waitForFunction(() => document.querySelector('#shop-save-all').textContent === 'Save 1 price');
+		assert.ok(asked, 'the record read is under way');
+		await page.evaluate((selector) => {
+			document.querySelector(selector).closest('.shop-row').dataset.before = 'yes';
+		}, field);
+		release();
+		// The row is drawn again for its suggestion; the field keeps focus and caret.
+		await page.waitForFunction((selector) => {
+			const input = document.querySelector(selector);
+
+			return input && !input.closest('.shop-row').dataset.before;
+		}, field, TIMEOUT);
+		assert.deepEqual(await page.evaluate(() => [document.activeElement.classList.contains('shop-price-input'), document.activeElement.selectionStart]), [true, 1]);
+		await page.keyboard.type(',30');
+		assert.equal(await page.locator(field).inputValue(), '2,30');
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
 	test('signed out, nothing is sent and the screen says why', async () => {
 		const context = await browser.newContext({serviceWorkers: 'block', viewport: {height: 844, width: 390}});
 
