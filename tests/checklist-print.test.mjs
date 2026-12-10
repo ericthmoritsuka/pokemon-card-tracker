@@ -36,6 +36,7 @@ import {
 	rarityTag,
 	refFromParams,
 	showRows,
+	pokemonTypes,
 	defaultSetIds,
 } from '../js/checklist-print.js';
 import {binderPockets, binderRows, collectionRows, goalCardRows, listRows, pokemonGoalRows, setRows, wishRows} from '../js/checklist-rows.js';
@@ -426,5 +427,31 @@ describe('the In sets default', () => {
 		assert.deepEqual(defaultSetIds([serie('x', null, 3), serie('y', null, 1)]), ['y1', 'y2', 'x1', 'x2']);
 		assert.deepEqual(defaultSetIds([]), []);
 		assert.deepEqual(defaultSetIds(null), []);
+	});
+});
+
+describe('Sort Type with Pokémon of several types', () => {
+	const types = {'a-1': 'Fire', 'b-1': 'Darkness', 'c-1': 'Fire', 'd-1': 'Trainer', 'e-1': ''};
+
+	test('a Pokémon has every energy type its cards come in, in energy order, and no Trainer or unknown', () => {
+		assert.deepEqual(pokemonTypes(['b-1', 'a-1', 'c-1', 'd-1', 'e-1', 'zz'], types), ['Fire', 'Darkness']);
+		assert.deepEqual(pokemonTypes(['d-1', 'e-1'], types), []);
+		assert.deepEqual(pokemonTypes([], null), []);
+	});
+
+	test('a Pokémon is listed under each of its types, naming the others, and counted once', () => {
+		const charizard = pokemonRow({dex: 6, name: 'Charizard', owned: false, type: 'Fire'});
+		const fuecoco = pokemonRow({dex: 909, name: 'Fuecoco', owned: false, type: 'Fire'});
+		const lonely = pokemonRow({dex: 132, name: 'Ditto', owned: false, type: 'Colorless'});
+		const several = {6: ['Fire', 'Darkness'], 909: ['Fire'], 132: []};
+		const groups = buildGroups({rows: [charizard, fuecoco, lonely], show: 'missing', sort: 'type', typesOf: (row) => several[row.dex]});
+		const shown = groups.map((group) => [group.heading, group.entries.map((item) => lineText(lineParts(item)))]);
+
+		assert.deepEqual(shown, [
+			['Fire', ['#006 Charizard · also Darkness', '#909 Fuecoco']],
+			['Darkness', ['#006 Charizard · also Fire']],
+			['Colorless', ['#132 Ditto']],
+		]);
+		assert.deepEqual(countRows([charizard, fuecoco, lonely]), {missing: 3, owned: 0, total: 3});
 	});
 });

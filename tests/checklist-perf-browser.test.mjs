@@ -397,7 +397,8 @@ function instrument() {
 		const sheet = document.querySelector('#cl-sheet');
 		const start = nav ? 0 : perf.t0;
 		const quiet = start !== null && perf.mutations > 0 && perf.paintedFor === perf.seq && now - perf.last > QUIET_MS;
-		const busy = !status || BUSY.test(status.textContent);
+		// A sheet that says it is still being arranged (aria-busy) is not done.
+		const busy = !status || BUSY.test(status.textContent) || (sheet && sheet.getAttribute('aria-busy') === 'true');
 
 		if (!quiet || busy || !sheet) {
 			return {ready: false};

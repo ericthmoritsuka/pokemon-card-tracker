@@ -293,11 +293,31 @@ export function pokemonType(ids, typesMap, releaseOf = () => '') {
 	return known.length ? typesMap[known[0]] : '';
 }
 
+// A Pokémon's energy types for Sort Type (Eric, 2026-12-10: "multiple
+// pokemon have different energies"; stores file singles by type): every
+// one its cards come in among ids, its cards in the picked sets, in energy
+// order. Trainer, Energy, and a card with no known type add none. [] when
+// none of its cards has one, and the row keeps its single type then.
+export function pokemonTypes(ids, typesMap) {
+	const found = new Set();
+
+	for (const id of ids || []) {
+		const type = typesMap && typesMap[id];
+
+		if (type && ENERGY_ORDER.includes(type)) {
+			found.add(type);
+		}
+	}
+
+	return ENERGY_ORDER.filter((type) => found.has(type));
+}
+
 // ----------------------------------------------------------- the layout
 
 // An entry is one printed line: {row, wish}. wish is a wished card of a
 // Pokémon row when the line is filed under that card's set (Sort Set).
-const entry = (row, wish = null) => ({row, wish});
+// also: under Sort Type, the other types a Pokémon row is listed under.
+const entry = (row, wish = null, also = []) => ({also, row, wish});
 
 const byDexRow = (a, b) => a.row.dex - b.row.dex || byText(a.row.name, b.row.name);
 
@@ -332,7 +352,11 @@ const byNumberInSet = (a, b) => byText(a.row.number, b.row.number) || byText(a.r
 // choices; expand, for Sort Set, {printsOf(dex) -> card rows in the sets
 // picked}, or null with no Pokémon rows to expand. A heading is null where
 // the list has none.
-export function buildGroups({expand = null, rows, show, sort}) {
+//
+// typesOf (Sort Type only): row -> the energy types a Pokémon row is listed
+// under, each line naming the others ("also Darkness"); [] or none keeps
+// the row's own type. The counts stay one per row.
+export function buildGroups({expand = null, rows, show, sort, typesOf = null}) {
 	const shown = showRows(rows, show);
 
 	if (sort === 'name') {
@@ -343,13 +367,16 @@ export function buildGroups({expand = null, rows, show, sort}) {
 		const groups = new Map();
 
 		for (const row of shown) {
-			const heading = typeGroup(row.type);
+			const several = row.kind === 'pokemon' && typesOf ? typesOf(row) || [] : [];
+			const headings = several.length ? several : [typeGroup(row.type)];
 
-			if (!groups.has(heading)) {
-				groups.set(heading, []);
+			for (const heading of headings) {
+				if (!groups.has(heading)) {
+					groups.set(heading, []);
+				}
+
+				groups.get(heading).push(entry(row, null, headings.filter((other) => other !== heading)));
 			}
-
-			groups.get(heading).push(entry(row));
 		}
 
 		return [...groups.entries()]
@@ -455,7 +482,7 @@ const TAG_SEPARATOR = ' · ';
 // the set is the heading above it (Sort Set), so its tag leaves the set
 // out; otherwise a card's tag starts with its set's code, since the list has
 // no set heading to say which print it is.
-export function lineParts({row, wish}, {grouped = false} = {}) {
+export function lineParts({also = [], row, wish}, {grouped = false} = {}) {
 	if (row.kind === 'pokemon') {
 		const wished = wish ? [wish] : row.wished;
 
@@ -463,7 +490,7 @@ export function lineParts({row, wish}, {grouped = false} = {}) {
 			box: row.owned ? 'owned' : 'missing',
 			name: row.name,
 			num: dexText(row.dex),
-			tag: '',
+			tag: also.length ? `also ${also.join(', ')}` : '',
 			wished: wished.map((card) => [grouped && wish ? '' : card.setName || card.setId, card.number, card.name].filter(Boolean).join(' ')),
 		};
 	}

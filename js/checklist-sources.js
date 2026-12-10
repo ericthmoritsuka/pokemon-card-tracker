@@ -18,7 +18,7 @@
 import {cardIndex, catalogFor, catalogLanguage, importApi, indexKey, setCards, setDetail, setList, shopSetCode} from './catalog.js';
 import {cardItem} from './binder-sources.js';
 import {binderPockets, binderRows, collectionRows, goalCardRows, listRows, pokemonGoalRows, setRows, wishRows} from './checklist-rows.js';
-import {applyWishes, cardRow, dexIndex, mergeRows, parseRef, pokemonType} from './checklist-print.js';
+import {applyWishes, cardRow, dexIndex, mergeRows, parseRef, pokemonType, pokemonTypes} from './checklist-print.js';
 import {internationalDexMap, internationalTypesMap, isChecklist, resolveOwned, speciesNames} from './checklists.js';
 import {collectionEntries, liveCollections, sortCollections} from './collections.js';
 import {isLive, loadDocument} from './collection.js';
@@ -573,4 +573,27 @@ export async function loadExpansion({context, pickedSets, rows}) {
 	}
 
 	return {notes, printsOf: (dex) => byDex.get(dex) || []};
+}
+
+// Sort Type's typesOf for buildGroups: a Pokémon row's energy types among
+// its cards in the picked sets (js/checklist-print.js pokemonTypes, Eric,
+// 2026-12-10), worked out once per Pokémon. Null without the type map.
+export function pokemonTypesIn(context, pickedSets) {
+	if (!context || !context.dexIndexed || !context.typesMap) {
+		return null;
+	}
+
+	const picked = new Set(pickedSets);
+	const known = setsMap(context.setIndex || {});
+	const memo = new Map();
+
+	return (row) => {
+		if (!memo.has(row.dex)) {
+			const ids = (context.dexIndexed.get(row.dex) || []).filter((id) => picked.has(setIdOf(id, known)));
+
+			memo.set(row.dex, pokemonTypes(ids, context.typesMap));
+		}
+
+		return memo.get(row.dex);
+	};
 }

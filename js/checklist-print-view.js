@@ -35,7 +35,7 @@ import {UNDO_MS} from './reorder.js';
 import {addCardsToWishlist, removeWishes} from './wishlist.js';
 import {viewingLanguage, setList} from './catalog.js';
 import {SHOWS, SORTS, COLUMN_CHOICES, NOT_IN_SETS, buildGroups, columnsFor, countRows, countsText, lineParts, lineText, listText, listTitle, refFromParams} from './checklist-print.js';
-import {defaultSetIds, loadExpansion, loadSources, seriesChoices, sourceOptions} from './checklist-sources.js';
+import {defaultSetIds, loadExpansion, loadSources, pokemonTypesIn, seriesChoices, sourceOptions} from './checklist-sources.js';
 import {languageLabel} from './languages.js';
 import {openDialogSheet} from './sheet.js';
 import {lensMember, toast} from './shell.js';
@@ -354,6 +354,14 @@ export function checklistPrintView(root, params = {}) {
 
 	// Sort Set reads the cards of the Pokémon in the picked sets.
 	async function expand() {
+		// Sort Type lists a Pokémon under its types in the same picked sets,
+		// so it needs the series for the In sets default too.
+		if (alive && loaded && prefs.sort === 'type' && loaded.rows.some((row) => row.kind === 'pokemon')) {
+			series = series || await seriesChoices().catch(() => []);
+
+			return;
+		}
+
 		if (!alive || !loaded || prefs.sort !== 'set' || !loaded.rows.some((row) => row.kind === 'pokemon')) {
 			return;
 		}
@@ -403,7 +411,7 @@ export function checklistPrintView(root, params = {}) {
 		const rows = loaded ? loaded.rows : [];
 		const hasPokemon = rows.some((row) => row.kind === 'pokemon');
 
-		setsControl.hidden = !(prefs.sort === 'set' && hasPokemon);
+		setsControl.hidden = !((prefs.sort === 'set' || prefs.sort === 'type') && hasPokemon);
 		setsButton.textContent = setsSummary();
 
 		const notes = loaded ? loaded.notes.concat(expansion && prefs.sort === 'set' ? expansion.notes : []) : [];
@@ -429,7 +437,8 @@ export function checklistPrintView(root, params = {}) {
 		const names = loaded.titles;
 		const counts = countRows(rows);
 		const expander = prefs.sort === 'set' && expansion ? expansion : null;
-		const groups = buildGroups({expand: expander, rows, show: prefs.show, sort: prefs.sort});
+		const typesOf = prefs.sort === 'type' && hasPokemon ? pokemonTypesIn(loaded.context, pickedSets()) : null;
+		const groups = buildGroups({expand: expander, rows, show: prefs.show, sort: prefs.sort, typesOf});
 		const grouped = prefs.sort === 'set';
 		const lines = groups.reduce((sum, group) => sum + group.entries.length, 0);
 		const body = h('div', {class: 'cl-cols'});

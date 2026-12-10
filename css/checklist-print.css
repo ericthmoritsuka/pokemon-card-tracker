@@ -380,8 +380,13 @@
 		margin: var(--space-3) 0 var(--space-1);
 	}
 
+	/* A row off the screen is not laid out until it is scrolled near, so a
+	   list of thousands goes on the page at once without freezing it
+	   (Eric, 2026-12-10). Screen only: the paper lays out every row. */
 	.cl-row {
 		align-items: flex-start;
+		contain-intrinsic-size: auto 30px;
+		content-visibility: auto;
 		gap: 10px;
 		overflow: visible;
 		padding: 5px 0;
