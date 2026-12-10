@@ -15,6 +15,22 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-09 (v158)
+
+- **v158:** save a checklist as a list, and see a binder's history. `f5180da` `b8b627d` `b29ffe9` `644a510`
+  - Added: Save as a list on the Checklist screen (`js/checklist-save.js`). From the rows shown, it
+    makes a custom Pokémon list (ticks itself), wishlist items for missing cards (one save for all,
+    `addCardsToWishlist`; a card already on the wishlist, wanted or Got it, is skipped and Got it
+    stays Got it; hand-made cards are left out), and a hand-picked collection of every live copy of
+    the owned cards. Each part can be unticked; names are editable (60 characters). Undo removes
+    exactly what was made (`removeWishes`, `deleteChecklist`, `removeCollection`).
+  - Added: History in each binder (`js/binder-history.js`, `js/binder-history-view.js`), from data
+    already stored (Eric, 2026-12-09): automatic binders date each live copy by `created_at` and
+    place it with the stored layout (Main card or Another version); hand-made binders use each card
+    slot's `placed_at`. Grouped by the phone's calendar day, newest first; missing dates go under
+    "Date not known". A row opens the page with the pocket ringed (`?mark=`). Cards that left are
+    not listed. The button is in the action row beside Share page, so the first screen is unchanged.
+
 ### 2026-12-09 (v157)
 
 - **v157:** Arrange a binder to add a pocket anywhere. `3f2b819` `d282090` `02a12d1` `c5000da` `1b24af9` `743adde`
