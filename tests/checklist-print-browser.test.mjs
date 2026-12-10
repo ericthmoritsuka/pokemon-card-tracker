@@ -259,9 +259,9 @@ const seed = (page, {wish = true} = {}) => page.evaluate(async (withWish) => {
 
 // The screen's lines: a heading as "# Heading", a row as its text with
 // "[ ]" for missing or "[x]" for owned.
-const lines = (page) => page.evaluate(() => [...document.querySelectorAll('#cl-sheet .cl-cols > *')].map((node) => (node.matches('.cl-heading')
+const lines = async (page) => (await idle(page), page.evaluate(() => [...document.querySelectorAll('#cl-sheet .cl-cols > *')].map((node) => (node.matches('.cl-heading')
 	? `# ${node.textContent}`
-	: `${node.dataset.state === 'owned' ? '[x]' : '[ ]'} ${node.dataset.text}`)));
+	: `${node.dataset.state === 'owned' ? '[x]' : '[ ]'} ${node.dataset.text}`))));
 
 // A phone-sized picture of the screen scrolled to the preview, so the sticky
 // Print bar sits where it does for a person, over the bottom of the list.
@@ -285,7 +285,10 @@ async function pick(page, tab, names) {
 	await untilInPage(page, 'the picker closed', () => !document.querySelector('#cl-picker'));
 }
 
-const loaded = (page) => untilInPage(page, 'the list drawn', () => document.querySelector('#cl-status')?.textContent === '' && document.querySelectorAll('#cl-sheet .cl-row').length > 0 && document.querySelector('#cl-sheet .cl-empty') === null);
+const loaded = (page) => untilInPage(page, 'the list drawn', () => document.querySelector('#cl-status')?.textContent === '' && document.querySelectorAll('#cl-sheet .cl-row').length > 0 && document.querySelector('#cl-sheet .cl-empty') === null && document.querySelector('#cl-sheet').getAttribute('aria-busy') === 'false');
+
+// The screen is up to date: the rows and the Save plan (aria-busy false).
+const idle = (page) => untilInPage(page, 'the list arranged', () => document.querySelector('#cl-sheet')?.getAttribute('aria-busy') === 'false');
 
 const settle = (page) => untilInPage(page, 'the list read', () => document.querySelector('#cl-status') && !/Reading|Downloading/.test(document.querySelector('#cl-status').textContent) && !document.querySelector('#cl-sheet .cl-empty')?.textContent.includes('Reading'));
 
@@ -479,21 +482,35 @@ describe('The Checklist screen', () => {
 		assert.equal(phone.rows, 6);
 		assert.ok(phone.fontSize >= 15, `row text ${phone.fontSize}px is readable`);
 		assert.ok(phone.boxWidth >= 16, 'the box glyph is big enough to see');
-		assert.equal(phone.columns, '1', 'one column under 480 px');
+		assert.equal(phone.columns, 'auto', 'one column under 480 px, with no column layout at all');
 		assert.equal(phone.clipped, 0, 'no row is cut off');
 		assert.equal(phone.overflowX, false, 'no sideways scroll');
 		assert.equal(phone.previewFits, true, 'no fixed-height box');
 		assert.ok(phone.sheetWidth <= 390, 'the list is the screen\'s width, not an A4 sheet shrunk to it');
-		assert.equal(await page.locator('#cl-printnote').textContent(), 'Prints on A4 in 4 columns');
+		assert.equal(await page.locator('#cl-printnote').textContent(), 'Prints on A4 in 4 columns (1 fits on this screen)');
 		await page.locator('#cl-columns label', {hasText: /^2$/}).click();
-		assert.equal(await page.locator('#cl-printnote').textContent(), 'Prints on A4 in 2 columns', 'the note follows the Columns choice');
-		assert.equal((await screenLayout()).columns, '1', 'the screen columns do not follow the paper\'s');
+		assert.equal(await page.locator('#cl-printnote').textContent(), 'Prints on A4 in 2 columns (1 fits on this screen)', 'the note follows the Columns choice');
+		assert.equal((await screenLayout()).columns, 'auto', 'a phone still shows one column');
 		await page.locator('#cl-columns label', {hasText: 'Auto'}).click();
 		await page.setViewportSize({height: 844, width: 600});
-		assert.equal((await screenLayout()).columns, '2', 'two columns from 480 px');
+		await untilInPage(page, 'two columns at 600 px', () => getComputedStyle(document.querySelector('.cl-cols')).columnCount === '2');
+		assert.equal((await screenLayout()).columns, '2', 'two columns fit from 480 px');
+		assert.equal(await page.locator('#cl-printnote').textContent(), 'Prints on A4 in 4 columns (2 fit on this screen)', 'the note follows the width');
 		await page.setViewportSize({height: 844, width: 1000});
-		assert.equal((await screenLayout()).columns, '3', 'three on a wide screen');
+		await untilInPage(page, 'four columns at 1000 px', () => getComputedStyle(document.querySelector('.cl-cols')).columnCount === '4');
+		assert.equal((await screenLayout()).columns, '4', 'a wide screen shows the columns chosen');
+		assert.equal(await page.locator('#cl-printnote').textContent(), 'Prints on A4 in 4 columns');
+
+		// Eric, 2026-12-10: 3 picked, then 4 and 2, stayed at 3 on screen.
+		for (const choice of ['3', '4', '2']) {
+			await page.locator('#cl-columns label', {hasText: new RegExp(`^${choice}$`)}).click();
+			assert.equal((await screenLayout()).columns, choice, `the screen shows ${choice} columns`);
+			assert.equal(await page.locator('#cl-sheet').getAttribute('data-columns'), choice);
+		}
+
+		await page.locator('#cl-columns label', {hasText: 'Auto'}).click();
 		await page.setViewportSize(PHONE);
+		await untilInPage(page, 'one column on the phone', () => getComputedStyle(document.querySelector('.cl-cols')).columnCount === 'auto');
 
 		// Every row can be reached by scrolling the page, with the Print bar still in view.
 		await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -811,6 +828,7 @@ describe('Save as a list on the Checklist screen', () => {
 		assert.equal(await page.locator('#cl-save').getAttribute('aria-describedby'), 'cl-savenote');
 		await page.locator('#cl-show label', {hasText: 'Owned'}).click();
 		await untilInPage(page, 'the Got it row', () => document.querySelectorAll('#cl-sheet .cl-row').length === 1);
+		await idle(page);
 		assert.equal(await page.locator('#cl-save').isDisabled(), true, 'the owned row has no copy on this phone to save');
 		assert.equal(await page.locator('#cl-savenote').textContent(), 'No copy of the owned cards is on this phone to save.');
 		await done();

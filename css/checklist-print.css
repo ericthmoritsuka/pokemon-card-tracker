@@ -296,8 +296,8 @@
 
 /* The screen: the same groups and rows at the app's body size, the box
    large enough to see, and the whole list in the page's flow (no fixed
-   height), so the page scrolls and the Print bar stays. One column under
-   480 px, two from there, three on wide screens. A long line wraps instead
+   height), so the page scrolls and the Print bar stays. The columns chosen,
+   as many as fit (below). A long line wraps instead
    of being cut. */
 @media screen {
 	.cl-printnote {
@@ -323,9 +323,56 @@
 		font-size: 13px;
 	}
 
+	/* The columns chosen, as many as fit this screen
+	   (js/checklist-print-view.js screenColumns sets --cl-screen-columns):
+	   one below 480 px, two below 900 px, up to four above. One column is
+	   no column layout at all, which a long list lays out far faster. */
 	.cl-cols {
-		column-count: 1;
+		column-count: var(--cl-screen-columns, auto);
 		column-gap: var(--space-6);
+	}
+
+	/* While the list is arranged again, the old one stays, dimmed, with a
+	   line saying so, and taps on it wait (Eric, 2026-12-10: the screen
+	   froze with nothing to show it was working). */
+	.cl-preview.cl-busy .cl-sheet {
+		opacity: 0.45;
+		pointer-events: none;
+		transition: opacity 120ms ease-out;
+	}
+
+	.cl-busy-note {
+		align-items: center;
+		display: flex;
+		font-weight: 600;
+		gap: var(--space-2);
+		margin: 0 0 var(--space-2);
+	}
+
+	.cl-busy-note[hidden] {
+		display: none;
+	}
+
+	.cl-busy-note::before {
+		animation: cl-spin 0.9s linear infinite;
+		border: 2px solid currentColor;
+		border-radius: 50%;
+		border-right-color: transparent;
+		content: '';
+		height: 14px;
+		width: 14px;
+	}
+
+	@keyframes cl-spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.cl-busy-note::before {
+			animation: none;
+		}
 	}
 
 	.cl-heading {
@@ -357,18 +404,6 @@
 	.cl-tag,
 	.cl-wish {
 		font-size: 13px;
-	}
-}
-
-@media screen and (min-width: 480px) {
-	.cl-cols {
-		column-count: 2;
-	}
-}
-
-@media screen and (min-width: 900px) {
-	.cl-cols {
-		column-count: 3;
 	}
 }
 

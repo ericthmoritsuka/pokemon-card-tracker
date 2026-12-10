@@ -186,6 +186,7 @@ export function checklistPrintView(root, params = {}) {
 	const status = h('p', {'aria-live': 'polite', class: 'muted cl-status', id: 'cl-status'});
 	const summary = h('p', {'aria-live': 'polite', class: 'cl-summary', id: 'cl-summary'});
 	const printNote = h('p', {class: 'muted cl-printnote', hidden: true, id: 'cl-printnote'});
+	const busyNote = h('p', {'aria-live': 'polite', class: 'cl-busy-note', hidden: true, id: 'cl-busy', role: 'status'});
 	const sheet = h('div', {'aria-label': 'The checklist as it prints', class: 'cl-sheet', id: 'cl-sheet', role: 'region'});
 	const preview = h('div', {class: 'cl-preview', id: 'cl-preview'}, sheet);
 	const printButton = h('button', {class: 'primary', disabled: true, id: 'cl-print', onclick: () => printNow(), type: 'button'}, 'Print');
@@ -199,7 +200,7 @@ export function checklistPrintView(root, params = {}) {
 	const screen = h('div', {class: 'cl-screen', id: 'cl-screen'},
 		back, title,
 		h('p', {class: 'muted cl-lead'}, lensMember() ? 'Pick what to list, then print it, or copy it as text.' : 'Pick what to list, then print it, copy it as text, or save it as a list.'),
-		sources, showControl, sortControl, setsControl, columnsControl, status, summary, printNote, preview, saveNote, actions);
+		sources, showControl, sortControl, setsControl, columnsControl, status, summary, printNote, busyNote, preview, saveNote, actions);
 
 	root.append(screen);
 	document.title = 'Print a checklist | Card Tracker';
@@ -207,19 +208,76 @@ export function checklistPrintView(root, params = {}) {
 
 	// What a change to a choice redraws: a new source or the first Sort
 	// Type reads again; the rest only lays the rows out again.
+	//
+	// Every change says at once that the list is being arranged, and lets
+	// the screen show it before any work starts (Eric, 2026-12-10: the
+	// screen froze with nothing on it). Columns only lay the rows out again.
 	function change(patch) {
 		const before = {...prefs};
 
 		Object.assign(prefs, patch);
 		savePrefs(prefs);
 
+		if (Object.keys(patch).length === 1 && 'columns' in patch) {
+			layoutColumns();
+
+			return;
+		}
+
 		if (patch.sources || (patch.sort === 'type' && !typesLoaded && before.sort !== 'type')) {
 			load();
 		}
 		else {
-			expand().then(draw);
+			const mine = ++run;
+
+			setBusy('Arranging the list...');
+			nextPaint().then(() => (alive && mine === run ? expand() : null)).then(() => (alive && mine === run ? draw() : null));
 		}
 	}
+
+	// The screen gets to paint (the busy line, the radio just tapped) before
+	// the next piece of work.
+	const nextPaint = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+
+	// The busy line and the dimmed list show while the rows are made; the
+	// sheet's aria-busy stays true until the Save plan is done too, and
+	// reads false only once everything on the screen is up to date.
+	function setBusy(words) {
+		busyNote.textContent = words || '';
+		busyNote.hidden = !words;
+		preview.classList.toggle('cl-busy', Boolean(words));
+
+		if (words) {
+			sheet.setAttribute('aria-busy', 'true');
+		}
+	}
+
+	const settled = () => sheet.setAttribute('aria-busy', 'false');
+
+	// The columns chosen (Auto from the longest line), and as many of them
+	// as fit this screen: one below 480 px, two below 900 px, else all
+	// (css/checklist-print.css reads --cl-screen-columns). The paper always
+	// gets the columns chosen.
+	const twoFit = window.matchMedia('(min-width: 480px)');
+	const allFit = window.matchMedia('(min-width: 900px)');
+	let laid = null;
+
+	function layoutColumns() {
+		if (!laid) {
+			return;
+		}
+
+		const columns = columnsFor(prefs.columns, laid.groups, {grouped: laid.grouped});
+		const onScreen = Math.min(columns, allFit.matches ? 4 : twoFit.matches ? 2 : 1);
+
+		sheet.dataset.columns = String(columns);
+		laid.body.style.setProperty('--cl-columns', String(columns));
+		laid.body.style.setProperty('--cl-screen-columns', onScreen > 1 ? String(onScreen) : 'auto');
+		printNote.textContent = `Prints on A4 in ${columns} columns${onScreen < columns ? ` (${onScreen} ${onScreen === 1 ? 'fits' : 'fit'} on this screen)` : ''}`;
+	}
+
+	twoFit.addEventListener('change', layoutColumns);
+	allFit.addEventListener('change', layoutColumns);
 
 	function drawChips() {
 		const unread = new Set(loaded ? loaded.unread : []);
@@ -246,8 +304,10 @@ export function checklistPrintView(root, params = {}) {
 		}
 
 		status.textContent = 'Reading your sources...';
+		setBusy('Reading your sources...');
 		printButton.disabled = true;
 		copyButton.disabled = true;
+		await nextPaint();
 
 		try {
 			const needTypes = prefs.sort === 'type' || typesLoaded;
@@ -280,14 +340,14 @@ export function checklistPrintView(root, params = {}) {
 
 			if (alive && mine === run) {
 				status.textContent = '';
-				draw();
+				await draw();
 			}
 		}
 		catch (err) {
 			if (alive && mine === run) {
 				loaded = null;
 				status.textContent = `The checklist could not be read. ${errorText(err)}`;
-				draw();
+				await draw();
 			}
 		}
 	}
@@ -310,6 +370,7 @@ export function checklistPrintView(root, params = {}) {
 		const mine = run;
 
 		status.textContent = 'Reading the cards of the sets...';
+		setBusy('Reading the cards of the sets...');
 
 		const result = await loadExpansion({context: loaded.context, pickedSets: picked, rows: loaded.rows});
 
@@ -324,9 +385,19 @@ export function checklistPrintView(root, params = {}) {
 
 	// ---------------------------------------------------------- drawing
 
-	let drawnText = '';
+	// What the copy and the Save plan are made from, kept from the last
+	// draw, so neither is worked out until it is asked for.
+	let drawnArgs = null;
+	let drawRun = 0;
 
-	function draw() {
+	// Rows are made in slices of ROWS_PER_SLICE, off the page, with the
+	// screen free between slices, and put on the page in one go: a few
+	// thousand rows made at once froze the screen (Eric, 2026-12-10).
+	const ROWS_PER_SLICE = 200;
+
+	async function draw() {
+		const mine = ++drawRun;
+
 		drawChips();
 
 		const rows = loaded ? loaded.rows : [];
@@ -344,7 +415,13 @@ export function checklistPrintView(root, params = {}) {
 			printButton.disabled = true;
 			copyButton.disabled = true;
 			drawSave(null);
-			drawnText = '';
+			drawnArgs = null;
+			laid = null;
+			setBusy(prefs.sources.length && !status.textContent ? 'Reading your sources...' : '');
+
+			if (!prefs.sources.length || status.textContent) {
+				settled();
+			}
 
 			return;
 		}
@@ -354,19 +431,11 @@ export function checklistPrintView(root, params = {}) {
 		const expander = prefs.sort === 'set' && expansion ? expansion : null;
 		const groups = buildGroups({expand: expander, rows, show: prefs.show, sort: prefs.sort});
 		const grouped = prefs.sort === 'set';
-		const columns = columnsFor(prefs.columns, groups, {grouped});
 		const lines = groups.reduce((sum, group) => sum + group.entries.length, 0);
+		const body = h('div', {class: 'cl-cols'});
+		let made = 0;
 
-		drawnText = listText({counts, groups, names, show: prefs.show, sort: prefs.sort});
-		summary.textContent = `${listTitle(names, prefs.show)}. ${countsText(counts, prefs.show)}.`;
-		status.replaceChildren(...notes.map((note) => h('span', {class: 'cl-note'}, note, ' ')));
-		sheet.dataset.columns = String(columns);
-		// On screen the list is laid out for reading; the columns chosen
-		// are for the paper, so say what the paper will be.
-		printNote.textContent = `Prints on A4 in ${columns} columns`;
-		printNote.hidden = !lines;
-
-		const body = h('div', {class: 'cl-cols', style: `--cl-columns: ${columns}`});
+		setBusy(lines > ROWS_PER_SLICE ? 'Arranging the list...' : busyNote.hidden ? '' : busyNote.textContent);
 
 		for (const group of groups) {
 			if (group.heading) {
@@ -375,9 +444,23 @@ export function checklistPrintView(root, params = {}) {
 
 			for (const item of group.entries) {
 				body.append(lineNode(item, {grouped: grouped && group.heading !== NOT_IN_SETS}));
+
+				if (++made % ROWS_PER_SLICE === 0) {
+					await nextPaint();
+
+					if (!alive || mine !== drawRun) {
+						return;
+					}
+				}
 			}
 		}
 
+		drawnArgs = {counts, groups, names, show: prefs.show, sort: prefs.sort};
+		summary.textContent = `${listTitle(names, prefs.show)}. ${countsText(counts, prefs.show)}.`;
+		status.replaceChildren(...notes.map((note) => h('span', {class: 'cl-note'}, note, ' ')));
+		laid = {body, grouped, groups};
+		layoutColumns();
+		printNote.hidden = !lines;
 		sheet.replaceChildren(
 			h('header', {class: 'cl-head'},
 				h('h3', {class: 'cl-sheet-title'}, listTitle(names, prefs.show)),
@@ -386,7 +469,22 @@ export function checklistPrintView(root, params = {}) {
 		);
 		printButton.disabled = !lines;
 		copyButton.disabled = !lines;
-		drawSave(planNow(loaded.context.doc));
+		setBusy('');
+
+		// The Save plan reads every copy in the document, so it waits for
+		// the list to be on screen.
+		if (saveButton) {
+			saveButton.disabled = true;
+			await nextPaint();
+
+			if (!alive || mine !== drawRun || !loaded) {
+				return;
+			}
+
+			drawSave(planNow(loaded.context.doc));
+		}
+
+		settled();
 	}
 
 	// What the rows shown would save, from the document as given.
@@ -459,7 +557,9 @@ export function checklistPrintView(root, params = {}) {
 	}
 
 	async function copyNow() {
-		toast(drawnText && await copyText(drawnText) ? 'Checklist copied.' : 'The checklist could not be copied. Press and hold the list to select it instead.');
+		const text = drawnArgs ? listText(drawnArgs) : '';
+
+		toast(text && await copyText(text) ? 'Checklist copied.' : 'The checklist could not be copied. Press and hold the list to select it instead.');
 	}
 
 	// ----------------------------------------------------------- sheets
