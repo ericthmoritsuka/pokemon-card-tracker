@@ -17,16 +17,28 @@
 // printed every month is one tap: the sources, Show, Sort, Columns, and the
 // sets the Pokémon rows expand into. A source named in the route replaces the
 // kept sources, so Print checklist on a set page is one tap and more sources
-// are a tap each. Save as a list is not here yet (plan section 7).
+// are a tap each.
+//
+// Save as a list (v158, Eric, 2026-12-09; plan section 5): a sheet that says
+// what the rows shown would make, which js/checklist-save.js works out, and
+// makes it on Save: a custom Pokémon list for the Pokémon rows, wishlist items
+// for the missing cards, a hand-picked collection for the owned ones. A toast
+// links what was made and Undo takes exactly that away. A family member's
+// lens has no Save as a list, as it has no way to write to their account.
 
 import {BASE, backWords, errorText, h} from './dom.js';
 import {loadDocument} from './collection.js';
+import {createCollection, addToCollection, removeCollection} from './collections.js';
+import {createChecklist, deleteChecklist} from './checklists.js';
+import {NAME_MAX, cleanName, collectionLine, listLine, madeSentence, planSave, wishlistLine} from './checklist-save.js';
+import {UNDO_MS} from './reorder.js';
+import {addCardsToWishlist, removeWishes} from './wishlist.js';
 import {viewingLanguage, setList} from './catalog.js';
 import {SHOWS, SORTS, COLUMN_CHOICES, NOT_IN_SETS, buildGroups, columnsFor, countRows, countsText, lineParts, lineText, listText, listTitle, refFromParams} from './checklist-print.js';
 import {defaultSetIds, loadExpansion, loadSources, seriesChoices, sourceOptions} from './checklist-sources.js';
 import {languageLabel} from './languages.js';
 import {openDialogSheet} from './sheet.js';
-import {toast} from './shell.js';
+import {lensMember, toast} from './shell.js';
 
 const PREFS_KEY = 'cardTracker.checklistPrint';
 
@@ -108,6 +120,37 @@ function segmented({id, label, labels, name, onPick, options, value}) {
 	);
 }
 
+// Undo for a save: takes away exactly what it made, by the delete paths the
+// screens use (the collection, the wishlist items, the list). Each is tried
+// even when an earlier one fails, and the first failure is thrown after.
+async function undoMade(made) {
+	let failed = null;
+	const attempt = async (work) => {
+		try {
+			await work();
+		}
+		catch (err) {
+			failed = failed || err;
+		}
+	};
+
+	if (made.collection) {
+		await attempt(() => removeCollection(made.collection.id));
+	}
+
+	if (made.wishlist && made.wishlist.length) {
+		await attempt(() => removeWishes(made.wishlist.map((item) => item.id)));
+	}
+
+	if (made.list) {
+		await attempt(() => deleteChecklist(made.list.id));
+	}
+
+	if (failed) {
+		throw failed;
+	}
+}
+
 export function checklistPrintView(root, params = {}) {
 	let alive = true;
 	let run = 0;
@@ -147,11 +190,16 @@ export function checklistPrintView(root, params = {}) {
 	const preview = h('div', {class: 'cl-preview', id: 'cl-preview'}, sheet);
 	const printButton = h('button', {class: 'primary', disabled: true, id: 'cl-print', onclick: () => printNow(), type: 'button'}, 'Print');
 	const copyButton = h('button', {disabled: true, id: 'cl-copy', onclick: () => copyNow(), type: 'button'}, 'Copy as text');
-	const actions = h('div', {class: 'actions cl-actions'}, printButton, copyButton);
+	// Save as a list writes to the person's own account, so a family
+	// member's lens has none (it cannot reach this route today, which drops
+	// the lens, and the button is left out in case a route ever keeps it).
+	const saveButton = lensMember() ? null : h('button', {'aria-describedby': 'cl-savenote', disabled: true, id: 'cl-save', onclick: () => openSaveSheet(), type: 'button'}, 'Save as a list');
+	const saveNote = h('p', {class: 'muted cl-savenote', hidden: true, id: 'cl-savenote'});
+	const actions = h('div', {class: 'actions cl-actions', 'data-buttons': saveButton ? '3' : '2'}, printButton, copyButton, saveButton);
 	const screen = h('div', {class: 'cl-screen', id: 'cl-screen'},
 		back, title,
-		h('p', {class: 'muted cl-lead'}, 'Pick what to list, then print it, or copy it as text.'),
-		sources, showControl, sortControl, setsControl, columnsControl, status, summary, printNote, preview, actions);
+		h('p', {class: 'muted cl-lead'}, lensMember() ? 'Pick what to list, then print it, or copy it as text.' : 'Pick what to list, then print it, copy it as text, or save it as a list.'),
+		sources, showControl, sortControl, setsControl, columnsControl, status, summary, printNote, preview, saveNote, actions);
 
 	root.append(screen);
 	document.title = 'Print a checklist | Card Tracker';
@@ -295,6 +343,7 @@ export function checklistPrintView(root, params = {}) {
 			printNote.hidden = true;
 			printButton.disabled = true;
 			copyButton.disabled = true;
+			drawSave(null);
 			drawnText = '';
 
 			return;
@@ -337,6 +386,26 @@ export function checklistPrintView(root, params = {}) {
 		);
 		printButton.disabled = !lines;
 		copyButton.disabled = !lines;
+		drawSave(planNow(loaded.context.doc));
+	}
+
+	// What the rows shown would save, from the document as given.
+	function planNow(doc) {
+		return planSave({entries: (doc.cards || []).filter((entry) => !entry.deleted_at), names: loaded.titles, rows: loaded.rows, show: prefs.show, wishlist: doc.wishlist || []});
+	}
+
+	// The Save as a list button is on while the rows give something to save,
+	// and says why it is off when they give nothing.
+	function drawSave(plan) {
+		if (!saveButton) {
+			return;
+		}
+
+		const can = Boolean(plan) && !plan.nothing;
+
+		saveButton.disabled = !can;
+		saveNote.textContent = plan && plan.nothing ? plan.nothing : '';
+		saveNote.hidden = !(plan && plan.nothing);
 	}
 
 	function lineNode(item, options) {
@@ -490,6 +559,134 @@ export function checklistPrintView(root, params = {}) {
 
 		done.addEventListener('click', () => handle.close());
 		search.focus();
+	}
+
+	// Save as a list: a sheet that says what the rows shown would make, one
+	// part each with a checkbox (all ticked), and makes it on Save. The rows
+	// are the underlying ones, so Sort and the card expansion change
+	// nothing. The plan is worked out from the document as it is when the
+	// sheet opens.
+	async function openSaveSheet() {
+		if (!loaded || !saveButton) {
+			return;
+		}
+
+		let plan;
+
+		try {
+			plan = planNow(await loadDocument());
+		}
+		catch (err) {
+			toast(`The list could not be read. ${errorText(err)}`);
+
+			return;
+		}
+
+		if (plan.nothing) {
+			drawSave(plan);
+
+			return;
+		}
+
+		const nameInput = (id, label, value) => h('input', {'aria-label': label, autocomplete: 'off', class: 'search cl-save-name', id, maxlength: NAME_MAX, type: 'text', value});
+		const parts = [];
+
+		if (plan.list) {
+			parts.push({id: 'list', input: nameInput('cl-save-list-name', 'Name of the Pokémon list', plan.list.name), line: listLine(plan.list)});
+		}
+
+		if (plan.wishlist) {
+			parts.push({id: 'wishlist', input: null, line: wishlistLine(plan.wishlist)});
+		}
+
+		if (plan.collection) {
+			parts.push({id: 'collection', input: nameInput('cl-save-collection-name', 'Name of the collection', plan.collection.name), line: collectionLine(plan.collection)});
+		}
+
+		const error = h('p', {'aria-live': 'polite', class: 'form-error', id: 'cl-save-error'});
+		const cancel = h('button', {id: 'cl-save-cancel', type: 'button'}, 'Cancel');
+		const go = h('button', {class: 'primary', id: 'cl-save-go', type: 'button'}, 'Save');
+		const boxes = new Map();
+		const rowsOf = parts.map((part) => {
+			const box = h('input', {checked: true, 'data-part': part.id, id: `cl-save-${part.id}`, onchange: () => {
+				if (part.input) {
+					part.input.disabled = !box.checked;
+				}
+
+				go.disabled = ![...boxes.values()].some((one) => one.checked);
+			}, type: 'checkbox'});
+
+			boxes.set(part.id, box);
+
+			return h('div', {class: 'cl-save-part', 'data-part': part.id},
+				h('label', {class: 'cl-option'}, box, h('span', {class: 'cl-option-text'}, h('span', {class: 'cl-option-name'}, part.line))),
+				part.input);
+		});
+		const dialog = h('dialog', {'aria-label': 'Save as a list', class: 'sheet cl-picker cl-save-sheet', id: 'cl-save-sheet'},
+			h('h3', null, 'Save as a list'),
+			h('p', {class: 'muted'}, `This makes a copy of what the list shows now (${SHOW_LABELS[prefs.show]}). It does not change when your cards do, except a Pokémon list, which ticks itself as cards arrive.`),
+			rowsOf, error,
+			h('div', {class: 'button-row'}, cancel, go));
+
+		root.append(dialog);
+
+		let saving = false;
+		const handle = openDialogSheet(dialog, {onClose: () => dialog.remove()});
+
+		cancel.addEventListener('click', () => handle.close());
+		go.addEventListener('click', async () => {
+			if (saving) {
+				return;
+			}
+
+			saving = true;
+			go.disabled = true;
+			error.textContent = '';
+
+			const made = {};
+			const on = (id) => boxes.has(id) && boxes.get(id).checked;
+			const nameOf = (part, fallback) => cleanName(part.input.value) || fallback;
+
+			try {
+				if (on('list')) {
+					made.list = await createChecklist({dex_list: plan.list.dex, kind: 'custom_pokemon', name: nameOf(parts.find((part) => part.id === 'list'), plan.list.name)});
+				}
+
+				if (on('wishlist')) {
+					made.wishlist = await addCardsToWishlist(plan.wishlist.add);
+				}
+
+				if (on('collection')) {
+					made.collection = await createCollection({kind: 'hand', name: nameOf(parts.find((part) => part.id === 'collection'), plan.collection.name)});
+					await addToCollection(made.collection.id, plan.collection.entryIds);
+				}
+			}
+			catch (err) {
+				// All or nothing: what was made before the failure goes again.
+				await undoMade(made).catch(() => {});
+				error.textContent = `Nothing was saved. ${errorText(err)}`;
+				saving = false;
+				go.disabled = false;
+
+				return;
+			}
+
+			handle.close();
+			toast(h('span', null, ...madeSentence(made).map((piece) => (typeof piece === 'string' ? piece : h('a', {'data-link': piece.route, href: `${BASE}${piece.route}`}, piece.text)))), {
+				action: async () => {
+					try {
+						await undoMade(made);
+						toast('Undone. What the save made is gone.');
+					}
+					catch (err) {
+						toast(`Could not undo all of it. ${errorText(err)}`);
+					}
+				},
+				actionLabel: 'Undo',
+				key: 'checklist-save',
+				timeout: UNDO_MS,
+			});
+		});
 	}
 
 	// In sets: the sets the Pokémon rows expand into, by series, each set

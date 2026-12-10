@@ -637,3 +637,219 @@ describe('The Checklist screen', () => {
 		await done();
 	});
 });
+
+// ------------------------------------------------------- Save as a list
+
+// What the tracker holds, read back through the modules the screens use: the
+// wanted and Got it wishlist cards, the collections with their live copies,
+// and the custom lists.
+const held = (page) => page.evaluate(async () => {
+	const base = '/pokemon-card-tracker/js/';
+	const lists = await import(`${base}checklists.js`);
+	const collections = await import(`${base}collections.js`);
+	const wishlist = await import(`${base}wishlist.js`);
+	const doc = await (await import(`${base}collection.js`)).loadDocument();
+
+	return {
+		collections: (await collections.listCollections()).map((item) => ({copies: collections.collectionEntries(item, doc.cards || []).map((entry) => entry.card_id).sort(), kind: item.kind, name: item.name})),
+		got: (await wishlist.listGotWishes()).map((item) => item.card_id).sort(),
+		lists: (await lists.listChecklists()).filter((goal) => goal.kind === 'custom_pokemon').map((goal) => ({dex: goal.dex_list, name: goal.name})),
+		wanted: (await wishlist.listWishlist()).map((item) => item.card_id).sort(),
+	};
+});
+
+// The seed, and for Save as a list: Crocalor (ME 002) owned twice, a Got it
+// wishlist item for Boss's Orders (SV 190) that no copy backs (so the set
+// shows it missing), beside the wanted Fuecoco ex (SV 008).
+async function seedSave(page) {
+	const ids = await seed(page);
+
+	await page.evaluate(async () => {
+		const base = '/pokemon-card-tracker/js/';
+		const collection = await import(`${base}collection.js`);
+		const wishlist = await import(`${base}wishlist.js`);
+		const item = await wishlist.addToWishlist('sv01-190', {catalog: 'international'});
+
+		await collection.addCard({card_id: 'me01-002', catalog: 'international', language: 'en', language_source: 'manual'});
+		await collection.mergeIntoLocal({wishlist: [wishlist.gotWish(item, 'no-copy-backs-this')]});
+	});
+
+	return ids;
+}
+
+const saveSheet = (page) => untilInPage(page, 'the Save as a list sheet', () => document.querySelector('#cl-save-sheet')?.open === true);
+
+const partLines = (page) => page.locator('#cl-save-sheet .cl-save-part .cl-option-name').allTextContents();
+
+const toastText = (page) => page.locator('#toasts .toast-text').last().textContent();
+
+describe('Save as a list on the Checklist screen', () => {
+	test('Pokémon rows make a custom list in Pokédex order, named after the sources, and Undo takes it away', {timeout: TEST_TIMEOUT}, async () => {
+		const {done, page} = await open();
+
+		await seedSave(page);
+		await page.goto(url('checklist'));
+		assert.equal(await page.locator('#cl-save').isDisabled(), true, 'nothing to save before a source is picked');
+		await pick(page, 'lists', ['Johto picks', 'Paldea picks']);
+		await loaded(page);
+		assert.equal(await page.locator('#cl-save').isDisabled(), false);
+		assert.equal(await page.locator('#cl-save').textContent(), 'Save as a list');
+
+		// Sort Set expands the Pokémon on the sheet and changes nothing here:
+		// the underlying rows are saved.
+		await page.locator('#cl-sort label', {hasText: 'Set'}).click();
+		await untilInPage(page, 'the set headings', () => document.querySelectorAll('#cl-sheet .cl-heading').length >= 3);
+		await page.click('#cl-save');
+		await saveSheet(page);
+		assert.deepEqual(await partLines(page), ['A Pokémon list of 4'], 'only the part with something to save is shown');
+		assert.equal(await page.locator('#cl-save-list').isChecked(), true);
+		assert.equal(await page.inputValue('#cl-save-list-name'), 'Johto picks + Paldea picks');
+		assert.equal(await page.getAttribute('#cl-save-list-name', 'maxlength'), '60');
+		await untilInPage(page, 'the sheet has risen', () => document.querySelector('#cl-save-sheet').getBoundingClientRect().bottom <= window.innerHeight + 1 && document.getAnimations().length === 0);
+		await page.screenshot({path: `${SHOTS}/save-sheet-list.png`});
+
+		await page.click('#cl-save-go');
+		await untilInPage(page, 'the toast', () => /Made the list/.test(document.querySelector('#toasts')?.textContent || ''));
+		assert.equal(await toastText(page), 'Made the list Johto picks + Paldea picks.');
+		assert.deepEqual((await held(page)).lists.filter((goal) => goal.name === 'Johto picks + Paldea picks'), [{dex: [155, 156, 909, 912], name: 'Johto picks + Paldea picks'}], 'Pokédex order, each once');
+		assert.equal(await page.locator('#toasts .toast a').getAttribute('data-link').then((link) => link.startsWith('lists/')), true);
+
+		await page.locator('#toasts .toast button', {hasText: 'Undo'}).click();
+		await untilInPage(page, 'the undo toast', () => /Undone/.test(document.querySelector('#toasts')?.textContent || ''));
+		assert.deepEqual((await held(page)).lists.map((goal) => goal.name), ['Johto picks', 'Paldea picks'], 'the list is gone again');
+		await done();
+	});
+
+	test('missing cards go to the wishlist except those already there (wanted or Got it), owned cards to a collection of their copies, and Undo removes exactly those', {timeout: TEST_TIMEOUT}, async () => {
+		const {done, page} = await open();
+
+		await seedSave(page);
+		assert.deepEqual((await held(page)).wanted, ['sv01-008']);
+		assert.deepEqual((await held(page)).got, ['sv01-190']);
+
+		await page.goto(url('checklist'));
+		await pick(page, 'sets', ['Mega Evolution', 'Scarlet & Violet']);
+		await loaded(page);
+		await page.locator('#cl-show label', {hasText: 'Both'}).click();
+		await page.click('#cl-save');
+		await saveSheet(page);
+		assert.deepEqual(await partLines(page), ['5 cards to your wishlist (2 already there)', 'A collection of 1 card (2 copies)']);
+		assert.equal(await page.inputValue('#cl-save-collection-name'), 'Mega Evolution + Scarlet & Violet: owned');
+		await untilInPage(page, 'the sheet has risen', () => document.querySelector('#cl-save-sheet').getBoundingClientRect().bottom <= window.innerHeight + 1 && document.getAnimations().length === 0);
+		await page.screenshot({path: `${SHOTS}/save-sheet.png`});
+
+		await page.click('#cl-save-go');
+		await untilInPage(page, 'the toast', () => /Made/.test(document.querySelector('#toasts')?.textContent || ''));
+		assert.equal(await toastText(page), 'Made 5 wishlist items and the collection Mega Evolution + Scarlet & Violet: owned.');
+		assert.deepEqual(await page.locator('#toasts .toast a').evaluateAll((links) => links.map((link) => link.dataset.link.replace(/\/.*/, ''))), ['wishlist', 'collections']);
+
+		const after = await held(page);
+
+		assert.deepEqual(after.wanted, ['me01-001', 'me01-003', 'sv01-007', 'sv01-008', 'sv01-020', 'sv01-200'], 'the five new cards beside the wanted one');
+		assert.deepEqual(after.got, ['sv01-190'], 'the Got it item stays Got it, and is not made a second item');
+		assert.deepEqual(after.collections, [{copies: ['me01-002', 'me01-002'], kind: 'hand', name: 'Mega Evolution + Scarlet & Violet: owned'}], 'both copies of the owned card');
+		await page.evaluate(() => window.scrollTo(0, 0));
+		await page.screenshot({path: `${SHOTS}/save-toast.png`});
+
+		await page.locator('#toasts .toast button', {hasText: 'Undo'}).click();
+		await untilInPage(page, 'the undo toast', () => /Undone/.test(document.querySelector('#toasts')?.textContent || ''));
+
+		const undone = await held(page);
+
+		assert.deepEqual(undone.wanted, ['sv01-008'], 'only the five it added are gone');
+		assert.deepEqual(undone.got, ['sv01-190']);
+		assert.deepEqual(undone.collections, []);
+
+		// A second save offers the wishlist items again (nothing is there now).
+		await page.click('#cl-save');
+		await saveSheet(page);
+		assert.deepEqual(await partLines(page), ['5 cards to your wishlist (2 already there)', 'A collection of 1 card (2 copies)']);
+		await done();
+	});
+
+	test('a part can be unticked, a name edited, and with nothing left to save the sheet cannot save', {timeout: TEST_TIMEOUT}, async () => {
+		const {done, page} = await open();
+
+		await seedSave(page);
+		await page.goto(url('checklist'));
+		await pick(page, 'lists', ['Johto picks']);
+		await pick(page, 'sets', ['Mega Evolution']);
+		await loaded(page);
+		await page.locator('#cl-show label', {hasText: 'Both'}).click();
+		await page.click('#cl-save');
+		await saveSheet(page);
+		assert.deepEqual(await partLines(page), ['A Pokémon list of 3', '2 cards to your wishlist', 'A collection of 1 card (2 copies)']);
+		await page.uncheck('#cl-save-wishlist');
+		await page.fill('#cl-save-list-name', '  Johto   and   more ');
+		await page.uncheck('#cl-save-collection');
+		assert.equal(await page.locator('#cl-save-collection-name').isDisabled(), true, 'an unticked part\'s name is off');
+		await page.uncheck('#cl-save-list');
+		assert.equal(await page.locator('#cl-save-go').isDisabled(), true, 'nothing ticked, nothing to save');
+		await page.check('#cl-save-list');
+		await page.click('#cl-save-go');
+		await untilInPage(page, 'the toast', () => /Made/.test(document.querySelector('#toasts')?.textContent || ''));
+		assert.equal(await toastText(page), 'Made the list Johto and more.');
+
+		const after = await held(page);
+
+		assert.deepEqual(after.lists.filter((goal) => goal.name === 'Johto and more'), [{dex: [155, 156, 158], name: 'Johto and more'}]);
+		assert.equal(after.lists.length, 3, 'the two seeded lists and the new one');
+		assert.deepEqual(after.wanted, ['sv01-008'], 'the wishlist part was unticked');
+		assert.deepEqual(after.collections, []);
+		await done();
+	});
+
+	test('with every missing card on the wishlist already the button is off and says why', {timeout: TEST_TIMEOUT}, async () => {
+		const {done, page} = await open();
+
+		await seedSave(page);
+		await page.goto(url('checklist/wishlist'));
+		await loaded(page);
+		assert.deepEqual(await lines(page), ['[ ] 008 Fuecoco ex · SVI · RR']);
+		assert.equal(await page.locator('#cl-save').isDisabled(), true);
+		assert.equal(await page.locator('#cl-savenote').textContent(), 'Every missing card is on the wishlist already.');
+		assert.equal(await page.locator('#cl-save').getAttribute('aria-describedby'), 'cl-savenote');
+		await page.locator('#cl-show label', {hasText: 'Owned'}).click();
+		await untilInPage(page, 'the Got it row', () => document.querySelectorAll('#cl-sheet .cl-row').length === 1);
+		assert.equal(await page.locator('#cl-save').isDisabled(), true, 'the owned row has no copy on this phone to save');
+		assert.equal(await page.locator('#cl-savenote').textContent(), 'No copy of the owned cards is on this phone to save.');
+		await done();
+	});
+
+	for (const size of [{height: 844, width: 390}, {height: 740, width: 360}]) {
+		test(`Print, Copy as text, and Save as a list share one row at ${size.width} x ${size.height}, nothing clipped`, {timeout: TEST_TIMEOUT}, async () => {
+			const {done, page} = await open();
+
+			await seed(page, {wish: false});
+			await page.setViewportSize(size);
+			await page.goto(url('checklist'));
+			await pick(page, 'lists', ['Johto picks', 'Paldea picks']);
+			await loaded(page);
+
+			const bar = await page.evaluate(() => {
+				const buttons = [...document.querySelectorAll('.cl-actions button')];
+
+				return {
+					clipped: buttons.filter((button) => button.scrollWidth > button.clientWidth).map((button) => button.textContent),
+					height: buttons.map((button) => Math.round(button.getBoundingClientRect().height)),
+					labels: buttons.map((button) => button.textContent),
+					overflowX: document.documentElement.scrollWidth > window.innerWidth,
+					right: Math.max(...buttons.map((button) => button.getBoundingClientRect().right)),
+					tops: [...new Set(buttons.map((button) => Math.round(button.getBoundingClientRect().top)))],
+					widths: buttons.map((button) => Math.round(button.getBoundingClientRect().width)),
+				};
+			});
+
+			assert.equal(bar.labels.length, 3);
+			assert.equal(bar.tops.length, 1, `one row: ${JSON.stringify(bar)}`);
+			assert.deepEqual(bar.clipped, [], `no label is cut off: ${JSON.stringify(bar)}`);
+			assert.ok(bar.right <= size.width, 'inside the screen');
+			assert.equal(bar.overflowX, false);
+			assert.ok(bar.height.every((height) => height >= 44), 'a thumb can hit each');
+			await page.evaluate(() => document.querySelector('#cl-summary').scrollIntoView({block: 'start'}));
+			await page.screenshot({path: `${SHOTS}/save-bar-${size.width}.png`});
+			await done();
+		});
+	}
+});
+

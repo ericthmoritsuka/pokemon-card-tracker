@@ -684,6 +684,30 @@ export const addToWishlist = (cardId, options = {}) => serial(async () => {
 	return saveWish(entry);
 });
 
+// Adds many cards at once, for Save as a list on the Checklist screen (Eric,
+// 2026-12-09; plans/checklist-print-plan.md section 5): one read and one save
+// for all of them, where addToWishlist for each would write the document once
+// per card. cards: [{cardId, catalog}]. A card the wishlist holds already,
+// wanted or Got it, is left alone (a Got it item is not made wanted again),
+// and a card named twice is added once. Resolves to the items it added, which
+// are exactly what removeWish takes away again for Undo.
+export const addCardsToWishlist = (cards) => serial(async () => {
+	const doc = await loadDocument();
+	const held = new Set((doc.wishlist || []).filter((item) => item && isLive(item)).map((item) => `${entryCatalog(item)}|${item.card_id}`));
+	const added = [];
+
+	for (const {cardId, catalog = 'international'} of cards || []) {
+		const key = `${catalog}|${cardId}`;
+
+		if (!held.has(key)) {
+			held.add(key);
+			added.push(newWish(cardId, {catalog}));
+		}
+	}
+
+	return saveWishes(added);
+});
+
 const changeWish = (id, change) => serial(async () => {
 	const item = await getWish(id);
 
@@ -700,6 +724,16 @@ export const updateWish = (id, patch) => changeWish(id, (item) => editedWish(ite
 // Soft delete: the entry stays as a tombstone, so a phone holding an older
 // copy cannot bring the item back. Also "Clear" in Got it.
 export const removeWish = (id) => changeWish(id, (item) => deletedWish(item));
+
+// removeWish for many items in one save: Undo of Save as a list takes away
+// the items it added (addCardsToWishlist). An id that is not a live item now
+// is skipped. Resolves to the tombstones saved.
+export const removeWishes = (ids) => serial(async () => {
+	const gone = new Set(ids || []);
+	const doc = await loadDocument();
+
+	return saveWishes((doc.wishlist || []).filter((item) => item && isLive(item) && gone.has(item.id)).map((item) => deletedWish(item)));
+});
 
 // "Put back" in Got it: wanted again.
 export const wantAgain = (id) => changeWish(id, (item) => wantedAgain(item));

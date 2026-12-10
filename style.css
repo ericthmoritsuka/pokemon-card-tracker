@@ -2701,6 +2701,14 @@ progress {
 	font: var(--type-small);
 }
 
+/* A link in a toast (Save as a list names what it made) reads on the toast's
+   own background in every theme. */
+.toast-text a {
+	color: inherit;
+	font-weight: 600;
+	text-decoration: underline;
+}
+
 .toast button {
 	background: none;
 	border-color: currentColor;

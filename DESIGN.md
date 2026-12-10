@@ -5219,7 +5219,7 @@ picks, to carry to a store or a trade night. Route `checklist` (Lists tab), open
 Lists tab (one short word, so the Checklists heading stays on one line at 360 px; its accessible
 name is Print a checklist), and by **Print checklist** on a set page, a binder, a
 list, a goal, and the wishlist, which open it with that source picked (`checklist/<kind>/<id>`,
-`checklist/set/<lang>/<id>`, `checklist/wishlist`). Save as a list is not built yet (v157).
+`checklist/set/<lang>/<id>`, `checklist/wishlist`). Save as a list is v158, below.
 
 - **A row is as specific as its source's slot.** A set, the wishlist, a collection, and a set or
   artist goal give cards (`☐ 147 Fuecoco ex · 30C · SIR`). A Pokémon list and a Pokémon goal give
@@ -5254,6 +5254,25 @@ list, a goal, and the wishlist, which open it with that source picked (`checklis
   after the fonts are ready, the way Print placeholders does, at 10 pt in the columns chosen with
   6 mm of padding. **Copy as text** puts the list on the clipboard (`☐` and `☑`, headings in
   capitals) with the textarea fallback and toast the app uses elsewhere.
+- **Save as a list** (v158, Eric, 2026-12-09; `js/checklist-save.js` is the pure part). A third
+  button in the sticky bar, **Print | Copy as text | Save as a list** on one row at 390 and 360 px
+  (the three share the width, at 14 px, one line each). It opens a sheet that says what it will
+  make from the rows shown: Show and the sources decide them, Sort and the card expansion do not,
+  because the underlying rows are saved. Up to three parts, each with a checkbox (all ticked) and
+  its count, none shown when it has nothing: **A Pokémon list of N** (the Pokémon rows, each once,
+  in Pokédex order, as a new custom Pokémon list that ticks itself as cards arrive), **N cards to
+  your wishlist (M already there)** (the missing card rows; a card on the wishlist already, wanted
+  or Got it, is skipped by card and catalog, and a Got it item is never made wanted again; a
+  hand-made card cannot be wished for and is left out), and **A collection of N cards** (the owned
+  card rows, as a new hand-picked collection of every live copy of each card in its catalog, with
+  "(M copies)" when there are more). The list and the collection take an editable name, the sources
+  joined ("Johto + Unova") and the same with ": owned", at most 60 characters (the Collections
+  screen's limit). With nothing to save the button is off, and a line above the bar says why
+  ("Every missing card is on the wishlist already."). Save writes all or nothing, then a toast
+  names what was made with a link to each (the new list, the wishlist, the new collection) and an
+  **Undo** that removes exactly those, by the delete paths the screens use. The wishlist items
+  are written in one save (`addCardsToWishlist`, and `removeWishes` for Undo) rather than one write
+  per card. A family member's lens has no Save as a list (the route already drops the lens).
 - **The choices** (sources, Show, Sort, Columns, In sets) are kept on the phone
   (`cardTracker.checklistPrint`). A source opened from an entry point replaces the kept ones. A
   source that no longer exists in the document (a deleted binder, list, goal, or collection) is

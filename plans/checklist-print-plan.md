@@ -11,7 +11,8 @@ cards, 3 x 3 to a sheet, `js/placeholder-print.js`) and Export CSV (every copy, 
 Lists and goals already show owned and missing on screen; the new part is a list made from several
 of them at once, sorted for a store, that leaves the app.
 
-Status, 2026-12-09: plan settled (section 7), building v156 on branch `print-checklist`.
+Status, 2026-12-09: v156 built (the screen, Print, Copy as text); v158 built on branch `checklist-save`
+(Save as a list, section 5). Plan settled (section 7).
 
 ## 1. Decisions (made by Eric, 2026-12-09)
 
@@ -126,13 +127,45 @@ FIRE
 ☐ #156 Quilava
 ```
 
-**Save as a list.** A sheet that says what it will make, and makes it on Save:
+**Save as a list** (built, v158). A third button beside Print and Copy as text opens a sheet that
+says what it will make from the rows shown, and makes it on Save:
 
 - Pokémon rows: a new custom Pokémon list (`createChecklist` with `custom_pokemon` and
   `dex_list`), named after the sources, ticked by itself as cards arrive.
-- Missing card rows: wishlist items (`addToWishlist`), skipping cards already on it; each moves to
+- Missing card rows: wishlist items, skipping cards already on it; each moves to
   Got it when a copy is added.
 - Owned card rows: a new hand-picked collection (`js/collections.js`) of those copies.
+
+How it was built (`js/checklist-save.js` is the pure part, `tests/checklist-save.test.mjs` its tests):
+
+- **The rows are the ones shown.** Show and the sources decide them. Sort and the card expansion do
+  not: the underlying Pokémon and card rows are saved, never the expanded cards. A Pokémon row
+  with a form (a binder pocket's Galarian Meowth) counts as its Pokémon; a custom list holds
+  numbers.
+- **Each part shows its count with a checkbox, all ticked:** "A Pokémon list of 212", "34 cards to
+  your wishlist (5 already there)", "A collection of 18 cards", with a name field for the list and
+  the collection. A part with nothing to save is not shown. With none, the button is off and a
+  line above the bar says why.
+- **Names.** The list defaults to the sources joined ("Johto + Unova"), the collection to the same
+  with ": owned", so the two do not read alike on their screens. Each holds 60 characters, the
+  Collections screen's limit (the Lists screen sets none, so the list takes the same).
+- **The wishlist skips a card that is on it already, wanted or Got it,** by card and catalog, not
+  by language or finish. A Got it item is never made wanted again from here (`addToWishlist` would
+  do that). A wished card attached to a Pokémon row is not a card row, so it is never added again.
+  A hand-made card cannot be on the wishlist and is left out, counted in the line. Deviation: it
+  is written with `addCardsToWishlist`, one read and one save for the lot, because `addToWishlist`
+  once per card writes the document once per card (hundreds of cards from a set); the rule it
+  applies is `addToWishlist`'s, and it adds an item only where the card is not there.
+- **Owned cards: every live copy of each card in the row's catalog,** whatever its language or
+  finish, because a row says the card is owned and not which copy. A card row owned but with no
+  copy on the phone (a Got it item whose copy was sold) gives nothing.
+- **Save makes the writes in order** (list, wishlist items, collection), all or nothing: a failure
+  takes away what was made before it. A toast names what was made with a link to each (the new list,
+  the wishlist, the new collection) and an Undo, for 8 seconds, that removes exactly those, by the
+  delete paths the screens use (`deleteChecklist`, the wishlist's soft delete in one save as
+  `removeWishes`, `removeCollection`). Nothing it did not make is touched.
+- **A family member's lens has no Save as a list.** The route drops the lens already (it keeps only
+  your own cards), so the button is left out in case a route ever keeps one.
 
 ## 6. Not in v156
 
@@ -147,7 +180,7 @@ FIRE
 1. **Default In sets for the expansion: the newest series,** Mega Evolution and Scarlet & Violet.
    Eric can tick any series or set, and the choice is kept.
 1. **Two releases.** v156: the screen, every source, Show, the four sorts, the expansion, Print,
-   and Copy as text. v157: Save as a list.
+   and Copy as text. v158: Save as a list (v157 shipped a binder change in between).
 
 ## 8. Tests
 
@@ -155,4 +188,9 @@ FIRE
   sets, the type of a Pokémon, Copy as text.
 - Browser at 390 x 844: picking two lists, Missing then Both, Sort Type and Set with headings,
   Columns Auto choosing four for Pokémon rows, the print stylesheet hiding the app, and the copy.
+- Save as a list (Node `tests/checklist-save.test.mjs`; browser in
+  `tests/checklist-print-browser.test.mjs`): the bar on one row at 390 x 844 and 360 x 740, the
+  sheet's counts, a card already on the wishlist (wanted and Got it) skipped, Save making the list,
+  the wishlist items, and the collection (read back through the modules), Undo removing exactly
+  those, a part unticked, and the button off with its reason.
 - The existing dex map tests, with `types` added to the fake GraphQL answers.

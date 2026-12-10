@@ -168,6 +168,7 @@ const SHELL = [
 	'js/checklist-print-view.js',
 	'js/checklist-print.js',
 	'js/checklist-rows.js',
+	'js/checklist-save.js',
 	'js/checklist-sources.js',
 	'js/checklists-view.js',
 	'js/checklists.js',
