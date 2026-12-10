@@ -601,6 +601,45 @@ export function timeLeft(reservedUntil, now = Date.now()) {
 	return minutes >= 60 ? `${Math.floor(minutes / 60)} h left` : `${minutes} min left`;
 }
 
+// A receipt holds a pending order at most RECEIPT_HOLD_DAYS from its first
+// receipt (Eric, 2026-12-10; supabase/store-hardening.sql version 10,
+// store_limit receipt_hold_days), so past reserved_until such an order is
+// not expired: it waits for Eric to check the Pix. receiptWait says how
+// long the receipt has waited and when the order lapses, as "Receipt
+// waiting 2 days · check the Pix · lapses in 5 days"; null without a
+// receipt_at.
+export const RECEIPT_HOLD_DAYS = 7;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+export const receiptWaitedMs = (order, now = Date.now()) => {
+	const at = Date.parse(order && order.receipt_at);
+
+	return Number.isFinite(at) ? Math.max(0, now - at) : null;
+};
+
+const span = (ms, round) => {
+	if (ms >= DAY_MS) {
+		const days = round(ms / DAY_MS);
+
+		return days === 1 ? '1 day' : `${days} days`;
+	}
+
+	return ms >= HOUR_MS ? `${round(ms / HOUR_MS)} h` : `${Math.max(1, round(ms / 60000))} min`;
+};
+
+export function receiptWait(order, now = Date.now()) {
+	const waited = receiptWaitedMs(order, now);
+
+	if (waited === null) {
+		return null;
+	}
+
+	const left = RECEIPT_HOLD_DAYS * DAY_MS - waited;
+
+	return `Receipt waiting ${span(waited, Math.floor)} · check the Pix · ${left > 0 ? `lapses in ${span(left, Math.ceil)}` : 'lapses now'}`;
+}
+
 // What an order means for the collection on this phone: missing, its
 // copies that are no longer live here (traded or removed meanwhile), and
 // logged, whether its sale is in the moves already. A sale is logged under

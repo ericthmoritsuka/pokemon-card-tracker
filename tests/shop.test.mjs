@@ -36,6 +36,7 @@ import {
 	smallSize,
 	pictureBaseOf,
 	suggestion,
+	receiptWait,
 	timeLeft,
 	undoForSalePatches,
 	undoPricePatches,
@@ -755,5 +756,26 @@ describe('orders with sealed products', () => {
 
 	test('an item with no kind, from an older order call, is a card', () => {
 		assert.deepEqual(orderCheck({id: 'x', items: [{listing_id: 'gone'}]}, {cards: [], moves: []}).missing, ['gone']);
+	});
+});
+
+// Sales-flow audit (Eric, 2026-12-10): a pending order with a receipt is
+// held up to 7 days from the receipt (store-hardening.sql v10), so its line
+// says how long the receipt waited and when it lapses, never Expired.
+describe('receiptWait', () => {
+	const now = Date.parse('2026-12-10T12:00:00Z');
+	const at = (hours) => ({receipt_at: new Date(now - hours * 3600e3).toISOString()});
+
+	test('says how long the receipt waited and when the order lapses', () => {
+		assert.equal(receiptWait(at(0.2), now), 'Receipt waiting 12 min · check the Pix · lapses in 7 days');
+		assert.equal(receiptWait(at(3), now), 'Receipt waiting 3 h · check the Pix · lapses in 7 days');
+		assert.equal(receiptWait(at(26), now), 'Receipt waiting 1 day · check the Pix · lapses in 6 days');
+		assert.equal(receiptWait(at(50), now), 'Receipt waiting 2 days · check the Pix · lapses in 5 days');
+		assert.equal(receiptWait(at(24 * 6.5), now), 'Receipt waiting 6 days · check the Pix · lapses in 12 h');
+		assert.equal(receiptWait(at(24 * 8), now), 'Receipt waiting 8 days · check the Pix · lapses now');
+	});
+
+	test('is null without a receipt time', () => {
+		assert.equal(receiptWait({receipt_at: null}, now), null);
 	});
 });

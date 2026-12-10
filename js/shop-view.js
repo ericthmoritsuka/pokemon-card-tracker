@@ -37,11 +37,11 @@ import {favoriteStar} from './favorite-star.js';
 import {formatCount, plural} from './format.js';
 import {catalogFor, languageLabel} from './languages.js';
 import {finishLabel, NO_FINISH as NO_FINISH_TEXT} from './monprice.js';
-import {applyMove, parseSalePrice, priceForInput, PRICE_FORM_TEXT} from './moves.js';
+import {applyMove, parseSalePrice, priceForInput, PRICE_FORM_TEXT, undoMove} from './moves.js';
 import {suggestionWords} from './price-save.js';
 import {addPhotoButton, mainSlide, slideSrc} from './photos/index.js';
 import {euroRates, exchangeRates, extractPrices, finishFits, finishOf, formatBrl, savedEuroRates, savedRates, shortDate} from './prices.js';
-import {PRICE_FILTERS, forSalePatches, groupCopy, groupMark, hasCards, listedOf, listingRows, openOrderCopyIds, orderCheck, ownPicturePath, priceFilter, pricePatches, saleFields, shopGroups, shopKey, shopTotals, storePicturePath, suggestion, timeLeft, unchangedRow, undoForSalePatches, undoPricePatches} from './shop.js';
+import {PRICE_FILTERS, forSalePatches, groupCopy, groupMark, hasCards, listedOf, listingRows, openOrderCopyIds, orderCheck, ownPicturePath, priceFilter, pricePatches, receiptWait, receiptWaitedMs, saleFields, shopGroups, shopKey, shopTotals, storePicturePath, suggestion, timeLeft, unchangedRow, undoForSalePatches, undoPricePatches} from './shop.js';
 import {readLiveListings} from './shop-audit.js';
 import {setPicker} from './set-picker.js';
 import {consignmentSection} from './shop-consignment.js';
@@ -50,7 +50,7 @@ import {kitsSection, listSealed, openKitSheet, orderItemsNode} from './shop-kits
 import {alertsOn, NEW_ORDERS_EVENT, notifyPermission, turnOff, turnOn} from './order-alerts.js';
 import {checkShopOwner, onShopOwner, setAddAndSell, setConsignPick, setShopTab, SHOP_TABS, shopOwnerKnown, shopTab} from './shop-owner.js';
 import {closeOnBackdrop, openDialogSheet} from './sheet.js';
-import {announceOrders, cancelOrder, DELIVERED_DAYS, deliveredErrorText, deliveredOrders, forgetAddress, keepOrderChecks, markDelivered, markPaid, openOrders, ORDER_CHECKS_EVENT, orderChecks, orderErrorText, receiptLink, setOrderCheck, syncOrderChecks, unsavedChecks} from './store-orders.js';
+import {announceOrders, cancelOrder, DELIVERED_DAYS, deliveredErrorText, deliveredOrders, forgetAddress, forgetOldBuyers, keepOrderChecks, markDelivered, markPaid, openOrders, ORDER_CHECKS_EVENT, orderChecks, orderErrorText, receiptLink, setOrderCheck, syncOrderChecks, undoPayment, undoPaymentErrorText, unsavedChecks} from './store-orders.js';
 import {PROBLEM_TEXT, keptByChoice, listingProblems} from './listing-invariant.js';
 import {backfillLowPictures, listingStatus, lowFillDue, publishErrorText, serverSkipped, syncListings, uploadOwnPicture, uploadPicture} from './store-publish.js';
 import {onSyncStatus, syncStatus} from './sync.js';
@@ -2000,6 +2000,8 @@ export function shopView(root) {
 			deliveredError = done.error || null;
 			keepOrderChecks(found.map((order) => order.code));
 			drawOrders();
+			// The owner's orders read: old buyer data goes, once a day.
+			forgetOldBuyers().catch(() => {});
 		}
 		catch (err) {
 			if (!alive) {
@@ -2224,13 +2226,24 @@ export function shopView(root) {
 		return allTicked(order) ? 'ready' : 'separating';
 	};
 	const URGENT_MS = 2 * 60 * 60 * 1000;
-	const urgent = (order) => order.status === 'pending' && Date.parse(order.reserved_until) - Date.now() < URGENT_MS;
+	// A pending order with a receipt is held by the receipt, not by
+	// reserved_until (store-hardening.sql v9, v10): it showed "Expired" while
+	// the database still held it (sales-flow audit, Eric, 2026-12-10). It
+	// says how long the receipt has waited and when the order lapses, and is
+	// urgent once the receipt has waited a day.
+	const RECEIPT_URGENT_MS = 24 * 60 * 60 * 1000;
+	const withReceipt = (order) => order.status === 'pending' && Boolean(order.receipt_path) && receiptWaitedMs(order) !== null;
+	const urgent = (order) => order.status === 'pending' && (withReceipt(order)
+		? receiptWaitedMs(order) >= RECEIPT_URGENT_MS
+		: Date.parse(order.reserved_until) - Date.now() < URGENT_MS);
 	const stageText = (order) => ({
 		// Under 2 hours, the time leads, and a receipt says to check the Pix
 		// (design review F11).
-		pending: () => (urgent(order)
-			? `${timeLeft(order.reserved_until)}${order.receipt_path ? ' · Receipt sent: check the Pix' : ' · Waiting for payment'}`
-			: `Waiting for payment · ${timeLeft(order.reserved_until)}`),
+		pending: () => (withReceipt(order)
+			? receiptWait(order)
+			: urgent(order)
+				? `${timeLeft(order.reserved_until)}${order.receipt_path ? ' · Receipt sent: check the Pix' : ' · Waiting for payment'}`
+				: `Waiting for payment · ${timeLeft(order.reserved_until)}`),
 		ready: () => 'Paid · ready to hand over',
 		separating: () => 'Paid · separating',
 	})[orderStage(order)]();
@@ -2327,6 +2340,14 @@ export function shopView(root) {
 				h('button', {disabled: busy, onclick: () => ask(null), type: 'button'}, 'Back'),
 			];
 		}
+		else if (question === 'undo') {
+			// Undo payment (Eric, 2026-12-10): the refund is his to send.
+			actions = [
+				h('p', {class: 'shop-order-ask'}, `Undo the payment of ${order.code}? Refund ${formatBrl(order.total)} to ${order.name} by Pix yourself. The sale leaves Trades and the cards come back to your collection, waiting in the Shop for Publish changes.`),
+				h('button', {disabled: busy, onclick: () => undoPaid(order), type: 'button'}, 'Undo payment'),
+				h('button', {disabled: busy, onclick: () => ask(null), type: 'button'}, 'Back'),
+			];
+		}
 		else if (question === 'unlogged') {
 			// Past DELIVERED_DAYS the order leaves the Delivered tab, and
 			// nothing offers Log the sale again (review, v148).
@@ -2360,6 +2381,7 @@ export function shopView(root) {
 			actions = [
 				logged ? null : h('button', {class: 'primary', disabled: busy, onclick: () => logSale(order), type: 'button'}, 'Log the sale'),
 				h('button', {class: logged ? 'primary' : '', disabled: busy, onclick: () => (!logged ? ask('unlogged') : allTicked(order) ? delivered(order) : ask('delivered')), type: 'button'}, 'Delivered'),
+				h('button', {disabled: busy, onclick: () => ask('undo'), type: 'button'}, 'Undo payment'),
 			];
 		}
 
@@ -2509,10 +2531,11 @@ export function shopView(root) {
 			? deliveredList
 			: orders.filter((order) => orderStage(order) === orderFilter || heldInView.has(order.code));
 
-		// Unpaid: receipt sent first, then the least time left (design
-		// review F11).
+		// Unpaid: receipt sent first, the longest waiting first (v161), then
+		// the least time left (design review F11).
 		if (orderFilter === 'pending') {
 			shown.sort((a, b) => Number(Boolean(b.receipt_path)) - Number(Boolean(a.receipt_path))
+				|| (a.receipt_path && b.receipt_path ? String(a.receipt_at).localeCompare(String(b.receipt_at)) : 0)
 				|| String(a.reserved_until).localeCompare(String(b.reserved_until)));
 		}
 		// The radios are drawn anew with the list; the one that had the
@@ -2631,6 +2654,43 @@ export function shopView(root) {
 				toast(`${order.code} was not cancelled. ${orderErrorText(err)}`);
 			}
 
+			await loadOrders();
+			publish();
+		});
+	}
+
+	// Undo payment (Eric, 2026-12-10): HOTARU first (store-hardening.sql
+	// v10 undo_payment: the order is cancelled, its cards withdrawn, so they
+	// wait for Publish changes); then the sale logged under the order's ID is
+	// undone in Trades, so the copies are live again. If that fails, the
+	// server's change stands and the toast says so.
+	async function undoPaid(order) {
+		await run(order, async () => {
+			try {
+				await undoPayment(order.code);
+			}
+			catch (err) {
+				toast(`${order.code}: the payment was not undone. ${undoPaymentErrorText(err)}`);
+				await loadOrders();
+
+				return;
+			}
+
+			const refund = `Refund ${formatBrl(order.total)} to ${order.name} by Pix.`;
+			const sale = ((orderDoc && orderDoc.moves) || []).some((move) => move && move.id === order.id && !move.deleted_at);
+
+			try {
+				if (sale) {
+					await undoMove(order.id);
+				}
+
+				toast(`${order.code}: payment undone. ${refund} ${hasCards(order) ? 'The cards are back in your collection, waiting in the Shop for Publish changes.' : ''}`.trim());
+			}
+			catch (err) {
+				toast(`${order.code}: payment undone and the order cancelled, but the sale is still in Trades: undo it there. ${refund} ${errorText(err)}`);
+			}
+
+			await reload();
 			await loadOrders();
 			publish();
 		});
