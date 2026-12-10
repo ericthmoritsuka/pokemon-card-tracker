@@ -15,6 +15,24 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-10 (v159)
+
+- **v159:** keep the caret in Shop prices, and steady checklist defaults. `f588380` `153aa37` `26df7eb` `c11089c`
+  - Fixed: a price suggestion arriving while a price was being typed drew the row again with the
+    caret at the start of the field, so "2,30" became ",302". `patchSuggestions` kept the focus but
+    not the caret; it now restores it as `drawList` does. New test "a suggestion arriving mid-typing
+    keeps the caret where it was" fails without the fix (caret 0) and passes with it.
+  - Changed: the checklist's In sets default ranks series by start date (TCGdex series
+    `releaseDate`), not by newest set, so a catch-all series never takes a place: McDonald's
+    Collection started in 2011 and has a 2024 set. Today's default is unchanged (Mega Evolution,
+    Scarlet & Violet). `defaultSetIds` moved to `js/checklist-print.js` with Node tests.
+  - Tests: shop-publish-browser "a live listing with no picture..." no longer flakes: it ignores
+    the small copy (`.low.webp`), which uploads in the background after the picture.
+  - Checked: binder History on 1,025 pockets and 1,500 copies builds in about 30 ms and its
+    thumbnails load lazily, so no paging is needed.
+  - Suite at concurrency 1 under the course runs' load: 3,066 of 3,071 pass; shop-publish test 7
+    timed out waiting for a picture (23.6 s) and passes alone 5 of 5 in about 4.7 s.
+
 ### 2026-12-09 (v158)
 
 - **v158:** save a checklist as a list, and see a binder's history. `f5180da` `b8b627d` `b29ffe9` `644a510`
