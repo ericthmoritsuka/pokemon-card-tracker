@@ -15,6 +15,24 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-10 (v161)
+
+- **v161:** an unpaid order's receipt wait, Undo payment, and old buyer data deleted. `1a02f1f` `494d90e` `1ae22ba` `4d942ae`
+  - Changed (store script v10, Eric must run `supabase/store-hardening.sql` in Supabase before the Shop uses it): a
+    receipt holds an order for 7 days at most (`release_expired`); marking it paid later still works while the
+    cards are on sale.
+  - Changed: an unpaid order with a receipt no longer says Expired. It shows how long the receipt has waited and
+    when the order lapses, and the longest wait comes first under Unpaid.
+  - Added: Undo payment on a paid order not delivered yet (`undo_payment`): the order is cancelled, its payouts are
+    deleted, the sale leaves Trades, and the cards wait in the Shop for Publish changes. Eric refunds the Pix himself.
+  - Added: a buyer's name, phone, note, and receipt are deleted 180 days after the order is over
+    (`forget_old_buyers`, once a day); the order, its total, and its cards stay.
+  - Tests: `tests/store-hardening-sql-check.sh`, `store-delivery-sql-check.sh`, and
+    `store-address-autodelete-sql-check.sh` pass with the v10 mutation checks (HOLD7, UNDO, BUYERS); their
+    containers now run with `--cpus=2`. Suite at concurrency 1: 213 files, every file passes; scan-auto-holder-browser
+    (a fetch from the test hook after it ended) and scan-browser (a `/tmp/scan-harness-cache` rename race) each failed
+    once in the full run and pass alone.
+
 ### 2026-12-10 (v160)
 
 - **v160:** a responsive checklist, its columns on screen, and several types. `0fd8db3` `128b7c8` `f97457b` `e6425d6` `caeedff`
