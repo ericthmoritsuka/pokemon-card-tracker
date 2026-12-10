@@ -36,6 +36,7 @@ import {
 	rarityTag,
 	refFromParams,
 	showRows,
+	defaultSetIds,
 } from '../js/checklist-print.js';
 import {binderPockets, binderRows, collectionRows, goalCardRows, listRows, pokemonGoalRows, setRows, wishRows} from '../js/checklist-rows.js';
 import {typesMapFrom} from '../js/checklists.js';
@@ -406,5 +407,24 @@ describe('Columns', () => {
 		assert.equal(autoColumns(buildGroups({rows: [card('sv01-100', 'Charizard ex', '100', SV)], show: 'both', sort: 'set'}), {grouped: true}), 4, 'under a set heading the code is not on the line');
 		assert.equal(columnsFor('3', []), 3);
 		assert.equal(columnsFor('auto', buildGroups({rows: pokemonList, show: 'both', sort: 'number'})), 4);
+	});
+});
+
+describe('the In sets default', () => {
+	const serie = (id, started, rank) => ({id, rank, sets: [{id: `${id}1`}, {id: `${id}2`}], started});
+
+	test('takes the two series that started last, not the ones with the newest set', () => {
+		// McDonald's Collection started in 2011 and gets a yearly set, which
+		// may be the newest set of all (checked on TCGdex 2026-12-09).
+		const series = [serie('mc', '2011-06-17', 0), serie('me', '2025-09-25', 1), serie('sv', '2023-03-31', 5), serie('swsh', '2019-11-15', 40)];
+
+		assert.deepEqual(defaultSetIds(series), ['me1', 'me2', 'sv1', 'sv2']);
+	});
+
+	test('puts a series with no start date after the dated ones, and copes with no list', () => {
+		assert.deepEqual(defaultSetIds([serie('x', null, 0), serie('sv', '2023-03-31', 5), serie('swsh', '2019-11-15', 40)]), ['sv1', 'sv2', 'swsh1', 'swsh2']);
+		assert.deepEqual(defaultSetIds([serie('x', null, 3), serie('y', null, 1)]), ['y1', 'y2', 'x1', 'x2']);
+		assert.deepEqual(defaultSetIds([]), []);
+		assert.deepEqual(defaultSetIds(null), []);
 	});
 });

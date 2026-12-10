@@ -569,3 +569,21 @@ export function autoColumns(groups, {grouped = false} = {}) {
 }
 
 export const columnsFor = (choice, groups, options) => (choice === 'auto' ? autoColumns(groups, options) : Number(choice));
+
+// The In sets default (plan section 7): the two series that started last,
+// which today are Mega Evolution and Scarlet & Violet, as ids of the sets in
+// them. series is seriesChoices' list ({started, rank, sets}). It ranks by
+// when a series started (TCGdex's series releaseDate), not by its newest
+// set, because a catch-all series keeps getting new sets: McDonald's
+// Collection started in 2011 and has a 2024 set, so a yearly set released
+// after the newest main set would push Scarlet & Violet out (checked
+// 2026-12-09). A series with no start date ranks after every dated one, by
+// its newest set. No set id is written down here.
+export const DEFAULT_SERIES_COUNT = 2;
+
+export function defaultSetIds(series) {
+	const started = (serie) => (serie.started ? String(serie.started) : '');
+	const ranked = [...(series || [])].sort((a, b) => (started(b) > started(a) ? 1 : started(b) < started(a) ? -1 : (a.rank ?? Infinity) - (b.rank ?? Infinity)));
+
+	return ranked.slice(0, DEFAULT_SERIES_COUNT).flatMap((serie) => (serie.sets || []).map((set) => set.id));
+}

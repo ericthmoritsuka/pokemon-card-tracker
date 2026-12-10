@@ -57,17 +57,14 @@ export async function seriesChoices() {
 	return [...(data || [])].map((serie) => ({
 		id: serie.id,
 		name: serie.name,
+		started: serie.releaseDate || null,
 		rank: Math.min(...(serie.sets || []).map((set) => (typeof set.releaseRank === 'number' ? set.releaseRank : Infinity))),
 		sets: [...(serie.sets || [])].sort((a, b) => (a.releaseRank ?? Infinity) - (b.releaseRank ?? Infinity)).map((set) => ({code: set.code || null, id: set.id, name: set.name, rank: set.releaseRank ?? Infinity})),
 	})).sort((a, b) => a.rank - b.rank);
 }
 
-// The In sets default (plan section 7): the two newest series, which read
-// from the series list are Mega Evolution and Scarlet & Violet, as ids of
-// the sets in them. No set id is written down here.
-export const DEFAULT_SERIES_COUNT = 2;
-
-export const defaultSetIds = (series) => series.slice(0, DEFAULT_SERIES_COUNT).flatMap((serie) => serie.sets.map((set) => set.id));
+// The In sets default lives in js/checklist-print.js, which Node tests.
+export {DEFAULT_SERIES_COUNT, defaultSetIds} from './checklist-print.js';
 
 // ------------------------------------------------------------- reading
 

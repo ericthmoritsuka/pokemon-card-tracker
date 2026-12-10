@@ -178,7 +178,9 @@ How it was built (`js/checklist-save.js` is the pure part, `tests/checklist-save
 ## 7. Settled With Eric (2026-12-09)
 
 1. **Default In sets for the expansion: the newest series,** Mega Evolution and Scarlet & Violet.
-   Eric can tick any series or set, and the choice is kept.
+   Eric can tick any series or set, and the choice is kept. "Newest" means started last (the
+   series releaseDate), so a catch-all series with a recent set, such as McDonald's Collection,
+   never takes a place (`defaultSetIds` in `js/checklist-print.js`, 2026-12-09).
 1. **Two releases.** v156: the screen, every source, Show, the four sorts, the expansion, Print,
    and Copy as text. v158: Save as a list (v157 shipped a binder change in between).
 

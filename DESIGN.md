@@ -5237,9 +5237,11 @@ list, a goal, and the wishlist, which open it with that source picked (`checklis
   Pokémon and Cards headings when both are there), Name, Type (energy headings in the store order,
   then Trainer, Energy, and Type not known; a Pokémon takes its newest card's type), Set (cards under
   set headings, newest first). On Set, each missing Pokémon becomes its cards in the **In sets**
-  chosen, which default to the two newest series read from the series list (Mega Evolution and
-  Scarlet & Violet today; nothing hard-coded), and a Pokémon with no card there goes last under Not
-  in these sets. With Both, an owned Pokémon expands to its cards, owned or not one by one.
+  chosen, which default to the two series that started last, read from the series list (Mega
+  Evolution and Scarlet & Violet today; nothing hard-coded). Ranking by start date, not by newest
+  set, keeps a catch-all series such as McDonald's Collection (2011, with a 2024 set) out. A
+  Pokémon with no card there goes last under Not in these sets. With Both, an owned Pokémon
+  expands to its cards, owned or not one by one.
 - **Energy types** come from their own bulk query, `{ cards { id types category } }`, kept as
   `dextypes:international` in the same cache as the dex map: `{cardId: first energy type, or
   Trainer or Energy by category, or ''}`. It is asked for only on Sort Type (and the dex map query
