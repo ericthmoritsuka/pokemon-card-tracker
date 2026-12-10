@@ -15,6 +15,29 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-10 (v160)
+
+- **v160:** a responsive checklist, its columns on screen, and several types. `0fd8db3` `128b7c8` `f97457b` `e6425d6` `caeedff`
+  - Fixed (Eric, 2026-12-10: "choppy and slow ... nothing indicating that it's loading ... I'm not
+    able to do anything"): every change redrew the whole sheet in one task. Now a change shows
+    "Arranging the list..." with a spinner and dims the old list at once; rows are made off the page
+    in slices of 200 and put on the page in one go; off-screen rows skip layout
+    (`content-visibility: auto`, screen only); Columns only lays the rows out again; the copy text is
+    made on Copy and the Save plan after the rows show. `aria-busy` on the sheet is the done signal.
+  - Measured with the new `tests/checklist-perf-browser.test.mjs` (`CHECKLIST_PERF=1`, 4× CPU,
+    390 × 844, generated 3,000-card catalog): region lists (~300 rows) longest block per tap 0.13 to
+    0.62 s → 0 to 0.08 s; Columns 0.45 to 0.65 s frozen → under 0.11 s; 3,000 rows first response
+    1.7 to 3.4 s → 0.22 to 0.49 s, longest block 1.6 to 3.3 s → 0.34 to 0.64 s.
+  - Fixed (Eric: "adding 3 columns and changing to 4 and 2 ... got stuck in 3"): the screen's column
+    count came from the width alone (3 from 900 px), whatever was chosen. Now it is the choice, as
+    many as fit (1 under 480 px, 2 under 900 px, up to 4), and the note adds "(M fit on this screen)".
+  - Changed (Eric chose 2026-12-10): Sort Type lists a Pokémon row under every energy type its cards
+    come in among the In sets chosen (shown for Type too), each line naming the others
+    (`#006 Charizard · also Darkness`), counted once (`pokemonTypes`, `pokemonTypesIn`).
+  - Suite at concurrency 1: stopped at about 80% by Claude Code for low memory with everything
+    passing but scan-log-browser; the remaining 34 files and scan-log-browser then passed 507 of
+    508, and shop-publish-browser, cancelled at the 300 s file limit under load, passes alone 29/29.
+
 ### 2026-12-10 (v159)
 
 - **v159:** keep the caret in Shop prices, and steady checklist defaults. `f588380` `153aa37` `26df7eb` `c11089c`
