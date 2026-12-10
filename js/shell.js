@@ -541,7 +541,7 @@ async function drawAccount() {
 	}
 
 	account.className = n ? 'account avatar avatar-sprite' : 'account avatar';
-	account.setAttribute('aria-label', `Profile, signed in as ${accountLabel(user.email)}`);
+	account.setAttribute('aria-label', `Profile, signed in as ${accountLabel(user.email)}${backupDueNow ? ', backup due' : ''}`);
 
 	if (n) {
 		const img = h('img', {alt: '', class: 'avatar-img', decoding: 'async', height: 44, src: spriteUrl(n), width: 44});
@@ -555,6 +555,58 @@ async function drawAccount() {
 	else {
 		account.textContent = initialOf(user.email);
 	}
+
+	drawBackupDot();
+}
+
+// The backup reminder (js/backup-view.js; Eric, 2026-12-10): a dot on the
+// avatar, like the Binders tab's, while the last backup is more than 30
+// days old, or there is none and the person has a copy. The time is in the
+// synced settings, so one backup clears it on every phone.
+let backupDueNow = false;
+
+function drawBackupDot() {
+	const account = document.getElementById('account');
+
+	if (!account) {
+		return;
+	}
+
+	let dot = document.getElementById('backup-dot');
+	const show = backupDueNow && Boolean(currentUser()) && !lens;
+
+	if (!show) {
+		if (dot) {
+			dot.remove();
+		}
+
+		return;
+	}
+
+	if (!dot) {
+		dot = h('span', {'aria-hidden': 'true', class: 'tab-dot avatar-dot', id: 'backup-dot'});
+	}
+
+	if (dot.parentNode !== account) {
+		account.append(dot);
+	}
+}
+
+function checkBackup() {
+	import('./backup-view.js')
+		.then(({backupState}) => backupState())
+		.then((state) => {
+			const due = Boolean(state && state.due);
+
+			if (due !== backupDueNow) {
+				backupDueNow = due;
+				drawAccount();
+			}
+			else {
+				drawBackupDot();
+			}
+		})
+		.catch(() => {});
 }
 
 // ------------------------------------------------------------- Shop
@@ -830,6 +882,7 @@ export function startShell() {
 	});
 	onSettings(() => {
 		drawAccount();
+		checkBackup();
 
 		if (members.length) {
 			loadFavorites();
@@ -862,6 +915,7 @@ export function startShell() {
 			binderNewCount = counts.size;
 			drawBindersDot();
 		})).catch(() => {});
+		checkBackup();
 	}, 1000);
 	// A save that lands first knows better than this read.
 	draftCount().then((waiting) => {
