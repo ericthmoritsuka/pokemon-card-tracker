@@ -46,7 +46,7 @@ import {loadDocument, newId, onChange, resolveEntry, updateCardInfo} from '../co
 import {database} from '../idb.js';
 import {onSyncStatus, serverHolds} from '../sync.js';
 
-import {BUCKET_DELETE_GRACE_MS, PHOTO_BUCKET, bucketDeleteState, detailPath, pathOwner, patchedPhotos, photoPath, restoredPhotos} from './model.js';
+import {BUCKET_DELETE_GRACE_MS, PHOTO_BUCKET, bucketDeleteState, detailPath, pathOwner, patchedPhotos, photoPath, photoType, restoredPhotos} from './model.js';
 
 const DB_NAME = 'card-tracker-photos';
 const STORES = ['blobs', 'queue', 'made'];
@@ -191,6 +191,77 @@ async function download(path) {
 	}
 
 	return data;
+}
+
+// The file stored under `key` (a photo id, or detailKey of one) as a Blob:
+// from the phone, else from the bucket at `path` (not kept on the phone).
+// For the backup (js/backup-run.js; Eric, 2026-12-10). Throws when neither
+// has it: offline, signed out, or not uploaded yet from another phone.
+export async function photoFile(key, path) {
+	const local = await localPhoto(key).catch(() => null);
+
+	if (local) {
+		return local;
+	}
+
+	const blob = await download(path);
+
+	if (!blob) {
+		throw new Error(!path ? 'not uploaded yet from the phone that took it' : !navigator.onLine ? 'offline' : 'not signed in');
+	}
+
+	return blob;
+}
+
+// Whether the bucket holds the file at `path`, for a restore that brings a
+// photo back (js/backup-run.js): true when it downloads, and then it is kept
+// on the phone as a visit would keep it; false when the bucket answers
+// without it; null when no one can ask (offline, signed out, no path).
+export async function bucketHas(key, path) {
+	try {
+		const blob = await download(path);
+
+		if (!blob) {
+			return null;
+		}
+
+		await savePhotoLocally(key, blob).catch(() => {});
+
+		return true;
+	}
+	catch {
+		return false;
+	}
+}
+
+// Saves a photo a restore brought back (js/backup-run.js) on the phone and
+// queues its upload, and its detail copy's, through the same queue as a new
+// photo. The card's record already holds the photo, so it is not touched;
+// the photo is remembered as made here, so a sync that drops it from the
+// record puts it back.
+export async function queueRestoredPhoto(record, photo, blob, detailBlob = null) {
+	const doc = await loadDocument();
+
+	await savePhotoLocally(photo.id, blob);
+
+	const withDetail = Boolean(detailBlob && photo.detail);
+
+	if (withDetail) {
+		await savePhotoLocally(detailKey(photo.id), detailBlob);
+	}
+
+	await rememberMade(record, photo).catch(() => {});
+
+	const row = {at: Date.now(), entry_id: record.id, error: null, list: 'card_info', photo_id: photo.id, user_id: doc.user_id || null};
+
+	await idb('queue', 'readwrite', (s) => s.put({...row, op: 'upload', type: blob.type || photoType(photo.path)}, photo.id));
+
+	if (withDetail) {
+		await idb('queue', 'readwrite', (s) => s.put({...row, at: row.at + 1, op: DETAIL_OP, type: detailBlob.type || photo.detail.type}, detailKey(photo.id)));
+	}
+
+	pending.add(photo.id);
+	notify();
 }
 
 // An object URL for the file stored under `key`: from this session, from
