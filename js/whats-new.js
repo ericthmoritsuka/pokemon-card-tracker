@@ -23,6 +23,15 @@ export const RELEASES = [
 	{
 		date: '2026-12-09',
 		items: [
+			'Arrange in a binder: tap it, then a + between any two pockets adds an empty pocket there, such as one for a female Pyroar right after Pyroar. A − on an empty pocket takes it away. Both have Undo.',
+			'Arrange sits beside Both pages, at the top of the binder; tap Done when you finish.',
+			'Undo after removing an empty pocket you had added to a binder from a list now brings it back.',
+		],
+		version: 'v157',
+	},
+	{
+		date: '2026-12-09',
+		items: [
 			'Print a checklist: pick one or more sets, binders, lists, goals, or your wishlist, then see what is missing, owned, or both, in one list.',
 			'Sort it by number, name, type, or set, like the stores file their singles. By set, a missing Pokémon becomes its cards in the newest series, and you can pick other sets.',
 			'A binder pocket waiting for a specific card lists that card; one waiting for any card of a Pokémon lists the Pokémon. A missing Pokémon on your wishlist names the card you want.',
