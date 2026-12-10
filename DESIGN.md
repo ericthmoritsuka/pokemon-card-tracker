@@ -5235,13 +5235,25 @@ list, a goal, and the wishlist, which open it with that source picked (`checklis
   set and is not expanded.
 - **Show** Missing, Owned, or Both. **Sort**: Number (Pokédex order; cards by set then number;
   Pokémon and Cards headings when both are there), Name, Type (energy headings in the store order,
-  then Trainer, Energy, and Type not known; a Pokémon takes its newest card's type), Set (cards under
+  then Trainer, Energy, and Type not known), Set (cards under
   set headings, newest first). On Set, each missing Pokémon becomes its cards in the **In sets**
   chosen, which default to the two series that started last, read from the series list (Mega
   Evolution and Scarlet & Violet today; nothing hard-coded). Ranking by start date, not by newest
   set, keeps a catch-all series such as McDonald's Collection (2011, with a 2024 set) out. A
   Pokémon with no card there goes last under Not in these sets. With Both, an owned Pokémon
   expands to its cards, owned or not one by one.
+- **A Pokémon of several types** (Eric, 2026-12-10, "multiple pokemon have different energies"):
+  on Sort Type a Pokémon row is listed under every energy type its cards come in among the **In
+  sets** chosen (shown for Type too), each line naming the others (`☐ #006 Charizard · also
+  Darkness`), and counted once. Trainer, Energy, and unknown add none; a Pokémon with no card in
+  those sets keeps its newest card's type (`pokemonTypes`, `pokemonTypesIn`).
+- **Responsiveness** (Eric, 2026-12-10: "choppy and slow ... nothing indicating that it's
+  loading"): a change shows "Arranging the list..." with a spinner and dims the old list at once,
+  then works; rows are made off the page in slices of 200 with the screen free between them and
+  put on the page in one go; an off-screen row is not laid out until scrolled near
+  (`content-visibility: auto`, screen only); the copy text is made on Copy and the Save plan after
+  the rows show. The sheet's `aria-busy` stays true until all of it is done.
+  `tests/checklist-perf-browser.test.mjs` (`CHECKLIST_PERF=1`) measures it at 4× CPU.
 - **Energy types** come from their own bulk query, `{ cards { id types category } }`, kept as
   `dextypes:international` in the same cache as the dex map: `{cardId: first energy type, or
   Trainer or Energy by category, or ''}`. It is asked for only on Sort Type (and the dex map query
@@ -5250,9 +5262,11 @@ list, a goal, and the wishlist, which open it with that source picked (`checklis
   Pokémon or card with no type known goes under Type not known and the screen says why.
 - **Columns** Auto, 2, 3, or 4, for the paper. Auto picks four for short Pokémon rows and two for
   long card lines (`autoColumns`). On screen the list is not the paper shrunk: it is the same
-  groups and rows at the app's text size (15 px, a large box), in one column under 480 px, two from
-  there and three from 900 px, in the page's flow (no fixed-height box), with a muted line above it,
-  "Prints on A4 in N columns". Print hides the app with a body class and prints only the sheet,
+  groups and rows at the app's text size (15 px, a large box), in the columns chosen as far as they
+  fit (one under 480 px, at most two under 900 px, up to four above; Eric, 2026-12-10: picking 4
+  or 2 stayed at 3), in the page's flow (no fixed-height box), with a muted line above it, "Prints
+  on A4 in N columns", plus "(M fit on this screen)" when fewer fit. A Columns change only lays the
+  rows out again. Print hides the app with a body class and prints only the sheet,
   after the fonts are ready, the way Print placeholders does, at 10 pt in the columns chosen with
   6 mm of padding. **Copy as text** puts the list on the clipboard (`☐` and `☑`, headings in
   capitals) with the textarea fallback and toast the app uses elsewhere.
