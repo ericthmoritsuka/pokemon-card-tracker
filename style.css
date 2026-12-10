@@ -2615,6 +2615,41 @@ progress {
 	width: 44px;
 }
 
+/* The backup reminder (js/shell.js drawBackupDot): inside the circle, which
+   clips what overflows it. */
+.account.avatar {
+	position: relative;
+}
+
+.avatar-dot {
+	left: auto;
+	right: 6px;
+	top: 6px;
+}
+
+/* Profile's Backup section (js/backup-view.js). */
+.backup-reminder {
+	color: var(--danger);
+	font-weight: 600;
+}
+
+.backup-table {
+	border-collapse: collapse;
+	margin: var(--space-2) 0;
+	width: 100%;
+}
+
+.backup-table th,
+.backup-table td {
+	padding: 2px var(--space-2);
+	text-align: right;
+}
+
+.backup-table tbody th,
+.backup-table thead th:first-child {
+	text-align: left;
+}
+
 .avatar-img {
 	display: block;
 	height: 52px;

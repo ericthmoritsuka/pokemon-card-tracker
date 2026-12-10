@@ -25,6 +25,7 @@ import {
 	signInWithName,
 	signOut,
 } from './auth.js';
+import {backupCard} from './backup-view.js';
 import {heldCopies} from './binders.js';
 import {canShareFiles, exportCollection} from './cards-view.js';
 import {dexLabel, MAX_DEX, nameOf, pokemonNames, spriteUrl, validDex} from './checklists.js';
@@ -681,6 +682,7 @@ export function profileView(root) {
 	drawSession();
 
 	const uploads = uploadsCard();
+	const backup = backupCard();
 	const version = versionLine();
 
 	root.append(
@@ -711,6 +713,7 @@ export function profileView(root) {
 			family
 		),
 		dataCard(),
+		backup.element,
 		bindersCard(),
 		photoSettingsCard(),
 		phoneCard(),
@@ -736,6 +739,7 @@ export function profileView(root) {
 		stopSprite();
 		stopSession();
 		uploads.stop();
+		backup.stop();
 		version.stop();
 
 		if (sessionPanel) {
