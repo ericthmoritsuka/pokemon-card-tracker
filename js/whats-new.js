@@ -21,6 +21,14 @@ import {toast} from './shell.js';
 // Newest first. items are short sentences, three or four per release.
 export const RELEASES = [
 	{
+		date: '2026-12-10',
+		items: [
+			'Shop: a price you are typing no longer jumbles when a suggestion appears mid-typing (2,30 could become ,302).',
+			'Print a checklist: the sets it starts with are always the two newest main series, even when a McDonald\'s or other yearly set comes out later.',
+		],
+		version: 'v159',
+	},
+	{
 		date: '2026-12-09',
 		items: [
 			'Save as a list on Print a checklist: the missing Pokémon become a list of yours that ticks itself as cards arrive, missing cards go to your wishlist, and owned ones become a collection. Undo takes it all back.',
