@@ -15,6 +15,26 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-09 (v156)
+
+- **v156:** print a checklist from several sets, binders, and lists. `aad36b0` `bd3312f` `1bd3f58` `8b0f626` `95b6192` `3dacb8a` `542c175` `278ce90` `50a6b7a` `13483df`
+  - Added: the Checklist screen (`js/checklist-print-view.js`, plan `plans/checklist-print-plan.md`).
+    Sources are sets, binders, Pokémon lists, goals, the wishlist, and collections, several at once
+    and merged by card or Pokémon. Show is Missing, Owned, or Both, and Sort is Number, Name, Type,
+    or Set. Columns are Auto, 2, 3, or 4. It prints (A4 or Letter, or a PDF from the print window)
+    and copies as text. Entry points: Print on the Lists tab, and Print checklist on a set page, a
+    binder, a list or goal, and the wishlist.
+  - A row is as specific as its source's slot (Eric, 2026-12-09). A set gives cards. A binder pocket
+    gives its card, or its Pokémon when it names only a Pokémon, as in a region binder. A missing
+    Pokémon row names any wanted wishlist card of it (`#909 Fuecoco → ...`).
+  - Sort Type uses each card's TCG energy type from a separate bulk query, `dextypes:international`
+    (`js/checklists.js` `internationalTypesMap`, 1.37 MB raw or 97 KB gzipped, refetched after 30
+    days). The dex map is unchanged. Sort Set expands a missing Pokémon into its cards in the In
+    sets choice, which defaults to the two newest series (Mega Evolution, Scarlet & Violet).
+  - On screen the list is readable (15 px rows, 1 to 3 columns by width). Print keeps 10 pt in the
+    chosen columns. A source that exists but could not be read (offline) is kept and marked; only a
+    deleted source is dropped.
+
 ### 2026-12-09 (v155)
 
 - **v155:** add Chinese cards by hand from empty sets and from Add a copy. `2e2f5da` `e4bb9ea` `d9379c1`
