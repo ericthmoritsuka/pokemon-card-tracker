@@ -336,7 +336,10 @@ describe('Shop publishing', () => {
 		await page.waitForFunction(() => !/no picture/.test(document.querySelector('#shop-publish').textContent) && /On HOTARU/.test(document.querySelector('#shop-publish').textContent), null, TIMEOUT);
 		assert.equal(store.listings.get('c-13').image_path, 'tcgdex/pt/tsa/tsa1/150.webp');
 		assert.equal(store.listings.get('c-13').status, 'available');
-		assert.deepEqual(store.uploads, ['tcgdex/pt/tsa/tsa1/150.webp']);
+		// The small copy (js/shop.js lowPicturePath) follows the picture in the
+		// background, so under load it may or may not have landed by now: this
+		// test is about the picture, and the small copy has its own tests.
+		assert.deepEqual(store.uploads.filter((path) => !path.endsWith('.low.webp')), ['tcgdex/pt/tsa/tsa1/150.webp']);
 		assert.deepEqual(asked.filter((path) => path.includes('sets/')), ['/v2/pt/sets/tsa1'], 'one read for the set');
 		assert.equal(asked.includes('/v2/pt/cards/tsa1-150'), false, 'no read of the card once the list has it');
 		assert.deepEqual(errors, []);
