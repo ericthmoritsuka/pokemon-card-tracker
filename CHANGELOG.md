@@ -15,6 +15,20 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-10 (v162)
+
+- **v162:** full backup and restore. `5ddfc3d` `baf7184` `9b13f02` `296a1ec` `706c347` `2eb7149` `a80edf0`
+  - Added: Profile's Backup section saves `card-tracker-backup-<date>.zip` (a store-only ZIP written in JS:
+    `manifest.json`, `document.json` as stored, and every live photo with its detail copy), with progress and
+    Cancel; a photo that cannot be read is listed in `photos_missing` and the backup still completes.
+  - Added: Restore from a backup shows a report per list first, then Merge (the sync's merge, saved as an edit) or
+    Replace everything (tombstones marked `removed_by` restore, the backup's entries restamped newer; card records
+    merged so no photo is deleted), with Undo for 7 days. Photos missing from the phone and the bucket are saved and
+    queued to upload.
+  - Added: `settings.last_backup_at`; a dot on the avatar and a Profile line after 30 days without a backup.
+  - Tests: `tests/zip.test.mjs`, `backup.test.mjs`, `backup-browser.test.mjs`. Suite at concurrency 1 before the
+    bump: 216 files, every file passes (3,102 tests).
+
 ### 2026-12-10 (v161)
 
 - **v161:** an unpaid order's receipt wait, Undo payment, and old buyer data deleted. `1a02f1f` `494d90e` `1ae22ba` `4d942ae`
