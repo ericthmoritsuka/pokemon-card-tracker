@@ -23,6 +23,16 @@ export const RELEASES = [
 	{
 		date: '2026-12-10',
 		items: [
+			'Back up now in Profile saves one file with your whole collection and every photo.',
+			'Restore from a backup shows what it would change first. Merge brings back what is missing and keeps anything you changed since.',
+			'Replace everything makes your collection what it was on the backup\'s day, and you can undo it for 7 days.',
+			'A dot on your picture reminds you when your last backup is more than 30 days old.',
+		],
+		version: 'v162',
+	},
+	{
+		date: '2026-12-10',
+		items: [
 			'An unpaid order with a receipt no longer says Expired: it shows how long the receipt has waited and when the order lapses, and the longest wait comes first under Unpaid.',
 			'A receipt now holds an order for 7 days at most. Marking it paid later still works while the cards are on sale.',
 			'Undo payment on a paid order not delivered yet: the order is cancelled, the sale leaves Trades, and the cards wait in the Shop for Publish changes. You refund the Pix yourself.',
