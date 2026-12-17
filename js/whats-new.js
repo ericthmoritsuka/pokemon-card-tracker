@@ -21,6 +21,16 @@ import {toast} from './shell.js';
 // Newest first. items are short sentences, three or four per release.
 export const RELEASES = [
 	{
+		date: '2026-12-17',
+		items: [
+			'A Chinese copy added by hand from a card\'s page now counts in that card\'s set, with Owned: Any language on.',
+			'A hand-made card you added earlier offers the cards of its set with its name: pick the one it is a print of.',
+			'The card\'s own page links to its hand-made prints.',
+			'New in a binder: under each new main card, Show the old one or Leave it empty takes it back, with Undo.',
+		],
+		version: 'v163',
+	},
+	{
 		date: '2026-12-10',
 		items: [
 			'Back up now in Profile saves one file with your whole collection and every photo.',
