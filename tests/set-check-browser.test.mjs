@@ -168,6 +168,7 @@ describe('Phone check: a set on this phone', () => {
 			'Set',
 			'Copies',
 			'Distinct cards',
+			'Hand-made prints counted',
 			'In Portuguese',
 			'In English',
 			'Cards with an index record',
@@ -186,6 +187,7 @@ describe('Phone check: a set on this phone', () => {
 		assert.equal(shown.Set, 'Test Celebration (tsc1)');
 		assert.equal(shown.Copies, '8', 'the deleted copy and the other set are left out');
 		assert.equal(shown['Distinct cards'], '5');
+		assert.equal(shown['Hand-made prints counted'], '0');
 		assert.equal(shown['In Portuguese'], '4 copies, 3 cards');
 		assert.equal(shown['In English'], '4 copies, 3 cards');
 		assert.equal(shown['Cards with an index record'], '4');

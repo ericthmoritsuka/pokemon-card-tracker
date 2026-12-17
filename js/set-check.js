@@ -8,7 +8,7 @@
 
 import {cardIndex, catalogFor, catalogLanguage, dexPending, indexKey, indexKeysSavedWithoutSet, savedSetList, savedSetRecord, setIdOfCard, viewingLanguage} from './catalog.js';
 import {setsOwnedCount, setsOwnedIn} from './catalog-views.js';
-import {listCards, ownedBySet} from './collection.js';
+import {countedAs, listCards, ownedBySet} from './collection.js';
 import {errorText, h} from './dom.js';
 import {formatCount, plural} from './format.js';
 import {languageLabel, sortLanguages} from './languages.js';
@@ -154,6 +154,13 @@ export async function setCheckRows({catalog, setId}, {now = Date.now()} = {}) {
 		languages.get(entry.language).cards.add(entry.card_id);
 	}
 
+	// Hand-made prints of this set's cards (print_of, 2026-12-17), which the
+	// ring counts though they are no copies of the set.
+	const prints = entries.filter((entry) => {
+		const as = entry.catalog === 'custom' ? countedAs(entry) : entry;
+
+		return as !== entry && as.catalog === catalog && inSet(as, index.get(indexKey(as.catalog, as.card_id)), setId);
+	});
 	const named = [...cards.values()].find((record) => record && record.set_id === setId);
 	const saved = await savedSetRecord(catalogLanguage(catalog), setId).catch(() => null);
 	const name = (listed && listed.name) || recordSetName(named, lang) || (saved && saved.data && saved.data.name) || setId;
@@ -162,6 +169,7 @@ export async function setCheckRows({catalog, setId}, {now = Date.now()} = {}) {
 		['Set', `${name} (${setId})${catalog === 'international' ? '' : `, ${languageLabel(catalogLanguage(catalog))} catalog`}`],
 		['Copies', formatCount(copies)],
 		['Distinct cards', formatCount(cards.size)],
+		['Hand-made prints counted', prints.length ? `${plural(prints.length, 'copy', 'copies')}: ${idList([...new Set(prints.map((entry) => countedAs(entry).card_id))])}` : '0'],
 	];
 
 	for (const code of sortLanguages(languages.keys())) {
