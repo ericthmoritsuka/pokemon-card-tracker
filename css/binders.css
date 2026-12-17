@@ -1588,6 +1588,19 @@ button.atb-binder {
 	margin-top: var(--space-1);
 }
 
+/* A new main card's undo, on its own line under it (Eric, 2026-12-17). */
+.binder-news-undo {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+	margin-top: var(--space-1);
+}
+
+.binder-news-revert {
+	min-height: 44px;
+}
+
 /* A binder's History (js/binder-history-view.js; Eric, 2026-12-09): days
    newest first, a card on each line, and a tap goes to its pocket. */
 .binder-history-intro {

@@ -21,7 +21,7 @@ import {currentUser} from './auth.js';
 import {dropBinderCover, onCoversChange, paintCover, pickCoverImage, sweepCovers} from './binder-cover.js';
 import {presetFor, presetPicker} from './binder-presets.js';
 import {OVERVIEW_QUERY, SIDEWAYS_QUERY, binderSpread, spreadOfPage} from './binder-spread.js';
-import {dropHand, handCopy, openNewsSheet, takeHand} from './binder-hand.js';
+import {dropHand, handCopy, mainUndos, openNewsSheet, takeHand} from './binder-hand.js';
 import {binderAdditions} from './binder-add.js';
 import {binderHistory, historyRoute} from './binder-history.js';
 import {openHistorySheet} from './binder-history-view.js';
@@ -2611,10 +2611,16 @@ function binderScreen(root, source, id, pageParam) {
 		}
 
 		const byId = new Map(doc.cards.map((entry) => [entry.id, entry]));
-		const row = ({entryId, key, page}) => {
+		// Each new main card can be taken back from here (Eric, 2026-12-17).
+		const undos = mainUndos([group], doc, cardOf);
+		const row = ({entryId, key, main, page}) => {
 			const item = (gen.items && gen.items.get(key)) || fallbackItem(key);
 
-			return {name: entryInfo(byId.get(entryId), facts, viewing).shown, where: `${item.kind === 'pokemon' ? `${item.number} ${item.name}` : item.name}, page ${page}`};
+			return {
+				name: entryInfo(byId.get(entryId), facts, viewing).shown,
+				undo: main ? undos.get(`${binderId}|${entryId}`) || null : null,
+				where: `${item.kind === 'pokemon' ? `${item.number} ${item.name}` : item.name}, page ${page}`,
+			};
 		};
 
 		openNewsSheet({

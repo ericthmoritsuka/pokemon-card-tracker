@@ -443,6 +443,43 @@ export function binderAdditions(binders, doc, newEntryIds, {cardOf = () => ({})}
 	return out;
 }
 
+// The copies that fit each pocket of an automatic binder, from the
+// document alone: Map pocket index -> [entry id], for the summary's choice
+// to undo a new main card (Eric, 2026-12-17). cardOf(entry): {dexIds, form},
+// as binderAdditions takes it.
+export function pocketCopies(binder, doc, {cardOf = () => ({})} = {}) {
+	const lens = liveCopy(binder) ? binderLens(binder, doc) : null;
+	const out = new Map();
+
+	if (!lens) {
+		return out;
+	}
+
+	for (const entry of ((doc && doc.cards) || []).filter(liveCopy)) {
+		const index = pocketFor(lens, entry, cardOf(entry) || {});
+
+		if (index >= 0) {
+			out.set(index, [...(out.get(index) || []), entry.id]);
+		}
+	}
+
+	return out;
+}
+
+// What undoing a new main card leaves in its pocket, once that copy is
+// skipped there ("Not this copy here", js/binders.js setPocketSkip), which
+// shows the best copy left, as before it came: 'old' when a copy older than
+// the summary's fits (the one shown before), 'new' when only other new ones
+// do, 'empty' when none. fits: pocketCopies; fresh: the summary's entry ids;
+// doc for the pocket's skips.
+export function undoLeaves(doc, binderId, {entryId, index, key}, fits, fresh) {
+	const pick = ((doc && doc.binder_picks) || []).find((item) => item && item.binder_id === binderId && item.key === key && !item.deleted_at);
+	const skipped = new Set(pick && Array.isArray(pick.skipped) ? pick.skipped : []);
+	const others = (fits.get(index) || []).filter((id) => id !== entryId && !skipped.has(id));
+
+	return others.some((id) => !fresh.has(id)) ? 'old' : others.length ? 'new' : 'empty';
+}
+
 // The "N new" marks (Eric, 2026-12-07): per automatic binder, how many
 // live copies created after its seen_at fall into one of its pockets, Main
 // or Other versions, the same copies its "New in" dialog lists

@@ -188,8 +188,8 @@ describe('new copies in automatic binders', {skip: chromium ? false : 'Playwrigh
 		await page.waitForSelector('#binder-news-sheet[open]', {timeout: 20000});
 		assert.equal(await page.locator('#binder-news-sheet-title').textContent(), 'New in Test binder since you last looked');
 		assert.deepEqual(await page.locator('#binder-news-sheet .binder-news-part').allTextContents(), ['Main', 'Other versions']);
-		assert.deepEqual(await page.locator('#binder-news-sheet [data-kind="main"] li').allTextContents(), ['Test Spark · #025 Pikachu, page 1']);
-		assert.deepEqual(await page.locator('#binder-news-sheet [data-kind="other"] li').allTextContents(), ['Test Ember · #004 Testmon 4, page 1']);
+		assert.deepEqual(await page.locator('#binder-news-sheet [data-kind="main"] li .binder-news-text').allTextContents(), ['Test Spark · #025 Pikachu, page 1']);
+		assert.deepEqual(await page.locator('#binder-news-sheet [data-kind="other"] li .binder-news-text').allTextContents(), ['Test Ember · #004 Testmon 4, page 1']);
 
 		const before = (await storedBinder(page)).seen_at;
 
@@ -248,7 +248,7 @@ describe('new copies in automatic binders', {skip: chromium ? false : 'Playwrigh
 		}, japanese);
 		await page.goto(url('binders/b1'));
 		await page.waitForSelector('#binder-news-sheet[open]', {timeout: 20000});
-		assert.deepEqual(await page.locator('#binder-news-sheet [data-kind="main"] li').allTextContents(), ['Pikachu (ピカチュウ) · #025 Pikachu, page 1']);
+		assert.deepEqual(await page.locator('#binder-news-sheet [data-kind="main"] li .binder-news-text').allTextContents(), ['Pikachu (ピカチュウ) · #025 Pikachu, page 1']);
 		await page.click('#binder-news-sheet-close');
 		await page.waitForFunction(() => [...document.querySelectorAll('#binder-spread .pocket')].some((node) => (node.getAttribute('aria-label') || '').includes('pocket 3: Pikachu: Pikachu (ピカチュウ), Japanese')), null, {timeout: 20000});
 
@@ -277,7 +277,7 @@ describe('new copies in automatic binders', {skip: chromium ? false : 'Playwrigh
 			await context.route('https://api.tcgdex.net/**', fail);
 			await page.goto(url('binders/b1'));
 			await page.waitForSelector('#binder-news-sheet[open]', {timeout: 20000});
-			assert.deepEqual(await page.locator(`#binder-news-sheet [data-kind="${kind}"] li`).allTextContents(), [line]);
+			assert.deepEqual(await page.locator(`#binder-news-sheet [data-kind="${kind}"] li .binder-news-text`).allTextContents(), [line]);
 			assert.equal(await page.locator(`#binder-news-sheet [data-kind="${kind === 'main' ? 'other' : 'main'}"] li`).count(), 0);
 
 			const before = (await storedBinder(page)).seen_at;
@@ -294,6 +294,51 @@ describe('new copies in automatic binders', {skip: chromium ? false : 'Playwrigh
 			await context.close();
 		});
 	}
+
+	// Eric, 2026-12-17: "there should be a way to revert it from there
+	// instead of going through the binder to find the card".
+	test('a new main card is undone from the dialog: the old copy shows again, an empty pocket empties, and Undo brings it back', async () => {
+		const {context, errors, page} = await device();
+
+		await seedLocal(page, docOf(binderOf()));
+		await page.evaluate(async () => {
+			await (await import('/pokemon-card-tracker/js/collection.js')).addCards([{card_id: 'tst1-001', catalog: 'international', language: 'en'}, {card_id: 'tst1-025', catalog: 'international', language: 'en'}]);
+		});
+
+		const fresh = await page.evaluate(async () => Object.fromEntries((await (await import('/pokemon-card-tracker/js/collection.js')).loadDocument()).cards.filter((entry) => entry.created_at > '2026-09-02').map((entry) => [entry.card_id, entry.id])));
+
+		await openBinder(page);
+		await page.waitForSelector('#binder-news-sheet[open]', {timeout: 20000});
+		assert.deepEqual(await page.locator('#binder-news-sheet [data-kind="main"] li .binder-news-text').allTextContents(), ['Test Sprout · #001 Bulbasaur, page 1', 'Test Spark · #025 Pikachu, page 1']);
+		assert.deepEqual(await page.locator('#binder-news-sheet [data-kind="main"] .binder-news-revert').allTextContents(), ['Show the old one', 'Leave it empty']);
+		await page.screenshot({fullPage: true, path: `${process.env.SHOTS || '/tmp'}/binder-news-undo.png`});
+
+		const skipped = (key) => page.evaluate(async (pocket) => (((await (await import('/pokemon-card-tracker/js/collection.js')).loadDocument()).binder_picks || []).find((pick) => pick.id === `b1|${pocket}`) || {}).skipped || [], key);
+
+		// The old Sprout shows again.
+		await page.locator('#binder-news-sheet [data-kind="main"] li').nth(0).locator('.binder-news-revert').click();
+		await page.waitForSelector('#binder-news-sheet .binder-news-back');
+		assert.deepEqual(await skipped('dex:1'), [fresh['tst1-001']]);
+
+		// The empty pocket: undone, then Undo brings the new Spark back.
+		const spark = page.locator('#binder-news-sheet [data-kind="main"] li').nth(1);
+
+		await spark.locator('.binder-news-revert').click();
+		await spark.locator('.binder-news-back').click();
+		await spark.locator('.binder-news-revert').waitFor();
+		assert.deepEqual(await skipped('dex:25'), []);
+
+		await page.click('#binder-news-sheet-close');
+		await page.goto(url('cards'));
+		await openBinder(page);
+		await untilInPage(page, 'the old Sprout shown in its pocket again', async () => {
+			const doc = await (await import('/pokemon-card-tracker/js/collection.js')).loadDocument();
+
+			return doc.binders.find((one) => one.id === 'b1').snapshot.shown['dex:1'] === 'c1';
+		}, {timeout: 20000});
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
 
 	test('adding a copy marks the binder "1 new" and dots the Binders tab without a reload; closing its dialog clears both', async () => {
 		const {context, errors, page} = await device();
@@ -435,7 +480,7 @@ describe('the scanner\'s saved line', {skip: chromium ? false : 'Playwright is n
 		await page.click('#scan-binder-additions');
 		await page.waitForSelector('#binder-additions-sheet[open]');
 		assert.deepEqual(await page.locator('#binder-additions-sheet h3').allTextContents(), ['Favorites']);
-		assert.deepEqual(await page.locator('#binder-additions-sheet [data-kind="main"] li').allTextContents(), ['Card 1 · page 1, pocket 1', 'Card 2 · page 1, pocket 2']);
+		assert.deepEqual(await page.locator('#binder-additions-sheet [data-kind="main"] li .binder-news-text').allTextContents(), ['Card 1 · page 1, pocket 1', 'Card 2 · page 1, pocket 2']);
 		assert.deepEqual(errors, []);
 		await context.close();
 	});

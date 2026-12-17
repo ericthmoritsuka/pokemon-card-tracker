@@ -18,10 +18,10 @@
 // history entry, and its handToken, survive a reload).
 
 import {isLive, loadDocument} from './collection.js';
-import {additionsText, addCopiesToListBinder, copyToShow, handMembersOf, listLanguagesOf, listTarget, outsideTarget, targetText} from './binder-add.js';
+import {additionsText, addCopiesToListBinder, copyToShow, handMembersOf, listLanguagesOf, listTarget, outsideTarget, pocketCopies, targetText, undoLeaves} from './binder-add.js';
 import {cardKey, claimIndex, isGenerated} from './binder-rules.js';
 import {copyForm} from './binder-sources.js';
-import {binderStats, copyClaims, handBinders, liveBinders, placements, sortBinders, stagedOf, undoListAdds} from './binders.js';
+import {binderStats, copyClaims, handBinders, liveBinders, placements, setPocketSkip, sortBinders, stagedOf, undoListAdds} from './binders.js';
 import {cardIndex} from './catalog.js';
 import {paintCover} from './binder-cover.js';
 import {BASE, errorText, go, h, rememberInHistory} from './dom.js';
@@ -325,12 +325,15 @@ export function copyName(entry, index = new Map(), oneLine = null) {
 // opening a binder and the details of an add's summary, so the two read
 // alike. groups: [{binderId, name, main: [{name, where}], other: [...]}];
 // heads: name each binder (several binders), with a link to it. Closing
-// it any way runs onClose once.
+// it any way runs onClose once. A row's undo, {label, run, back}, puts a
+// button on it (mainUndo below): run takes the change back, back redoes it.
 export function openNewsSheet({groups, heads = true, id = 'binder-news-sheet', onClose = null, title}) {
 	const dialog = h('dialog', {'aria-labelledby': `${id}-title`, class: 'sheet binder-news-sheet', id});
 	const rows = (list, kind) => h('ul', {class: 'binder-news-list', 'data-kind': kind}, list.map((row) => h('li', null,
-		h('span', {class: 'binder-news-name'}, row.name),
-		h('span', {class: 'muted binder-news-where'}, ` · ${row.where}`)
+		h('span', {class: 'binder-news-text'},
+			h('span', {class: 'binder-news-name'}, row.name),
+			h('span', {class: 'muted binder-news-where'}, ` · ${row.where}`)),
+		row.undo ? undoControl(row.undo) : null
 	)));
 	const part = (heading, list, kind) => (list.length ? [h('h4', {class: 'binder-news-part'}, heading), rows(list, kind)] : []);
 
@@ -362,6 +365,72 @@ export function openNewsSheet({groups, heads = true, id = 'binder-news-sheet', o
 	return openDialogSheet(dialog);
 }
 
+// A Main row's button and what it says once tapped: Undo there brings the
+// new card back. A failure is said on the row.
+function undoControl({back, label, run}) {
+	const slot = h('span', {class: 'binder-news-undo'});
+	const say = (text) => h('span', {class: 'muted binder-news-done', role: 'status'}, text);
+
+	function act(work, next, failed) {
+		return async (event) => {
+			event.currentTarget.disabled = true;
+
+			try {
+				await work();
+				next();
+			}
+			catch (err) {
+				slot.replaceChildren(say(`${failed} ${errorText(err)}`));
+			}
+		};
+	}
+
+	function ready() {
+		slot.replaceChildren(h('button', {class: 'small binder-news-revert', onclick: act(run, done, 'Not changed.'), type: 'button'}, label));
+	}
+
+	function done() {
+		slot.replaceChildren(say('Done.'), ' ', h('button', {class: 'link-button binder-news-back', onclick: act(back, ready, 'Not undone.'), type: 'button'}, 'Undo'));
+	}
+
+	ready();
+
+	return slot;
+}
+
+// The undo for each Main item of a summary (Eric, 2026-12-17: "there should
+// be a way to revert it from there instead of going through the binder"):
+// the new copy is skipped in its pocket, as Not this copy here does, so the
+// pocket shows the copy it showed before, or its placeholder. Keyed by
+// "<binder id>|<entry id>". doc and cardOf as binderAdditions takes them.
+export function mainUndos(groups, doc, cardOf) {
+	const out = new Map();
+	const fresh = new Set(groups.flatMap((group) => group.items.map((item) => item.entryId)));
+
+	for (const group of groups) {
+		const binder = liveBinders(doc.binders || []).find((item) => item.id === group.binderId);
+		const mains = group.items.filter((item) => item.main);
+
+		if (!binder || !mains.length) {
+			continue;
+		}
+
+		const fits = pocketCopies(binder, doc, {cardOf});
+
+		for (const item of mains) {
+			const leaves = undoLeaves(doc, binder.id, item, fits, fresh);
+
+			out.set(`${binder.id}|${item.entryId}`, {
+				back: () => setPocketSkip(binder.id, item.key, [item.entryId], false),
+				label: leaves === 'old' ? 'Show the old one' : leaves === 'new' ? 'Not this one here' : 'Leave it empty',
+				run: () => setPocketSkip(binder.id, item.key, [item.entryId], true),
+			});
+		}
+	}
+
+	return out;
+}
+
 // The details of an add's summary (js/binder-add.js binderAdditions): the
 // copies named from the document as it is when tapped.
 export async function openAdditions(groups) {
@@ -374,12 +443,23 @@ export async function openAdditions(groups) {
 		await new Promise((resolve) => loadedSpeciesNames(resolve));
 	}
 
-	const row = (item) => ({name: byId.has(item.entryId) ? copyName(byId.get(item.entryId), index, oneLineName) : 'A copy since removed', where: `page ${item.page}, pocket ${item.position}`});
+	const cardOf = (entry) => {
+		const record = index.get(`${entry.catalog || 'international'}|${entry.card_id}`);
+		const dexIds = (record && record.dex_ids) || [];
+
+		return {dexIds, form: copyForm(entry, index, dexIds.length ? dexIds : null)};
+	};
+	const undos = mainUndos(groups, doc, cardOf);
+	const row = (item, binderId) => ({
+		name: byId.has(item.entryId) ? copyName(byId.get(item.entryId), index, oneLineName) : 'A copy since removed',
+		undo: byId.has(item.entryId) ? undos.get(`${binderId}|${item.entryId}`) || null : null,
+		where: `page ${item.page}, pocket ${item.position}`,
+	});
 
 	return openNewsSheet({
 		groups: groups.map((group) => ({
 			binderId: group.binderId,
-			main: group.items.filter((item) => item.main).map(row),
+			main: group.items.filter((item) => item.main).map((item) => row(item, group.binderId)),
 			name: group.name,
 			other: group.items.filter((item) => !item.main).map(row),
 		})),
