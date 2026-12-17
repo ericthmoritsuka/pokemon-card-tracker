@@ -5436,6 +5436,25 @@ bar is in `css/binders.css`, the buttons in `css/binder-spread.css`.
 "That pocket has changed since" and did nothing, because the edit it left (`none`) was read through
 `listEditsOf`, which leaves taken-away edits out; `undoListEdit` reads `listEditEntries` now.
 
+### Sell From a Card's Page (Eric, 2026-12-17)
+
+Eric: "there should also be a way to add a card to the store right from the card page." Edit copy's
+For sale switch could already mark a copy, but it sat behind a copy row, and the listing waited for
+Publish changes in the Shop. **Sell** now sits in the copies' head beside Add a copy and Consign, for
+the shop's owner only (`shopOwnerKnown`, as Consign), on a card with copies. Its sheet
+(`js/sell-sheet.js`) names each Shop row the card's copies make (language and finish, with the copy
+count and For sale at R$ X, For sale with no price yet, or Not for sale; a choice when there are
+several), and takes the price, which is required. **Put on HOTARU** marks one copy For sale when none
+of the row is offered, by the Shop's Sell a card I own rule (a loose copy before one in a binder,
+not a favorite, newest first; `js/shop.js sellCopy`), saves the price on every copy of the row as
+the Shop does (`sellPatches`), and opens the Shop. The Shop publishes that row as Publish changes
+would for it alone, so the sync wait, the open orders read, and the listing invariant all still run,
+shows All for that visit (Unpriced would hide it), and outlines the row. The request
+(`js/shop-owner.js setSellPublish`) lasts two minutes on the tab, because the Shop draws again as
+the account settles: every drawing shows the row, and only the first publishes. Nothing is
+published from the card page itself, and the price is not suggested there: the page's own prices
+sit above the sheet.
+
 ### Undo a New Main Card From the Summary (Eric, 2026-12-17)
 
 Eric: "there should also be a way to revert automatically added cards right from the

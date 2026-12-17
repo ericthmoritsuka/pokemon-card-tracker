@@ -317,6 +317,7 @@ const SHELL = [
 	'js/shop-kits.js',
 	'js/kits.js',
 	'js/shop-consignment.js',
+	'js/sell-sheet.js',
 	'js/consignment.js',
 	'js/pix.js',
 	'vendor/qrcode-generator-1.4.4.min.js',

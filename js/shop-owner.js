@@ -191,3 +191,57 @@ export function setShopTab(tab) {
 		// Not kept: the Shop opens on Prices.
 	}
 }
+
+// Sell from a card's page (js/sell-sheet.js, Eric, 2026-12-17): the Shop
+// row (js/shop.js shopKey) the card page just put on sale, which the Shop
+// publishes as it opens, as Publish changes would for that row alone, and
+// shows. The Shop draws again as the account settles (shopAccountViews), so
+// the request stays for SELL_WINDOW_MS, every drawing shows the row, and
+// only the first publishes it. Kept on this tab only.
+const SELL_PUBLISH_KEY = 'cardTracker.sellPublish';
+export const SELL_WINDOW_MS = 2 * 60 * 1000;
+
+const writeSell = (value) => {
+	try {
+		if (value) {
+			sessionStorage.setItem(SELL_PUBLISH_KEY, JSON.stringify(value));
+		}
+		else {
+			sessionStorage.removeItem(SELL_PUBLISH_KEY);
+		}
+	}
+	catch {
+		// Not kept: the Shop opens as usual, and Publish changes lists it.
+	}
+};
+
+export const setSellPublish = (key, now = Date.now()) => writeSell({at: now, key, published: false});
+
+// {key, published}, or null when there is none or it is too old (then
+// dropped).
+export function sellRequest(now = Date.now()) {
+	let value = null;
+
+	try {
+		value = JSON.parse(sessionStorage.getItem(SELL_PUBLISH_KEY) || 'null');
+	}
+	catch {
+		value = null;
+	}
+
+	if (!value || typeof value.key !== 'string' || !(now - Number(value.at) < SELL_WINDOW_MS)) {
+		writeSell(null);
+
+		return null;
+	}
+
+	return {key: value.key, published: value.published === true};
+}
+
+export function markSellPublished() {
+	const value = sellRequest();
+
+	if (value) {
+		writeSell({...value, at: Date.now(), published: true});
+	}
+}

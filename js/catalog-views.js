@@ -1986,6 +1986,37 @@ export function cardView(root, {lang, cardId}) {
 		return slot;
 	}
 
+	// Sell on HOTARU (js/sell-sheet.js; Eric, 2026-12-17), beside Add a copy
+	// and Consign: the shop's owner only, and only for a card with copies.
+	function sellButton(card, live, variants) {
+		const slot = h('span', {class: 'copy-sell-slot', style: 'display: contents'});
+		const show = (owner) => {
+			if (owner !== true || !alive || slot.firstChild) {
+				return;
+			}
+
+			slot.append(h('button', {class: 'small copy-sell', id: 'copy-sell', onclick: () => {
+				import('./sell-sheet.js')
+					.then((sell) => sell.openSellSheet({
+						entries: live,
+						finishName: (entry) => finishName(entry, variants),
+						name: mainName(shownNames(card)),
+					}))
+					.catch((err) => toast(`Sell did not open. ${errorText(err)}`));
+			}, type: 'button'}, 'Sell'));
+		};
+		const known = shopOwnerKnown();
+
+		if (known === true) {
+			queueMicrotask(() => show(true));
+		}
+		else if (known === null) {
+			checkShopOwner().then(show).catch(() => {});
+		}
+
+		return slot;
+	}
+
 	// A Chinese copy of a card on an international, Japanese, or Korean page:
 	// those catalogs take no Chinese copies (js/languages.js
 	// copyLanguageCodes), and TCGdex lacks many Chinese sets (the 30th
@@ -2304,6 +2335,7 @@ export function cardView(root, {lang, cardId}) {
 				titleBlock(h('h3', {id: 'copies-title'}, `${whose()} copies (${live.length})`), checkLink(live)),
 				favoriteControl(live),
 				readOnly ? null : addButton(card, variants),
+				readOnly ? null : sellButton(card, live, variants),
 				readOnly ? null : consignButton(card, variants)
 			),
 			h('ul', {class: readOnly ? 'variants copy-rows' : 'variants copy-rows editable'}, [...groups.values()].map((group) =>

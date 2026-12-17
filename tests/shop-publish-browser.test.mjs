@@ -900,6 +900,42 @@ describe('Shop publishing', () => {
 		await context.close();
 	});
 
+	// Eric, 2026-12-17: "there should also be a way to add a card to the
+	// store right from the card page".
+	test('Sell on a card page marks its last copy, saves the price, and the Shop publishes it as it opens', async () => {
+		const {context, errors, page, store} = await ownerPhone();
+
+		await page.goto(`${server.origin}${BASE}cards/en/tsa1-001`);
+		await page.locator('#copy-sell').waitFor(TIMEOUT);
+		await page.click('#copy-sell');
+		await page.locator('#sell-sheet[open]').waitFor(TIMEOUT);
+		assert.match(plain(await page.locator('#sell-one').textContent()), /1 copy · Not for sale$/);
+		assert.match(plain(await page.locator('#sell-hint').textContent()), /One copy is marked For sale, even your last one\./);
+
+		// No price, no sale.
+		await page.click('#sell-save');
+		assert.equal(plain(await page.locator('#sell-error').textContent()), 'Type the price it sells for.');
+		await page.fill('#sell-price', '4,50');
+		await page.waitForTimeout(300);
+		await page.screenshot({path: `${SHOTS}/card-sell-sheet.png`});
+		await page.click('#sell-save');
+		await page.waitForFunction(() => location.pathname.endsWith('/shop'), null, TIMEOUT);
+		await waitFor(() => store.listings.get('c-01') && store.listings.get('c-01').status === 'available', 20000);
+		assert.equal(store.listings.get('c-01').price_brl, 4.5);
+		await page.locator('.shop-row-asked').waitFor(TIMEOUT);
+		assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('cardTracker.sellPublish')).published), true, 'published once, however often the Shop draws');
+		await page.screenshot({path: `${SHOTS}/card-sell-shop.png`});
+
+		// Back on the card page, the sheet says it is for sale, at its price.
+		await page.goto(`${server.origin}${BASE}cards/en/tsa1-001`);
+		await page.click('#copy-sell');
+		await page.locator('#sell-sheet[open]').waitFor(TIMEOUT);
+		assert.match(plain(await page.locator('#sell-one').textContent()), /For sale at R\$ 4,50$/);
+		assert.equal(await page.inputValue('#sell-price'), '4,50');
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
 	test('Add and sell ticks For sale in the next Add a copy sheet, with its price, and the copy goes on HOTARU', async () => {
 		const {context, errors, page, store} = await ownerPhone();
 

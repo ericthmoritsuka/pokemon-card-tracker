@@ -747,3 +747,58 @@ export function lowFillGate() {
 		},
 	};
 }
+
+// ------------------------------------------------- sell from a card's page
+
+// A card's page sells it on HOTARU (Eric, 2026-12-17: "there should also be
+// a way to add a card to the store right from the card page"). The choices:
+// its live copies by Shop row (card, language, finish), each with its
+// copies, the ones offered now (the Shop's listed), and its price. groups:
+// shopGroups over the whole collection, so spares and marks read as the
+// Shop reads them.
+export function sellChoices(entries, groups) {
+	const byKey = new Map();
+
+	for (const entry of (entries || []).filter((one) => one && isLive(one))) {
+		const key = shopKey({...entry, catalog: entry.catalog || 'international'});
+
+		if (!byKey.has(key)) {
+			byKey.set(key, {copies: [], key, language: entry.language});
+		}
+
+		byKey.get(key).copies.push(entry);
+	}
+
+	return [...byKey.values()].map((choice) => {
+		const group = (groups || []).find((one) => one.key === choice.key) || null;
+		const listed = group ? listedOf(group) : [];
+
+		return {
+			...choice,
+			listed,
+			price: group ? group.price : choice.copies.map(salePrice).find((value) => value !== null) ?? null,
+		};
+	});
+}
+
+// The copy that goes on sale when none of a choice's is offered: as the
+// Shop's Sell a card I own picks it, a loose copy before one in a binder,
+// not a favorite before one, the newest first. held: Set of copy ids in
+// binders.
+export function sellCopy(choice, held = new Set()) {
+	return [...choice.copies].sort((a, b) => Number(held.has(a.id)) - Number(held.has(b.id))
+		|| Number(a.is_favorite === true) - Number(b.is_favorite === true)
+		|| String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
+}
+
+// The patches that put a choice on HOTARU at price: one copy marked For
+// sale when none is offered, and the price on every copy of the row, as
+// the Shop saves it. {patches, copy}: copy, the one marked, or null.
+export function sellPatches(choice, price, held = new Set()) {
+	const copy = choice.listed.length ? null : sellCopy(choice, held);
+
+	return {
+		copy,
+		patches: [...(copy ? forSalePatches([copy], true) : []), ...pricePatches([{copies: choice.copies}], price)],
+	};
+}

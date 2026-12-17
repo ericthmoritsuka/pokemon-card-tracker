@@ -48,7 +48,7 @@ import {consignmentSection} from './shop-consignment.js';
 import {deliveryNode} from './shop-delivery.js';
 import {kitsSection, listSealed, openKitSheet, orderItemsNode} from './shop-kits.js';
 import {alertsOn, NEW_ORDERS_EVENT, notifyPermission, turnOff, turnOn} from './order-alerts.js';
-import {checkShopOwner, onShopOwner, setAddAndSell, setConsignPick, setShopTab, SHOP_TABS, shopOwnerKnown, shopTab} from './shop-owner.js';
+import {checkShopOwner, onShopOwner, setAddAndSell, setConsignPick, setShopTab, SHOP_TABS, markSellPublished, sellRequest, shopOwnerKnown, shopTab} from './shop-owner.js';
 import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 import {announceOrders, cancelOrder, DELIVERED_DAYS, deliveredErrorText, deliveredOrders, forgetAddress, forgetOldBuyers, keepOrderChecks, markDelivered, markPaid, openOrders, ORDER_CHECKS_EVENT, orderChecks, orderErrorText, receiptLink, setOrderCheck, syncOrderChecks, undoPayment, undoPaymentErrorText, unsavedChecks} from './store-orders.js';
 import {PROBLEM_TEXT, keptByChoice, listingProblems} from './listing-invariant.js';
@@ -156,6 +156,18 @@ export function shopView(root) {
 	// is unpriced, else on All (design review F3).
 	let showChosen = readShow() !== null;
 	let show = readShow() || 'unpriced';
+	// A row a card's page just put on sale (js/sell-sheet.js), published once
+	// the Shop has read everything, as Publish changes would for it alone.
+	// It is priced, so Unpriced would hide it: this visit shows All.
+	const sellAsking = sellRequest();
+	const sellAsked = sellAsking ? sellAsking.key : null;
+
+	if (sellAsked && show === 'unpriced') {
+		show = 'all';
+		// This visit only (not kept), and the opening's own choice of filter
+		// (reload) leaves it.
+		showChosen = true;
+	}
 	// True once the pass that reads missing records has ended.
 	let filled = false;
 	let query = '';
@@ -916,7 +928,7 @@ export function shopView(root) {
 			element.classList.toggle('shop-picked', event.target.checked);
 			drawBulk(shown());
 		}, type: 'checkbox'});
-		const element = h('li', {class: `card shop-row${group.price === null ? ' shop-unpriced' : ''}${dirty ? ' shop-dirty' : ''}${selected.has(group.key) ? ' shop-picked' : ''}`, 'data-key': group.key, id},
+		const element = h('li', {class: `card shop-row${group.price === null ? ' shop-unpriced' : ''}${dirty ? ' shop-dirty' : ''}${selected.has(group.key) ? ' shop-picked' : ''}${group.key === sellAsked ? ' shop-row-asked' : ''}`, 'data-key': group.key, id},
 			pick,
 			artNode(group),
 			h('div', {class: 'shop-body'},
@@ -3063,7 +3075,24 @@ export function shopView(root) {
 		}
 
 		if (alive) {
-			publish();
+			const asked = sellAsked ? groups.find((group) => group.key === sellAsked) : null;
+
+			if (asked && asked.price !== null && asked.listed.length && !sellAsking.published) {
+				markSellPublished();
+				publish({explicit: true, only: new Set(asked.listed.map((entry) => entry.id))});
+			}
+			else {
+				publish();
+			}
+
+			// Marked as it is drawn (row), so the list's redraws keep it.
+			const row = asked ? rows.get(asked.key) : null;
+
+			if (row) {
+				row.classList.add('shop-row-asked');
+				row.scrollIntoView({block: 'center'});
+			}
+
 			loadOrders();
 			await fillRecords();
 		}
