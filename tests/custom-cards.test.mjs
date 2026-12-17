@@ -22,9 +22,14 @@ import {
 	linkCatalogs,
 	linkPatches,
 	newCustomCardId,
+	printCandidates,
+	printOf,
+	printPatches,
+	printsOfCard,
 	sameNumber,
+	withHandPrints,
 } from '../js/custom-card.js';
-import {planOwnImport} from '../js/collection.js';
+import {countedAs, ownedBySetOf, planOwnImport} from '../js/collection.js';
 import {parseOwnCsv} from '../js/monprice.js';
 
 const FORM = {language: 'ko', name: '테스트 에너지', number: '012', setCode: 'M6', setName: '테스트 세트'};
@@ -168,7 +173,7 @@ describe('linking to a catalog card that appears later', () => {
 		const patches = linkPatches(entries, {cardId: 'M6-012', catalog: 'ja'});
 
 		assert.deepEqual(patches.map((item) => item.id), entries.map((entry) => entry.id));
-		assert.deepEqual(patches[0].patch, {card_id: 'M6-012', catalog: 'ja', fallback: true, number_local: null, set_code: null, variant_id: null});
+		assert.deepEqual(patches[0].patch, {card_id: 'M6-012', catalog: 'ja', fallback: true, number_local: null, print_of: null, set_code: null, variant_id: null});
 		assert.equal('name_local' in patches[0].patch, false, 'the names stay as the source gave them');
 
 		const [pt] = live(customEntries({language: 'pt', name: 'Energia', number: '9', setCode: 'MEE'}));
@@ -198,5 +203,82 @@ describe('hand-made cards in the own CSV', () => {
 		assert.equal(cards[0].id, id);
 		assert.equal(cards[0].catalog, CUSTOM);
 		assert.equal(cards[0].created_at, '2026-10-03T10:00:00.000Z');
+	});
+});
+
+// Eric, 2026-12-17: his Chinese Fuecoco ex, added by hand from the 30th
+// Celebration card, did not show as owned in the set.
+describe('a hand-made print of a catalog card', () => {
+	const HAND = `hand_${'c'.repeat(32)}`;
+	const print = (extra = {}) => ({card_id: HAND, catalog: CUSTOM, id: 'p1', language: 'zh-cn', name_local: 'Fuecoco ex', print_of: 'international|30th-147', ...extra});
+
+	test('printOf reads print_of only on a hand-made copy, and never a hand-made target', () => {
+		assert.deepEqual(printOf(print()), {cardId: '30th-147', catalog: 'international'});
+		assert.equal(printOf({...print(), catalog: 'international'}), null);
+		assert.equal(printOf(print({print_of: null})), null);
+		assert.equal(printOf(print({print_of: 'nonsense'})), null);
+		assert.equal(printOf(print({print_of: `custom|${HAND}`})), null);
+		assert.deepEqual(countedAs(print()), {card_id: '30th-147', catalog: 'international'});
+		assert.equal(countedAs(print({print_of: null})).card_id, HAND);
+	});
+
+	test('a new card carries printOf; a form without it leaves it alone; linking clears it', () => {
+		const [entry] = customEntries({language: 'zh-cn', name: 'Fuecoco ex', printOf: 'international|30th-147', setName: '30th Celebration'});
+
+		assert.equal(entry.print_of, 'international|30th-147');
+		assert.equal('print_of' in customEntries({language: 'zh-cn', name: 'Fuecoco ex'})[0], false);
+		assert.deepEqual(editPatches([{...entry, id: 'a'}], {name: 'Fuecoco ex', setName: '30th Celebration'}), []);
+		assert.equal(customCard([{...entry, id: 'a'}], entry.card_id).printOf.cardId, '30th-147');
+		assert.equal(linkPatches([{...entry, id: 'a'}], {cardId: 'x-1', catalog: 'international'})[0].patch.print_of, null);
+	});
+
+	test('withHandPrints counts it on its card, in its language, apart from the card\'s own copies', () => {
+		const own = {byLanguage: new Map([['pt', 1]]), entries: [{id: 'o1'}], total: 1};
+		const owned = new Map([['30th-015', own]]);
+		const out = withHandPrints(owned, [
+			print(),
+			print({id: 'p2', print_of: 'international|30th-015'}),
+			print({deleted_at: '2026-12-17T00:00:00Z', id: 'p3'}),
+			print({id: 'p4', print_of: 'ja|SV1-001'}),
+		], 'international');
+
+		assert.equal(out.get('30th-147').total, 1);
+		assert.deepEqual([...out.get('30th-147').byLanguage], [['zh-cn', 1]]);
+		assert.deepEqual(out.get('30th-147').entries, []);
+		assert.equal(out.get('30th-015').total, 2);
+		assert.deepEqual(out.get('30th-015').entries, [{id: 'o1'}]);
+		assert.equal(own.total, 1, 'the item given is not changed');
+		assert.equal(out.has('SV1-001'), false);
+	});
+
+	test('ownedBySetOf counts it under the card\'s set; an unlinked hand-made card counts nowhere', () => {
+		const sets = ownedBySetOf([print(), print({id: 'p2', print_of: null})], new Map());
+
+		assert.deepEqual([...sets.keys()], ['international|30th']);
+		assert.deepEqual([...sets.get('international|30th').get('30th-147')], ['zh-cn']);
+	});
+
+	test('printsOfCard, printCandidates, and printPatches', () => {
+		assert.deepEqual(printsOfCard([print(), print({id: 'p2'})], 'international', '30th-147'), [{cardId: HAND, count: 2, language: 'zh-cn', name: 'Fuecoco ex'}]);
+		assert.deepEqual(printsOfCard([print()], 'international', '30th-015'), []);
+
+		const set = {cards: [{id: '30th-015', localId: '015', name: 'Fuecoco ex'}, {id: '30th-016', localId: '016', name: 'Crocalor'}, {id: '30th-147', localId: '147', name: 'Fuecoco  EX'}]};
+
+		assert.deepEqual(printCandidates(set, 'fuecoco ex').map((card) => card.id), ['30th-015', '30th-147']);
+		assert.deepEqual(printCandidates(set, ''), []);
+
+		assert.deepEqual(printPatches([print({print_of: null}), print({id: 'p2'})], {cardId: '30th-147', catalog: 'international'}), [{id: 'p1', patch: {print_of: 'international|30th-147'}}]);
+		assert.deepEqual(printPatches([print()], null), [{id: 'p1', patch: {print_of: null}}]);
+	});
+
+	test('the app\'s own CSV gives print_of back on a hand-made row only', () => {
+		const header = 'entry_id;card_id;catalog;set_id;set;number;name;language;variant_id;finish;finish_matched;language_source;created_at;updated_at;print_of';
+		const at = '2026-12-17T10:00:00.000Z';
+		const hand = `11111111-2222-4333-8444-555555555555;${HAND};custom;;30th Celebration;;"Fuecoco ex";ZH-CN;;;No;manual;${at};${at};international|30th-147`;
+		const catalogRow = `11111111-2222-4333-8444-666666666666;30th-015;international;30th;30th Celebration;015;"Fuecoco ex";PT;;;No;manual;${at};${at};international|30th-147`;
+		const {errors, rows} = parseOwnCsv(`\ufeff${header}\r\n${hand}\r\n${catalogRow}\r\n`);
+
+		assert.deepEqual(errors, []);
+		assert.deepEqual(rows.map((row) => row.print_of), ['international|30th-147', null]);
 	});
 });

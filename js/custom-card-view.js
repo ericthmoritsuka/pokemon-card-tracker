@@ -9,9 +9,13 @@
 // Liga, US, or EU price, since there is no catalog record to price; a Liga
 // price typed on a copy still shows on its row. Edit card and Remove card
 // change every copy at once. When the catalog later lists a card with the
-// same set and number, the page offers to link the copies to it.
+// same set and number, the page offers to link the copies to it. Otherwise,
+// when an international set has the card's set name and a card with its
+// name, the page offers to count it in that set as that card (print_of,
+// js/custom-card.js): a Chinese 30th Celebration Fuecoco ex counts as 015 or
+// the SIR 147, whichever the person picks (2026-12-17).
 
-import {catalogLanguage, languageLabel, setDetail, setList} from './catalog.js';
+import {cardImage, catalogLanguage, languageLabel, setDetail, setList} from './catalog.js';
 import {recordOf, recordsOfCard} from './card-info.js';
 import {cardInfoList, listCards, moveCardInfo, onChange, updateCards} from './collection.js';
 import {addCopies} from './placeholder-fill.js';
@@ -38,7 +42,7 @@ import {
 	toastAdded,
 } from './copy-sheet.js';
 import {dexLabel, speciesNames, validDex} from './checklists.js';
-import {CUSTOM, customCard, customEntries, customRoute, editPatches, findCatalogCard, findSet, linkLookups, linkPatches, NAME_MAX, newCustomCardId, NUMBER_MAX, SET_MAX} from './custom-card.js';
+import {CUSTOM, customCard, customEntries, customRoute, editPatches, findCatalogCard, findSet, linkLookups, linkPatches, NAME_MAX, newCustomCardId, NUMBER_MAX, printCandidates, printPatches, SET_MAX} from './custom-card.js';
 import {dexFromNames} from './names.js';
 import {BASE, backWords, errorText, go, h} from './dom.js';
 import {memberDocumentKept, whenMemberName} from './family.js';
@@ -326,6 +330,9 @@ export function openCustomCardSheet({card = null, onSaved = null, openPage = tru
 			// or wish yet, so this only keeps the paths alike.
 			const result = await addCopies(customEntries({
 				...typed,
+				// The catalog card it was added from (Chinese copy? on a card
+				// page), so that card's set counts it.
+				printOf: prefill.printOf || undefined,
 				cardId,
 				condition: condition.value || null,
 				count: n,
@@ -394,12 +401,19 @@ export function customCardView(root, {cardId}) {
 	let card = null;
 	let match = null;
 	let matchAsked = false;
+	// The set the card could count in, {lang, set, cards}, once read; and
+	// whether the choice of card is open.
+	let printChoice = null;
+	let printAsked = false;
+	let printRead = false;
+	let printOpen = false;
 	const member = lensMember();
 	const readOnly = Boolean(member);
 	let photos = cardPhotos({cardId, catalog: CUSTOM, entries: member ? [] : null, readOnly, records: member ? [] : null});
 	const body = h('div', {class: 'card-detail custom-detail', id: 'custom-detail'});
 	const copies = h('section', {'aria-labelledby': 'copies-title', class: 'copies'});
 	const linkSlot = h('div', {id: 'custom-link-slot'});
+	const printSlot = h('div', {id: 'custom-print-slot'});
 
 	const whose = () => (member ? `${member.name || 'Family member'}'s` : 'Your');
 
@@ -464,7 +478,7 @@ export function customCardView(root, {cardId}) {
 	const extra = () => {
 		const first = card.entries[0];
 
-		return {name_local: first.name_local, number_local: first.number_local || null, set_code: first.set_code || null, set_name_local: first.set_name_local || null};
+		return {name_local: first.name_local, number_local: first.number_local || null, print_of: first.print_of || null, set_code: first.set_code || null, set_name_local: first.set_name_local || null};
 	};
 
 	function addButton() {
@@ -539,6 +553,7 @@ export function customCardView(root, {cardId}) {
 
 		if (alive) {
 			drawLink();
+			drawPrint();
 		}
 	}
 
@@ -584,6 +599,140 @@ export function customCardView(root, {cardId}) {
 		));
 	}
 
+	// The set this card could count in, and its cards with this card's name:
+	// the set named as the card's set code or set name, read in English and
+	// then in the app's other languages, the first with a card of that name.
+	// Asked once per visit, cache first.
+	async function checkPrint() {
+		if (printAsked || !card) {
+			return;
+		}
+
+		printAsked = true;
+
+		if (!card.setName && !card.setCode) {
+			printRead = true;
+			drawPrint();
+
+			return;
+		}
+
+		for (const lang of ['en', 'pt']) {
+			try {
+				const sets = ((await setList(lang)).data || []).flatMap((serie) => serie.sets || []);
+				const found = findSet(sets, card);
+
+				if (!found) {
+					continue;
+				}
+
+				const {data: set} = await setDetail(lang, found.id);
+				const cards = printCandidates(set, card.name);
+
+				if (cards.length) {
+					printChoice = {cards, lang, set};
+					break;
+				}
+			}
+			catch {
+				// That language's sets could not be read; try the next.
+			}
+		}
+
+		printRead = true;
+
+		if (alive) {
+			drawPrint();
+		}
+	}
+
+	async function savePrint(print, button) {
+		if (button) {
+			button.disabled = true;
+		}
+
+		try {
+			const patches = printPatches(card.entries, print);
+
+			if (patches.length) {
+				await updateCards(patches);
+			}
+
+			printOpen = false;
+			toast(print ? 'It counts in the set now.' : 'It no longer counts in the set.');
+		}
+		catch (err) {
+			if (button) {
+				button.disabled = false;
+			}
+
+			toast(`Not saved. ${errorText(err)}`);
+		}
+	}
+
+	// Which card of the set this one counts as, or the choice of one. Shown
+	// only when the catalog has no card to link it to (the link offer).
+	function drawPrint() {
+		// Nothing until the set is read, so the card's number shows rather
+		// than its ID flashing first.
+		if (!card || match || !printRead) {
+			printSlot.replaceChildren();
+
+			return;
+		}
+
+		const linked = card.printOf;
+		const choice = printChoice && printChoice.set.id && printChoice.cards;
+		const linkedCard = linked && choice ? choice.find((item) => item.id === linked.cardId) : null;
+		const setName = (printChoice && printChoice.set.name) || card.setName || '';
+
+		if (linked && !printOpen) {
+			const lang = (printChoice && printChoice.lang) || 'en';
+			const label = linkedCard ? `#${linkedCard.localId} ${linkedCard.name}` : linked.cardId;
+
+			printSlot.replaceChildren(h('div', {class: 'notice custom-print', id: 'custom-print', role: 'status'},
+				h('p', null, 'Counts in ', setName || 'its set', ' as ',
+					h('a', {'data-link': 'cards', href: `${BASE}cards/${encodeURIComponent(lang)}/${encodeURIComponent(linked.cardId)}`, id: 'custom-print-card'}, label),
+					'.'),
+				readOnly ? null : h('div', {class: 'custom-actions'},
+					choice && choice.length > 1 ? h('button', {class: 'small', id: 'custom-print-change', onclick: () => {
+						printOpen = true;
+						drawPrint();
+					}, type: 'button'}, 'Change') : null,
+					h('button', {class: 'small', id: 'custom-print-stop', onclick: (event) => savePrint(null, event.currentTarget), type: 'button'}, 'Stop counting it')
+				)
+			));
+
+			return;
+		}
+
+		if (readOnly || !choice) {
+			printSlot.replaceChildren();
+
+			return;
+		}
+
+		printSlot.replaceChildren(h('div', {class: 'notice custom-print', id: 'custom-print-offer'},
+			h('p', null, `Count it in ${setName}? Pick the card it is a print of.`),
+			h('p', {class: 'muted'}, 'It stays a hand-made card; the set shows that card as owned in this language.'),
+			h('div', {class: 'custom-print-cards'}, ...choice.map((item) => {
+				const info = {name: item.name, number: item.localId, setName};
+
+				return h('button', {
+					'aria-pressed': linked && linked.cardId === item.id ? 'true' : 'false',
+					class: 'custom-print-pick',
+					'data-card': item.id,
+					onclick: (event) => savePrint({cardId: item.id, catalog: 'international'}, event.currentTarget),
+					type: 'button',
+				}, cardArt(info, cardImage(item.image, 'low'), {decorative: true}), h('span', null, `#${item.localId} ${item.name}`));
+			})),
+			linked ? h('button', {class: 'small link-button', id: 'custom-print-cancel', onclick: () => {
+				printOpen = false;
+				drawPrint();
+			}, type: 'button'}, 'Cancel') : null
+		));
+	}
+
 	async function draw() {
 		let cards;
 		let places = new Map();
@@ -625,9 +774,11 @@ export function customCardView(root, {cardId}) {
 		}
 
 		drawCopies(places);
-		body.replaceChildren(facts(), linkSlot, copies);
+		body.replaceChildren(facts(), linkSlot, printSlot, copies);
 		drawLink();
+		drawPrint();
 		checkMatch();
+		checkPrint();
 	}
 
 	root.append(h('div', {class: 'card-top'}, back()), body);

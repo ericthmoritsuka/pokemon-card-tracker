@@ -340,6 +340,8 @@ export function parseOwnCsv(text) {
 			dex_number: () => ownDex(cell('dex_number')),
 			for_sale: () => ownForSale(cell('for_sale')),
 			is_favorite: () => (/^(yes|true|1)$/i.test(cell('is_favorite')) ? true : null),
+			// "<catalog>|<card id>", only on a hand-made card (2026-12-17).
+			print_of: () => (custom && /^[a-z-]+\|[^|]+$/i.test(cell('print_of')) ? cell('print_of') : null),
 			sale_price: () => readPrice(cell('sale_price')) || null,
 		};
 

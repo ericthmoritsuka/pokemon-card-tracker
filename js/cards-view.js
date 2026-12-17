@@ -118,6 +118,8 @@ export function collectionCsv(entries, index, notesOf = null) {
 		// card's Pokémon, so a re-import gives those back too (a review,
 		// 2026-12-05). Last, so older files still import as they did.
 		'is_favorite', 'sale_price', 'for_sale', 'dex_number',
+		// The catalog card a hand-made card is a print of (2026-12-17).
+		'print_of',
 	];
 	const lines = [header.map(csvField).join(';')];
 
@@ -172,6 +174,7 @@ export function collectionCsv(entries, index, notesOf = null) {
 			reais(entry.sale_price),
 			entry.for_sale === true ? 'Yes' : entry.for_sale === false ? 'No' : '',
 			Number.isInteger(entry.dex_number) ? String(entry.dex_number) : '',
+			entry.print_of,
 		].map((value, i) => (i === NAME_COLUMN ? value : csvField(value))).join(';'));
 	}
 

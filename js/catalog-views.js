@@ -22,7 +22,7 @@ import {parseCardQuery, searchOnline, searchSaved} from './card-search.js';
 import {graphql} from './tcgdex.js';
 import {recordOf, recordsOfCard} from './card-info.js';
 import {checklistRoute} from './checklist-print.js';
-import {cardInfoList, isLive, loadDocument, onChange, ownedBySet, ownedIn, sourceNames, updateCards} from './collection.js';
+import {cardInfoList, isLive, listCards, loadDocument, onChange, ownedBySet, ownedBySetOf, ownedIn, sourceNames, updateCards} from './collection.js';
 import {alikeKey, closeCopySheet, copyPlaces, copyStepper, languageName, openAddSheet, openEditSheet, placeText, storedLine} from './copy-sheet.js';
 import {cardPosition, cardSwipe, offerCardList, restoreCardList} from './card-swipe.js';
 import {BASE, backWords, errorText, go, h, keepFocus, segmentCounts} from './dom.js';
@@ -48,7 +48,7 @@ import {listingByCopy, salePrice, shopGroups, shopKey} from './shop.js';
 import {checkShopOwner, setConsignPick, setShopTab, shopOwnerKnown, wantsConsignPick} from './shop-owner.js';
 import {kitNamesText} from './kits.js';
 import {HELD_TEXT, heldByOrder, kitNamesFor, withdrawListings, withdrawNoticeText} from './store-publish.js';
-import {isCustomId} from './custom-card.js';
+import {customRoute, isCustomId, printKey, printsOfCard, withHandPrints} from './custom-card.js';
 import {customCardView, openCustomCardSheet} from './custom-card-view.js';
 import {artistLink, setGoalControl} from './goals-view.js';
 import {cardDexIds, pokemonCardsRoute} from './pokemon-cards.js';
@@ -384,33 +384,8 @@ function ownedFrom(entries, catalog) {
 // (TCGdex IDs are <set id>-<number>).
 async function ownedBySetFrom(entries) {
 	const index = await cardIndex().catch(() => new Map());
-	const sets = new Map();
 
-	for (const entry of entries) {
-		const record = index.get(`${entry.catalog}|${entry.card_id}`);
-		const cut = String(entry.card_id || '').lastIndexOf('-');
-		const setId = (record && record.set_id) || (cut > 0 ? entry.card_id.slice(0, cut) : null);
-
-		if (!setId) {
-			continue;
-		}
-
-		const key = `${entry.catalog}|${setId}`;
-
-		if (!sets.has(key)) {
-			sets.set(key, new Map());
-		}
-
-		const cards = sets.get(key);
-
-		if (!cards.has(entry.card_id)) {
-			cards.set(entry.card_id, new Set());
-		}
-
-		cards.get(entry.card_id).add(entry.language);
-	}
-
-	return sets;
+	return ownedBySetOf(entries, index);
 }
 
 // Why a member's cards are not shown, for a notice.
@@ -1023,7 +998,7 @@ export function setView(root, {lang, setId}) {
 			// The card's main image, as My Cards picks it: the official image,
 			// the twin, or the photos and pin of the copies, in any language,
 			// or of the card's record at zero copies.
-			const target = copies ? copies.entries : {catalog: catalogFor(cardLang), card_id: card.id, language: cardLang};
+			const target = copies && copies.entries.length ? copies.entries : {catalog: catalogFor(cardLang), card_id: card.id, language: cardLang};
 			const official = cardImage(card.image, 'low');
 			let art = {finish: mine ? null : printFinish(prints && prints[card.id]), info, src: tileSrc(target, official, imageOptions())};
 			let status = null;
@@ -1038,7 +1013,7 @@ export function setView(root, {lang, setId}) {
 
 				// Owned: a check in a yellow disc and full color, plus the
 				// words in the meta line. Never the danger red.
-				art = {...art, count, finish: groupFinish(mine.entries), languages, status: 'owned', viewing: lang};
+				art = {...art, count, finish: mine.entries.length ? groupFinish(mine.entries) : null, languages, status: 'owned', viewing: lang};
 
 				// "Owned in PT" when no copy is in the language being viewed
 				// (DESIGN.md section 3).
@@ -1092,7 +1067,12 @@ export function setView(root, {lang, setId}) {
 		grid.replaceChildren(...skeletonTiles(12));
 
 		try {
-			owned = member ? ownedFrom(await memberCards(member.userId), catalogFor(lang)) : await ownedIn(catalogFor(lang));
+			// Hand-made prints of the set's cards count too (a Chinese copy
+			// added from a 30th Celebration card, js/custom-card.js).
+			const memberEntries = member ? await memberCards(member.userId) : null;
+			const catalog = catalogFor(lang);
+
+			owned = withHandPrints(memberEntries ? ownedFrom(memberEntries, catalog) : await ownedIn(catalog), memberEntries || await listCards(), catalog);
 			records = member ? await memberRecords(member.userId).catch(() => []) : null;
 		}
 		catch (err) {
@@ -2028,9 +2008,29 @@ export function cardView(root, {lang, cardId}) {
 				dex: (card.dexId || [])[0] || null,
 				language: CHINESE[0],
 				name: mainName(shownNames(card)),
+				// The card it is a print of, so this card's set counts it
+				// (Eric, 2026-12-17).
+				printOf: printKey(catalogFor(lang), card.id),
 				setName: (card.set && card.set.name) || '',
 			},
 		});
+	}
+
+	// Under the copies: the hand-made prints of this card, each a link to its
+	// own page, where its copies are edited. Null when there are none.
+	function printsLine(prints) {
+		if (!prints.length) {
+			return null;
+		}
+
+		return h('p', {class: 'muted copies-prints', id: 'copies-prints'},
+			prints.length === 1 ? 'Also a hand-made print: ' : 'Also hand-made prints: ',
+			...prints.flatMap((print, i) => [
+				i ? ', ' : null,
+				link(customRoute(print.cardId, print.language), {class: 'copies-print'},
+					`${print.name} (${languageLabel(print.language)}, ${print.count === 1 ? '1 copy' : `${print.count} copies`})`),
+			]),
+			'. It counts in this set.');
 	}
 
 	// Tick the collections these copies are in (js/collections-view.js, read
@@ -2050,6 +2050,9 @@ export function cardView(root, {lang, cardId}) {
 		let mine;
 		let record;
 		let placed = new Map();
+		// Hand-made prints of this card (a Chinese copy, js/custom-card.js):
+		// they count in the set, so the page says where they are.
+		let handPrints = [];
 
 		// A family member's document: their copies and their binders.
 		let memberDoc = null;
@@ -2066,6 +2069,7 @@ export function cardView(root, {lang, cardId}) {
 
 			mine = owned.get(cardId);
 			record = index.get(`${catalog}|${cardId}`) || null;
+			handPrints = printsOfCard(memberLive || await listCards().catch(() => []), catalog, cardId);
 		}
 		catch (err) {
 			ownedKnown = true;
@@ -2187,7 +2191,7 @@ export function cardView(root, {lang, cardId}) {
 				h('h3', {id: 'copies-title'}, member ? `Not in ${memberLabel(member)}'s cards` : 'Not in your cards'),
 				readOnly ? null : addButton(card, variants),
 				readOnly ? null : consignButton(card, variants)
-			), ...cardNotes(recordsOfCard(cardRecords(), {card_id: cardId, catalog: catalogFor(lang)})), movesSlot);
+			), printsLine(handPrints), ...cardNotes(recordsOfCard(cardRecords(), {card_id: cardId, catalog: catalogFor(lang)})), movesSlot);
 
 			return;
 		}
@@ -2306,6 +2310,7 @@ export function cardView(root, {lang, cardId}) {
 					? h('li', {'data-language': group.language || ''}, rowContent(group))
 					: editableRow(group)
 			)),
+			printsLine(handPrints),
 		);
 
 		copies.append(movesSlot);

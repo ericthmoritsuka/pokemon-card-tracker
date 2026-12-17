@@ -13,7 +13,12 @@
 // copy. The Pokémon it is, when picked by hand, is dex_number (Eric,
 // 2026-11-24: his hand-made Chinese Relicanth was left off his Hoenn list);
 // with none, lists read it from the name (js/checklists.js resolveOwned,
-// js/names.js dexFromNames).
+// js/names.js dexFromNames). The catalog card it is a print of, when known,
+// is print_of, "<catalog>|<card id>": a Chinese print added from that card's
+// page, whose own set TCGdex lacks (Eric, 2026-12-17: his Chinese Fuecoco ex
+// from the 30th Celebration did not show as owned in the set). The copies
+// stay a hand-made card, since an Asian print is its own card (DESIGN.md
+// section 5), but that card's set counts them (printOf, withHandPrints).
 //
 // Nothing here touches the DOM, so Node tests it (tests/custom-cards.test.mjs);
 // js/custom-card-view.js draws the sheet and the card page.
@@ -41,6 +46,26 @@ export const SET_MAX = 80;
 
 export const NUMBER_MAX = 20;
 
+// "<catalog>|<card id>" for print_of.
+export const printKey = (catalog, cardId) => `${catalog}|${cardId}`;
+
+// The catalog card a hand-made copy is a print of, {catalog, cardId}, or
+// null: not hand-made, no print_of, or one that does not read.
+export function printOf(entry) {
+	if (!isCustom(entry) || typeof entry.print_of !== 'string') {
+		return null;
+	}
+
+	const cut = entry.print_of.indexOf('|');
+	const catalog = cut > 0 ? entry.print_of.slice(0, cut) : '';
+	const cardId = cut > 0 ? entry.print_of.slice(cut + 1) : '';
+
+	return catalog && cardId && !isCustomId(cardId) ? {cardId, catalog} : null;
+}
+
+// A print_of value cleaned: "<catalog>|<card id>" or null.
+const cleanPrintOf = (value) => (printOf({catalog: CUSTOM, print_of: value}) ? value : null);
+
 const text = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 // The card-level fields from a form ({name, setName, setCode, number, dex}),
@@ -48,10 +73,12 @@ const text = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().sli
 // optional, since a card can have neither printed (a basic energy). dex,
 // the Pokémon picked by hand, is a National Dex number or null; left out
 // (undefined), the field is not touched, so a form without it never clears
-// it.
-export function cardFields({dex, name, number, setCode, setName}) {
+// it. printOf, the catalog card it is a print of, is the same: left out, it
+// stays as it is.
+export function cardFields({dex, name, number, printOf: print, setCode, setName}) {
 	const fields = {
 		...(dex === undefined ? {} : {dex_number: validDex(dex) ? dex : null}),
+		...(print === undefined ? {} : {print_of: cleanPrintOf(print)}),
 		name_local: text(name, NAME_MAX) || null,
 		number_local: text(number, NUMBER_MAX) || null,
 		set_code: text(setCode, 20) || null,
@@ -69,8 +96,8 @@ export function cardFields({dex, name, number, setCode, setName}) {
 // The entries for a new hand-made card: count copies of one card id, alike
 // in language, finish, and condition. Throws with the problems when the
 // form is not complete.
-export function customEntries({cardId = newCustomCardId(), condition = null, count = 1, dex, finish = null, language, name, number, setCode, setName}) {
-	const {fields, problems} = cardFields({dex, name, number, setCode, setName});
+export function customEntries({cardId = newCustomCardId(), condition = null, count = 1, dex, finish = null, language, name, number, printOf: print, setCode, setName}) {
+	const {fields, problems} = cardFields({dex, name, number, printOf: print, setCode, setName});
 
 	if (!language) {
 		problems.push('Pick the language the card is printed in.');
@@ -82,6 +109,10 @@ export function customEntries({cardId = newCustomCardId(), condition = null, cou
 
 	if (problems.length) {
 		throw new Error(problems.join(' '));
+	}
+
+	if (!fields.print_of) {
+		delete fields.print_of;
 	}
 
 	const entry = {
@@ -149,6 +180,7 @@ export function customCard(cards, cardId) {
 		entries,
 		name: newest.name_local || 'Hand-made card',
 		number: newest.number_local || null,
+		printOf: printOf(newest),
 		setCode: newest.set_code || null,
 		setName: newest.set_name_local || null,
 	};
@@ -238,8 +270,89 @@ export function linkPatches(entries, {catalog, cardId}) {
 			catalog,
 			fallback: catalogFor(entry.language) !== catalog,
 			number_local: null,
+			print_of: null,
 			set_code: null,
 			variant_id: null,
 		},
 	}));
+}
+
+// ------------------------------------------------- a print of a catalog card
+
+// Owned copies by card ID (js/collection.js ownedIn) with the hand-made
+// prints of that catalog's cards counted in: each adds to its card's total
+// and languages, and sits in prints, not entries, so the Value sheet, the
+// copy rows, and the tile's photos read only the card's own copies. A new
+// Map; the items it changes are copies.
+export function withHandPrints(owned, entries, catalog) {
+	const out = new Map(owned);
+
+	for (const entry of entries || []) {
+		const print = entry && !entry.deleted_at ? printOf(entry) : null;
+
+		if (!print || print.catalog !== catalog) {
+			continue;
+		}
+
+		const before = out.get(print.cardId);
+		const item = before && before.prints ? before : {
+			byLanguage: new Map(before ? before.byLanguage : []),
+			entries: before ? before.entries : [],
+			prints: [],
+			total: before ? before.total : 0,
+		};
+
+		item.total++;
+		item.prints.push(entry);
+		item.byLanguage.set(entry.language, (item.byLanguage.get(entry.language) || 0) + 1);
+		out.set(print.cardId, item);
+	}
+
+	return out;
+}
+
+// The hand-made cards that are prints of one catalog card, from live copies:
+// [{cardId, name, language, count}], for a line on that card's page.
+export function printsOfCard(entries, catalog, cardId) {
+	const cards = new Map();
+
+	for (const entry of entries || []) {
+		const print = entry && !entry.deleted_at ? printOf(entry) : null;
+
+		if (!print || print.catalog !== catalog || print.cardId !== cardId) {
+			continue;
+		}
+
+		const card = cards.get(entry.card_id) || {cardId: entry.card_id, count: 0, language: entry.language, name: entry.name_local || 'Hand-made card'};
+
+		card.count++;
+		cards.set(entry.card_id, card);
+	}
+
+	return [...cards.values()];
+}
+
+// The cards of a set ({cards: [{id, localId, name}]}) a hand-made card could
+// be a print of: the ones with its name, case and spacing ignored, in number
+// order. The 30th Celebration has two Fuecoco ex (015 and the SIR 147), so
+// the person picks.
+export function printCandidates(set, name) {
+	const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+	const wanted = clean(name);
+
+	if (!set || !Array.isArray(set.cards) || !wanted) {
+		return [];
+	}
+
+	return set.cards.filter((card) => clean(card.name) === wanted);
+}
+
+// The patches that make a hand-made card's copies a print of a catalog card,
+// or of none (print null): only the copies that differ.
+export function printPatches(entries, print) {
+	const value = print ? printKey(print.catalog, print.cardId) : null;
+
+	return (entries || [])
+		.filter((entry) => (entry.print_of ?? null) !== value)
+		.map((entry) => ({id: entry.id, patch: {print_of: value}}));
 }

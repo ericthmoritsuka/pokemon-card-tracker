@@ -402,9 +402,61 @@ describe('Chinese cards TCGdex lacks', () => {
 
 		const entries = await liveEntries(page);
 
-		assert.deepEqual(entries.map((entry) => [entry.catalog, entry.language, entry.name_local, entry.set_name_local, entry.number_local]), [
-			['custom', 'zh-tw', 'Carta de teste', 'Conjunto de teste', '9'],
+		assert.deepEqual(entries.map((entry) => [entry.catalog, entry.language, entry.name_local, entry.set_name_local, entry.number_local, entry.print_of]), [
+			['custom', 'zh-tw', 'Carta de teste', 'Conjunto de teste', '9', 'international|tst1-007'],
 		]);
+
+		// Eric, 2026-12-17: his Chinese Fuecoco ex did not show as owned in
+		// the 30th Celebration. Its page says which card it counts as.
+		await page.waitForSelector('#custom-print');
+		assert.match(await page.locator('#custom-print').textContent(), /Counts in Conjunto de teste as #007 Carta de teste/, 'the number, never the ID first');
+		assert.equal(await page.locator('#custom-print-offer').count(), 0);
+		await page.screenshot({fullPage: true, path: `${SHOTS}/custom-print.png`});
+
+		// The set counts it, with Owned: Any language on.
+		await page.evaluate(() => localStorage.setItem('cardTracker.setsOwnedIn', 'any'));
+		await page.goto(url('sets/pt/tst1'));
+		await page.waitForSelector('.card-grid .owned');
+		assert.match(await page.locator('.card-grid .owned').first().textContent(), /#007 · Owned in/);
+		await page.screenshot({fullPage: true, path: `${SHOTS}/custom-print-set.png`});
+
+		// The card's page links to the print.
+		await page.goto(url('cards/pt/tst1-007'));
+		await page.waitForSelector('#copies-prints');
+		assert.match(await page.locator('#copies-prints').textContent(), /Also a hand-made print: Carta de teste .*1 copy/);
+		assert.match(await page.locator('#copies-prints a').getAttribute('href'), /cards\/zh-tw\/hand_[0-9a-f]{32}$/);
+
+		// Stop counting it: the set no longer does.
+		await page.click('#copies-prints a');
+		await page.waitForSelector('#custom-print-stop');
+		await page.click('#custom-print-stop');
+		await page.waitForSelector('#custom-print-offer');
+		assert.deepEqual((await liveEntries(page)).map((entry) => entry.print_of ?? null), [null]);
+		await page.goto(url('sets/pt/tst1'));
+		await page.waitForSelector('.card-grid .unowned');
+		assert.equal(await page.locator('.card-grid .owned').count(), 0);
+		await done();
+	});
+
+	test('a hand-made card added before the link offers to count it as a card of its set with its name', async () => {
+		const {done, page} = await phone();
+
+		await page.click('#cards-empty-hand');
+		await fillHandSheet(page, {language: 'zh-cn', name: 'Carta de teste', setName: 'Conjunto de teste'});
+		await page.click('#hand-save');
+		await page.waitForSelector('#custom-print-offer');
+		assert.equal(await page.locator('#custom-print-offer .custom-print-pick').count(), 1);
+		assert.match(await page.locator('#custom-print-offer .custom-print-pick').textContent(), /#007 Carta de teste/);
+		await page.screenshot({fullPage: true, path: `${SHOTS}/custom-print-offer.png`});
+		await page.click('#custom-print-offer .custom-print-pick');
+		await page.waitForSelector('#custom-print');
+		assert.deepEqual((await liveEntries(page)).map((entry) => entry.print_of), ['international|tst1-007']);
+
+		// A copy added on its page carries the link too.
+		await page.click('.copies .step-more');
+		await page.waitForFunction(() => document.querySelector('.copies .step-count').value === '2');
+		await page.waitForFunction(async () => (await import('/pokemon-card-tracker/js/collection.js')).listCards().then((list) => list.length === 2));
+		assert.deepEqual((await liveEntries(page)).map((entry) => entry.print_of), ['international|tst1-007', 'international|tst1-007']);
 		await done();
 	});
 });

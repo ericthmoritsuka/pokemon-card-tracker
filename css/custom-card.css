@@ -43,6 +43,44 @@
 	margin: 0 0 var(--space-2);
 }
 
+/* Which card of its set a hand-made print counts as, and the pick. */
+.custom-print {
+	margin: var(--space-3) 0;
+}
+
+.custom-print p {
+	margin: 0 0 var(--space-2);
+}
+
+.custom-print-cards {
+	display: grid;
+	gap: var(--space-2);
+	grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+	margin-bottom: var(--space-2);
+}
+
+.custom-print-pick {
+	align-items: center;
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	min-height: 48px;
+	padding: var(--space-1);
+}
+
+.custom-print-pick .art {
+	width: 100%;
+}
+
+.custom-print-pick[aria-pressed='true'] {
+	outline: 2px solid var(--accent, currentColor);
+}
+
+.copies-prints {
+	font-size: 0.875rem;
+	margin: var(--space-2) 0 0;
+}
+
 /* Add by hand on an unmatched import row, under its reason. */
 .report-rows .report-hand {
 	display: inline-block;

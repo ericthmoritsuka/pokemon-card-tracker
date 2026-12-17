@@ -409,8 +409,9 @@ const ENTRY_FIELDS = [
 	'price_manual',
 	// A hand-made card's printed number and set code, and the Pokémon picked
 	// for it (js/custom-card.js); its name and set name are name_local and
-	// set_name_local.
-	'number_local', 'set_code', 'dex_number',
+	// set_name_local. print_of is the catalog card it is a print of,
+	// "<catalog>|<card id>", which that card's set counts (2026-12-17).
+	'number_local', 'set_code', 'dex_number', 'print_of',
 	// The price the owner sells the card for on HOTARU, in reais, typed on
 	// the Shop screen (js/shop.js). null clears it.
 	'sale_price',
@@ -1002,7 +1003,7 @@ export async function moveCardInfo(pairs, patches = []) {
 const OWN_COMPARED = [
 	'card_id', 'catalog', 'variant_id', 'finish_raw', 'fallback', 'language', 'import_key',
 	'name_local', 'set_name_local', 'condition', 'notes', 'price_manual', 'number_local', 'set_code',
-	'storage', 'is_favorite', 'sale_price', 'for_sale', 'dex_number',
+	'storage', 'is_favorite', 'sale_price', 'for_sale', 'dex_number', 'print_of',
 ];
 
 const day = (value) => (value ? String(value).slice(0, 10) : null);
@@ -1575,9 +1576,33 @@ export async function ownedIn(catalog) {
 // (DESIGN.md section 3; js/catalog-views.js setsOwnedCount).
 export async function ownedBySet() {
 	const [entries, index] = await Promise.all([listCards(), cardIndex()]);
+
+	return ownedBySetOf(entries, index);
+}
+
+// The catalog card a hand-made copy is a print of, as {catalog, card_id},
+// else the copy itself (js/custom-card.js printOf, read here without
+// importing it, since it imports this module).
+export function countedAs(entry) {
+	const print = entry && entry.catalog === 'custom' && typeof entry.print_of === 'string' ? entry.print_of : '';
+	const cut = print.indexOf('|');
+
+	if (cut > 0 && cut < print.length - 1 && !print.slice(cut + 1).startsWith('hand_')) {
+		return {card_id: print.slice(cut + 1), catalog: print.slice(0, cut)};
+	}
+
+	return entry;
+}
+
+// ownedBySet over any copies, yours or a family member's (js/catalog-views.js
+// ownedBySetFrom). A hand-made print of a catalog card counts as that card,
+// in its own language (2026-12-17).
+export function ownedBySetOf(entries, index) {
 	const sets = new Map();
 
-	for (const entry of entries) {
+	for (const copy of entries) {
+		const counted = countedAs(copy);
+		const entry = {...counted, language: copy.language};
 		const record = index.get(`${entry.catalog}|${entry.card_id}`);
 		// A copy this phone's index has no record of yet (it came by sync,
 		// and My Cards has not read its card) still counts, under the set

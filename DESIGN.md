@@ -888,6 +888,19 @@ lists a card with the same set (by TCGdex id, printed code, or name) and number,
 offers to link: the same entries move to the catalog card, keeping photos, notes, prices, and
 binder pockets.
 
+**A hand-made print of a catalog card** (Eric, 2026-12-17: his Chinese Fuecoco ex SIR, added by
+hand from the 30th Celebration card, did not show as owned in the set). TCGdex has no Chinese 30th
+Celebration, and an Asian print stays its own card (section 5), so the copies stay hand-made, but
+`print_of` on each copy, `"<catalog>|<card id>"`, names the catalog card it is a print of, and that
+card's set counts it: the set grid (`js/custom-card.js withHandPrints`) and the Sets ring
+(`js/collection.js ownedBySetOf`), in the copy's own language, so it shows with Owned: Any language
+on, as "Owned in CHS". The card's own copy rows, Value sheet, and pictures leave it out; its page
+links to the print instead ("Also a hand-made print"). Chinese copy? Add it by hand fills
+`print_of` from the card it opens on. A hand-made card with none, whose set name or code names an
+international set holding a card with its name, offers those cards to pick from (the 30th has two
+Fuecoco ex, 015 and the SIR 147), and its page then says which card it counts as, with Change and
+Stop counting it. Linking to a catalog card clears `print_of`.
+
 **Pokédex numbers a card's record lacks** (Eric, 2026-11-24, after his Hoenn and Sinnoh list
 binders left out his Japanese Latias, SV7a-019 ラティアスex, his Cynthia's Garchomp, SV9a-044
 シロナのガブリアスex, and his hand-made Chinese Relicanth from Gem Pack Vol.4). A checklist counts
