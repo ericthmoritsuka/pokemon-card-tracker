@@ -5436,6 +5436,23 @@ bar is in `css/binders.css`, the buttons in `css/binder-spread.css`.
 "That pocket has changed since" and did nothing, because the edit it left (`none`) was read through
 `listEditsOf`, which leaves taken-away edits out; `undoListEdit` reads `listEditEntries` now.
 
+### Undo a New Main Card From the Summary (Eric, 2026-12-17)
+
+Eric: "there should also be a way to revert automatically added cards right from the
+summary/report. so when i open a binder it tells me that now this or that card is the main one,
+there should be a way to revert it from there instead of going through the binder to find the card
+and do it manually." A new copy becomes a pocket's main card because the default shows the newest
+free copy (`js/binder-add.js copyToShow`), so it displaces the copy shown before. Each Main row of
+the "New in" list and of an add's summary ("In your binders") has a button that skips the new copy
+in that pocket, as the pocket sheet's Not this copy here does (`js/binders.js setPocketSkip`): the
+pocket then shows the best copy left, which is the one it showed before (a hand pick is never
+displaced, so the old one was the default), or its placeholder. The button says which:
+**Show the old one** when an older copy fits the pocket, **Not this one here** when only other new
+copies do, **Leave it empty** when none (`pocketCopies`, `undoLeaves`, `js/binder-hand.js
+mainUndos`). Once tapped the row says Done, with Undo, which shows the new copy there again. Other
+versions rows have no button: nothing on the page changed for them. Nothing new is stored: the skip
+is the pocket's `binder_picks` entry, and the copy stays in the collection.
+
 ### A Binder's History (Eric, 2026-12-09)
 
 Eric: "remember we developed a way to show when a card was automatically added to a binder? is
