@@ -57,7 +57,8 @@ test('export then import restores is_favorite, sale_price, for_sale, and dex_num
 test('an older CSV without the new columns leaves those fields alone', () => {
 	const entries = [copy(1, {dex_number: 25, for_sale: true, is_favorite: true, sale_price: 12.5})];
 	const lines = collectionCsv(entries, new Map(), () => '').replace(/^﻿/, '').split(/\r?\n/).filter(Boolean);
-	const cut = (line) => line.split(';').slice(0, -4).join(';');
+	// The v149 columns and print_of (2026-12-17), the last five.
+	const cut = (line) => line.split(';').slice(0, -5).join(';');
 	const older = parseOwnCsv(lines.map(cut).join('\n'));
 
 	assert.deepEqual(older.errors, []);

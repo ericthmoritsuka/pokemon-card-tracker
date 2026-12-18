@@ -455,7 +455,7 @@ describe('Chinese cards TCGdex lacks', () => {
 		// A copy added on its page carries the link too.
 		await page.click('.copies .step-more');
 		await page.waitForFunction(() => document.querySelector('.copies .step-count').value === '2');
-		await page.waitForFunction(async () => (await import('/pokemon-card-tracker/js/collection.js')).listCards().then((list) => list.length === 2));
+		await untilInPage(page, 'the second copy saved', async () => (await (await import('/pokemon-card-tracker/js/collection.js')).listCards()).length === 2);
 		assert.deepEqual((await liveEntries(page)).map((entry) => entry.print_of), ['international|tst1-007', 'international|tst1-007']);
 		await done();
 	});

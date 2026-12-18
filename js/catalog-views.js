@@ -2017,20 +2017,21 @@ export function cardView(root, {lang, cardId}) {
 	}
 
 	// Under the copies: the hand-made prints of this card, each a link to its
-	// own page, where its copies are edited. Null when there are none.
+	// own page, where its copies are edited. A list, empty when there are
+	// none, spread into replaceChildren, which would print a null.
 	function printsLine(prints) {
 		if (!prints.length) {
-			return null;
+			return [];
 		}
 
-		return h('p', {class: 'muted copies-prints', id: 'copies-prints'},
+		return [h('p', {class: 'muted copies-prints', id: 'copies-prints'},
 			prints.length === 1 ? 'Also a hand-made print: ' : 'Also hand-made prints: ',
 			...prints.flatMap((print, i) => [
 				i ? ', ' : null,
 				link(customRoute(print.cardId, print.language), {class: 'copies-print'},
 					`${print.name} (${languageLabel(print.language)}, ${print.count === 1 ? '1 copy' : `${print.count} copies`})`),
 			]),
-			'. It counts in this set.');
+			'. It counts in this set.')];
 	}
 
 	// Tick the collections these copies are in (js/collections-view.js, read
@@ -2191,7 +2192,7 @@ export function cardView(root, {lang, cardId}) {
 				h('h3', {id: 'copies-title'}, member ? `Not in ${memberLabel(member)}'s cards` : 'Not in your cards'),
 				readOnly ? null : addButton(card, variants),
 				readOnly ? null : consignButton(card, variants)
-			), printsLine(handPrints), ...cardNotes(recordsOfCard(cardRecords(), {card_id: cardId, catalog: catalogFor(lang)})), movesSlot);
+			), ...printsLine(handPrints), ...cardNotes(recordsOfCard(cardRecords(), {card_id: cardId, catalog: catalogFor(lang)})), movesSlot);
 
 			return;
 		}
@@ -2310,7 +2311,7 @@ export function cardView(root, {lang, cardId}) {
 					? h('li', {'data-language': group.language || ''}, rowContent(group))
 					: editableRow(group)
 			)),
-			printsLine(handPrints),
+			...printsLine(handPrints),
 		);
 
 		copies.append(movesSlot);
