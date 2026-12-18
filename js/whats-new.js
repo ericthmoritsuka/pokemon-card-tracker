@@ -23,6 +23,15 @@ export const RELEASES = [
 	{
 		date: '2026-12-17',
 		items: [
+			'Sell on a card\'s page puts it on HOTARU: pick the language and finish, type the price, and tap Put on HOTARU.',
+			'It marks one copy For sale when none is, even your last one, and saves the price for that finish.',
+			'The Shop then opens and publishes it, with its row outlined.',
+		],
+		version: 'v164',
+	},
+	{
+		date: '2026-12-17',
+		items: [
 			'A Chinese copy added by hand from a card\'s page now counts in that card\'s set, with Owned: Any language on.',
 			'A hand-made card you added earlier offers the cards of its set with its name: pick the one it is a print of.',
 			'The card\'s own page links to its hand-made prints.',
