@@ -15,6 +15,18 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-17 (v164)
+
+- **v164:** sell a card on HOTARU from its page. `6772021` `6fea809`
+  - Added: Sell, for the shop's owner, beside Add a copy and Consign on a card with copies (Eric: "a way to add a
+    card to the store right from the card page"). Its sheet names each language and finish with what is for
+    sale, takes the price, and Put on HOTARU marks one copy For sale when none is (the Shop's Sell a card I own
+    rule), saves the price on that finish's copies, and opens the Shop, which publishes that row as Publish
+    changes would, shows All for the visit, and outlines it. The request lasts two minutes on the tab and
+    publishes once, since the Shop draws again as the account settles. `js/sell-sheet.js`
+  - Suite: 217 files, 3,112 pass, 2 fail: `moves-browser` (a navigation aborted under load, 12/12 alone) and
+    `scan-page-browser` (fails on v162 master too).
+
 ### 2026-12-17 (v163)
 
 - **v163:** Chinese prints count in their set, and a new main card is undone from New in. `ddf4001` `fd663fd` `36a75a1` `94a11c0` `827cee6` `a42a8d2`
