@@ -15,6 +15,23 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-17 (v163)
+
+- **v163:** Chinese prints count in their set, and a new main card is undone from New in. `ddf4001` `fd663fd` `36a75a1` `94a11c0` `827cee6` `a42a8d2`
+  - Fixed: Eric's Chinese Fuecoco ex, added by hand from the 30th Celebration card, did not show as owned in the
+    set. A hand-made copy now carries `print_of`, the catalog card it is a print of; Chinese copy? Add it by hand
+    fills it in, and the set grid and the Sets ring count it in its own language (with Owned: Any language on).
+    The card's page links to the print. A hand-made card with none offers the cards of its set with its name to
+    pick from (the 30th has Fuecoco ex 015 and the SIR 147), then says which it counts as, with Change and Stop
+    counting it. Phone check's set check names the prints its ring counts.
+  - Added: under each Main card of a binder's New in dialog and of an add's summary, Show the old one, Not this one
+    here, or Leave it empty skips the new copy in its pocket (as Not this copy here does), with Undo (Eric: revert
+    it "from there instead of going through the binder").
+  - Suite: 216 files, 3,104 pass, 6 fail. Four were v163's: a `null` printed under a card's copies with no
+    print (`shell`, and the Ver na Liga line it pushed down in `copies-browser`), the CSV test's older file
+    keeping `print_of`, and an async wait (`test-hygiene`); fixed in `a42a8d2`, all passing alone. `live-sync`
+    passes alone; `scan-page-browser` (three pocket rows over the foot) fails on v162 master too.
+
 ### 2026-12-10 (v162)
 
 - **v162:** full backup and restore. `5ddfc3d` `baf7184` `9b13f02` `296a1ec` `706c347` `2eb7149` `a80edf0`
