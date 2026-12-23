@@ -21,6 +21,15 @@ import {toast} from './shell.js';
 // Newest first. items are short sentences, three or four per release.
 export const RELEASES = [
 	{
+		date: '2026-12-23',
+		items: [
+			'Korean and Japanese cards from Storm Emeralda (M6) no longer stay on "Looking it up…" in the scanner: pick Korean or Japanese and the card is found and can be saved.',
+			'After you pick Korean on one, the next Pokémon of the same set with no Portuguese or English text start in Korean by themselves.',
+			'A Trainer asks for a quick look, and a Stadium that comes in two pictures shows both.',
+		],
+		version: 'v165',
+	},
+	{
 		date: '2026-12-17',
 		items: [
 			'Sell on a card\'s page puts it on HOTARU: pick the language and finish, type the price, and tap Put on HOTARU.',
