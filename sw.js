@@ -213,6 +213,8 @@ const SHELL = [
 	'js/photo-cleanup.js',
 	'js/photo-cleanup-view.js',
 	'js/scan/artwork.js',
+	// A Korean or Japanese card's own print, found from its English one.
+	'js/scan/asian-print.js',
 	'js/scan/evidence.js',
 	'js/scan/ocr.js',
 	'js/scan/read.js',

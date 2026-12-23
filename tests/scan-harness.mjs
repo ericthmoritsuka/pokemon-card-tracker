@@ -60,6 +60,7 @@ export const INTEGRATION = {
 		// needs text), and its stylesheet.
 		shell: [
 			'\t\'js/scan/artwork.js\',',
+			'\t\'js/scan/asian-print.js\',',
 			'\t\'js/scan/camera.js\',',
 			// The chime for a valuable card (Web Audio, no sound file).
 			'\t\'js/scan/chime.js\',',

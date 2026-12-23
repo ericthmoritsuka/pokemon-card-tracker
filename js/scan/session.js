@@ -955,6 +955,26 @@ export function applyLabel(session, id, label, now = nowIso(), {asian = null, ca
 		// no evidence, so the Western pick stands (Eric's Portuguese Charizard ex
 		// on his page photo, 2026-11-19, was left with no language at all).
 		const evidence = item.page ? {level: null, why: 'a binder pocket\'s label row, cut from a page photo, often reads no Latin text'} : asianEvidence(item);
+		// A Japanese print with no image is in no picture group, so a Korean M6
+		// card shows only its English print. When the language picked last in
+		// this tray is Japanese or Korean, and a card of the same English set
+		// was found in it (applyPrint), it speaks for this one, whose own print
+		// is then looked up (Eric, 2026-12-23). Not for other sets: a glared
+		// Portuguese label reads no Latin text either.
+		const last = lastPick(session);
+		const lifted = !item.page && !evidence.level && ['ja', 'ko'].includes(last) && /^pok/i.test(item.card.category || '')
+			&& session.items.some((other) => other !== item && other.printOf === item.card.setId && other.language === last);
+
+		if (lifted) {
+			item.languageHint = 'non-latin';
+			item.asianGuess = last;
+			item.labelIgnored = null;
+			item.language = last;
+			item.languageBy = 'default';
+			touch(session, now);
+
+			return true;
+		}
 
 		if (!evidence.level) {
 			// A missing label alone is no evidence: the Western pick stands, or
@@ -1083,7 +1103,57 @@ export function setLanguage(session, id, code, by = 'hand', now = nowIso()) {
 	item.languageBy = by;
 	touch(session, now);
 
+	// The card taken off it for a language it had no print in (applyPrint)
+	// is looked up again.
+	if (!item.card && item.noPrint) {
+		item.noPrint = null;
+
+		return true;
+	}
+
 	return needsRematch(item);
+}
+
+// A card found in a catalog its language is not kept in (a Korean copy of
+// the English Delta Reign card its picture matched), once its own print was
+// looked for (js/scan/asian-print.js asianPrint). Always ends the wait: on
+// the print, on several to pick from, or on none, with the search and Add by
+// hand (Eric, 2026-12-23: such a card said "Looking it up…" for good).
+export function applyPrint(session, id, found, now = nowIso()) {
+	const item = mustFind(session, id);
+	const {candidates = [], card = null, failed = false, numbered = false, sure = false, why = null} = found || {};
+	const was = item.card;
+	const settled = item.sure || item.confirmed;
+
+	setCard(item, card);
+	item.candidates = candidates;
+	item.confirmed = false;
+	item.sure = Boolean(card && sure && (settled || numbered));
+	item.why = why;
+	item.disagree = false;
+	item.hand = null;
+	item.noPrint = null;
+	// The English set it was found in (applyLabel).
+	item.printOf = card && was ? was.setId : null;
+
+	if (card && !item.sure && !why) {
+		item.why = 'Check the print.';
+	}
+
+	if (!card) {
+		item.noPrint = item.language;
+
+		if (!candidates.length) {
+			item.hand = {language: item.language, number: '', setCode: '', total: null};
+			item.why = `${failed ? `The print of ${was ? was.name : 'this card'} in the language picked could not be looked up.` : `No print of ${was ? was.name : 'this card'} was found in the language picked.`} Search for it, add it by hand, or pick another language.`;
+		}
+	}
+
+	item.status = 'ready';
+	item.waitingFor = null;
+	touch(session, now);
+
+	return item;
 }
 
 export const needsRematch = (item) => Boolean(item.card && item.language && !catalogFits(item.language, item.card.catalog));

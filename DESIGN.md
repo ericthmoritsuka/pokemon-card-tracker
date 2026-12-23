@@ -1134,6 +1134,20 @@ API; its content is licensed CC BY-NC-SA, which a personal, non-commercial app c
 attribution. Build a lookup table from it once, ship it in the app with the credit, and never
 query it from each phone. *(Suggested by Eric, 2026-10-01.)*
 
+**From an English print to its Japanese one (Eric, 2026-12-23).** The picture index has held Delta
+Reign (`me06`) since 2026-11-18, while Japanese `M6` has no images, so a Korean M6 card is found as
+its English print. Picking Korean asked for a record Korean copies are kept on, the look-up by
+picture found the English card again, and the tray said "Looking it up…" for good. Now
+`js/scan/asian-print.js` finds the Japanese record: one TCGdex request for the cards with the same
+illustrator, category, and HP (for a Trainer, its kind and rarity), then the attacks, the rarity,
+and whether the number is past the set's total. The twins matcher below cannot, as TCGdex gives no
+Pokédex number for any `me06` card. It runs after every look-up (`js/scan/view.js` `settlePrint`),
+and always ends: on the print, on several to pick from, or on none, with the search and Add by hand.
+Measured over all 141 `me06` cards: 83 Pokémon sure, 20 to check, 6 Stadiums offered as two prints
+each (M6 prints each in two pictures), 32 with no Japanese print found, and none wrong. That reaches
+108 of M6's 113 cards; the others are three Energy cards with no illustrator, `M6-080`, and
+`M6-095`. A Trainer is always to check, since its text is not in TCGdex's English record.
+
 **International twins for Asian prints: measured 2026-10-01.** A matcher over TCGdex data finds
 the English print with the same artwork for a Japanese card. Pokémon must agree on `dexId`, `hp`,
 attack count and energy costs, and damage, within a release window of 60 days before to 450

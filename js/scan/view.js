@@ -29,6 +29,7 @@ import {euroRates, exchangeRates, formatBrl, savedEuroRates, savedRates} from '.
 import {closeOnBackdrop, openSheet} from '../sheet.js';
 import {familyWishlists, refreshFamilyWishlists, spareEntries} from '../wishlist.js';
 import {boxAround, CameraUnavailable, clampZoom, exposureText, framePoint, grabBitmap, grabFrame, layoutGuide, lensName, probeLens, startCamera, storedLensInfo, thumbnailFrame, viewFrame, zoomSteps} from './camera.js';
+import {asianPrint} from './asian-print.js';
 import * as draft from './draft.js';
 import {asksRepeat, boxOf, captureFocus, contentAt, contentCheck, createDropDetector, disturbedBy, dropCapture, fromView, HAND_BLUR, landedOn, NEW_PRINT, planCapture, planQuads, printDistance, printOf, regionStir, retryUntil, retryVerdict, revealedIn, SAME_PRINT, sameCardThere, sameSpot, SHARP_WAIT_MS, sharpEnough, spotVerdict, takenCard, thumbAt, toView} from './drop.js';
 import {DEFAULT_FINISH, DEFAULT_FINISHES, isDefaultFinish, pickOf} from './finish.js';
@@ -1981,9 +1982,17 @@ export function scanView(root) {
 		const before = item && item.card && item.card.id;
 
 		change(() => S.chooseCard(session, id, candidate));
-		localiseLater(id);
 
 		const after = S.findItem(session, id);
+
+		// The English card tapped for a Korean copy: its own print is found.
+		if (after && S.needsRematch(after)) {
+			settlePrint(id);
+
+			return;
+		}
+
+		localiseLater(id);
 
 		if (after && after.card && (after.card.id !== before || after.variants === null)) {
 			loadVariants(id);
@@ -3355,6 +3364,8 @@ export function scanView(root) {
 		finally {
 			working.delete(id);
 		}
+
+		await settlePrint(id);
 	}
 
 	// A read that threw after the picture was matched (Eric's logs, versions
@@ -3943,6 +3954,61 @@ export function scanView(root) {
 		finally {
 			working.delete(id);
 		}
+
+		await settlePrint(id);
+	}
+
+	// A card still in a catalog its language is not kept in once its look-up
+	// is over: its own print is looked for (js/scan/asian-print.js), and the
+	// card leaves "Looking it up…" whatever the answer (session.js
+	// applyPrint). Run after every look-up, so a language picked while one was
+	// running, which matchItem leaves to it, is not lost either.
+	const PRINT_MS = 15000;
+
+	async function settlePrint(id) {
+		const item = alive && S.findItem(session, id);
+
+		if (!item || working.has(id) || item.status !== 'ready' || !S.needsRematch(item)) {
+			return;
+		}
+
+		const {card, language} = item;
+		let found = null;
+
+		working.add(id);
+
+		try {
+			found = await within(asianPrint(card, language, {number: item.read && item.read.number}), PRINT_MS, {failed: true});
+		}
+		catch (err) {
+			if (alive && S.findItem(session, id) && !online()) {
+				scannerChange(id, () => S.markWaiting(session, id, 'catalog'));
+
+				return;
+			}
+
+			found = {failed: true};
+			setNote(`Looking up a card's print failed. ${err.message}`);
+		}
+		finally {
+			working.delete(id);
+		}
+
+		const now = alive && S.findItem(session, id);
+
+		if (!now) {
+			return;
+		}
+
+		// Changed meanwhile: looked at again as it is now.
+		if (now.language !== language || !now.card || now.card.id !== card.id) {
+			await settlePrint(id);
+
+			return;
+		}
+
+		scannerChange(id, () => S.applyPrint(session, id, found));
+		await loadVariants(id);
 	}
 
 	async function matchItemNow(id) {
