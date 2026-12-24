@@ -162,7 +162,9 @@ export function printPanel({card, entry, listed, notes, onChange, owner, targets
 	const line = (text) => h('p', {class: 'muted'}, text);
 	const small = (id, text, onclick) => h('button', {class: 'link-button copy-print-link', id, onclick, type: 'button'}, text);
 	const setText = (print) => [print.setName, printNumber(print)].filter(Boolean).join(' · ');
-	const nameOf = (print) => (!isLatin(print.name) && isLatin(card.name || '') ? `${print.name} (${card.name})` : print.name);
+	// The name the person knows after a Japanese one that lacks it (a search
+	// result already reads "Wigglytuff (プクリン)").
+	const nameOf = (print) => (card.name && isLatin(card.name) && !isLatin(print.name) && !/[a-z]{3}/i.test(print.name) ? `${print.name} (${card.name})` : print.name);
 	const art = (print) => (print.image ? h('img', {alt: '', class: 'copy-print-art', decoding: 'async', src: `${print.image}/low.webp`}) : null);
 
 	function options(mine, prints) {
