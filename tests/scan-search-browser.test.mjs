@@ -119,12 +119,20 @@ test('an English name finds a Korean card, on its Japanese record too, and picks
 
 		assert.ok(found.some((row) => row.id === 'M6-009'), JSON.stringify(found));
 		await page.click('#scan-search-results [data-card="M6-009"]');
-		await page.waitForFunction(async () => {
+
+		const kept = () => page.evaluate(async () => {
 			const session = await (await import('/pokemon-card-tracker/js/scan/draft.js')).loadSession();
 			const [item] = session.items;
 
-			return item.card && item.card.id === 'M6-009' && item.card.catalog === 'ja' && item.language === 'ko';
+			return item.card && [item.card.id, item.card.catalog, item.language].join(' ');
 		});
+		const end = Date.now() + 15000;
+
+		while (await kept() !== 'M6-009 ja ko') {
+			assert.ok(Date.now() < end, `kept as ${await kept()}`);
+			await page.waitForTimeout(100);
+		}
+
 		assert.ok(await page.locator('#scan-search-panel').isHidden());
 		assert.deepEqual(errors, []);
 	}
