@@ -15,6 +15,21 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-23 (v165)
+
+- **v165:** Korean Storm Emeralda cards in the scanner. `d2a80a5` `6ff9565`
+  - Fixed (Eric: "it just loads and i can't add it"): a Korean M6 card said "Looking it up…" for good once Korean was
+    picked. Since Delta Reign joined the picture index (`b9b2524`, 2026-11-18) its picture finds the English card, and
+    Japanese M6, where a Korean copy is kept, has no images to find. The Japanese record is now looked up by
+    illustrator, HP, and attacks (`js/scan/asian-print.js`): 108 of M6's 113 cards, none wrong. The other five
+    (`M6-080`, `M6-095`, and three Energy cards) take the search or Add by hand.
+  - Fixed: a card whose language has no print says so, with the search and Add by hand, instead of waiting; and a
+    language picked while the card was still being looked up is no longer lost.
+  - Changed: once a card of an English set is found in Korean or Japanese, the next Pokémon of that set whose label
+    reads no Latin text start in that language.
+  - Suite: 2,065 pass without a browser and 1,062 in one, 4 fail (`binders`, `copies-browser`, `moves-browser`,
+    `placeholder-print-browser`), each a navigation aborted (ERR_ABORTED) and each file passing alone.
+
 ### 2026-12-17 (v164)
 
 - **v164:** sell a card on HOTARU from its page. `6772021` `6fea809`
