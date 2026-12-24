@@ -101,6 +101,7 @@ test('nothing is taken behind an open card, nor with the camera off', {timeout: 
 
 			return !stream || stream.getTracks().every((track) => track.readyState === 'ended');
 		}), 'the stream is stopped');
+		assert.ok(await page.locator('#scan-tip').isHidden(), 'no light tip with the camera off');
 		await page.screenshot({path: `${process.env.SHOTS || '/tmp'}/scan-camera-off.png`});
 		await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 		await show(page, box('b'));

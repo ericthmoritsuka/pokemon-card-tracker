@@ -5,8 +5,8 @@
 // card open is settled (the right one tapped), the next opens by itself;
 // Next card skips ahead; after the last, the camera comes back (version 36:
 // it was the Done sheet). Stop, or Back, ends the run, and the cards left
-// stay marked in the tray. In holder mode cards dropped while a card is
-// checked are still taken, and the sheet stays open.
+// stay marked in the tray. A card dropped while a card is checked is left
+// alone, in holder mode too (version 166), and the sheet stays open.
 //
 // Headless Chromium against tests/scan-harness.mjs, with the canvas camera
 // of tests/scan-scene.mjs showing an empty table, and a tray of three cards
@@ -178,7 +178,7 @@ describe('Review: the cards that need a look, one after another', () => {
 		await context.close();
 	});
 
-	test('Save with cards to check starts the run; in holder mode a card dropped meanwhile is taken and the sheet stays open', async () => {
+	test('Save with cards to check starts the run; in holder mode a card dropped meanwhile is left alone and the sheet stays open', async () => {
 		const {context, errors, page} = await open({holder: true});
 
 		await page.evaluate(() => {
@@ -208,16 +208,9 @@ describe('Review: the cards that need a look, one after another', () => {
 			}
 		});
 
-		const end = Date.now() + 10000;
-
-		while ((await captures(page)) === before && Date.now() < end) {
-			await page.waitForTimeout(150);
-		}
-
-		assert.equal(await captures(page), before + 1, 'taken while the sheet was open');
-		await page.waitForTimeout(1500);
+		await page.waitForTimeout(4000);
+		assert.equal(await captures(page), before, 'not taken behind the sheet');
 		assert.equal(await page.locator('#scan-review-bar').count(), 1, 'the sheet stayed open');
-		assert.equal(await captures(page), before + 1, 'taken once');
 		assert.deepEqual(errors, []);
 		await context.close();
 	});

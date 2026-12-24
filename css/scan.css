@@ -266,6 +266,7 @@ html.scan-open body {
 	pointer-events: auto;
 }
 
+.scan-stage.is-turned-off .scan-tip,
 .scan-tip[hidden] {
 	display: none;
 }

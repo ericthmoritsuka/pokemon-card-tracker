@@ -1808,7 +1808,7 @@ export function scanView(root) {
 	// by itself, a moment later so the change shows; Next card skips to it
 	// at once. After the last, the camera comes back (version 36; scanning
 	// goes on). Stop, Back, or Close end the run, and the cards left stay
-	// marked in the tray. A card dropped while the run is open joins it.
+	// marked in the tray. Nothing is taken while the run is open.
 	//
 	// review: {current, seen, timer}: the card open, the cards opened in this
 	// run (a card skipped is not opened again), and the pending move.
@@ -4978,8 +4978,8 @@ export function scanView(root) {
 	// Holder mode (Eric, 2026-10-09, version 36): a card is what changed
 	// since the picture was last still (drop.js), so a card is taken when it
 	// lands whatever its edges look like, once, and the next one is taken
-	// even when it lands on the same spot. Detection goes on while a sheet is
-	// open, so cards dropped while one is checked still join the tray.
+	// even when it lands on the same spot. Detection waits while a sheet is
+	// open (version 166), so the background is not taken behind a card.
 	//
 	// pendingDrop: a drop held for a sharper frame (drop.js sharpEnough):
 	// {before, change, until}. lastDrop: the card taken last (drop.js
