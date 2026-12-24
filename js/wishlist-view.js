@@ -23,6 +23,7 @@ import {CATALOG_LANGUAGES, catalogFor, languageChip, languageLabel} from './lang
 import {imageCardKey, mainArt, onFamilyPhotosChange, onImagesChange, sharedRecordsFor} from './photos/index.js';
 import {copyValue, formatBrlCompact, savedRates} from './prices.js';
 import {readChoice, saveChoice} from './settings.js';
+import {searchAsTyped} from './as-typed.js';
 import {cardArt, cardTile, tileArt, variantFinish} from './tile.js';
 import {
 	NOTE_MAX,
@@ -353,7 +354,7 @@ function searchPanel({onClose, onPick, wished}) {
 			attrs: {'data-card': card.id},
 			className: on ? 'wl-result wl-on' : 'wl-result',
 			meta: [`#${card.localId}`, card.setName || card.setId].filter(Boolean).join(' · '),
-			names: card.name,
+			names: card.shown || card.name,
 			onclick: () => onPick(card),
 			tag: 'button',
 		});
@@ -405,8 +406,16 @@ function searchPanel({onClose, onPick, wished}) {
 		)
 	);
 
+	const now = searchAsTyped(input, search, () => {
+		run++;
+		last = [];
+		status.textContent = '';
+		results.replaceChildren();
+	});
+
 	form.addEventListener('submit', (event) => {
 		event.preventDefault();
+		now();
 		input.blur();
 		chosen = true;
 		saveChoice(SEARCH_LANG_KEY, language.value);

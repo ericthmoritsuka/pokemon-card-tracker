@@ -37,6 +37,7 @@ import {viewingLanguage, setList} from './catalog.js';
 import {SHOWS, SORTS, COLUMN_CHOICES, NOT_IN_SETS, buildGroups, columnsFor, countRows, countsText, lineParts, lineText, listText, listTitle, refFromParams} from './checklist-print.js';
 import {defaultSetIds, loadExpansion, loadSources, pokemonTypesIn, seriesChoices, sourceOptions} from './checklist-sources.js';
 import {languageLabel} from './languages.js';
+import {findByText} from './search-match.js';
 import {openDialogSheet} from './sheet.js';
 import {lensMember, toast} from './shell.js';
 
@@ -628,8 +629,7 @@ export function checklistPrintView(root, params = {}) {
 
 		function drawOptions() {
 			const tab = tabs.find((one) => one.id === active);
-			const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-			const items = tab.items.filter((item) => words.every((word) => `${item.name} ${item.detail} ${item.ref}`.toLowerCase().includes(word)));
+			const items = findByText(tab.items, query, (item) => `${item.name} ${item.detail} ${item.ref}`);
 
 			list.replaceChildren(...(items.length ? items.map((item) => h('label', {class: 'cl-option'},
 				h('input', {checked: chosen.has(item.ref), onchange: (event) => {

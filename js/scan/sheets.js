@@ -14,6 +14,7 @@ import {catalogFor} from '../languages.js';
 import {mainArt} from '../photos/index.js';
 import {plural} from '../format.js';
 import {formatBrl} from '../prices.js';
+import {searchAsTyped} from '../as-typed.js';
 import {SearchHint, searchCards, variantLabel} from '../wishlist.js';
 import {cameraLines, lensName} from './camera.js';
 import {cluesOf, rankCards} from './evidence.js';
@@ -89,6 +90,9 @@ function candidateArt(candidate) {
 	return mainArt({card_id: candidate.id, catalog: catalogFor(candidate.lang)}, null, (src) => cardArt(info, src), (src) => cardArt(info, src));
 }
 
+// The most cards the search shows, three to a row.
+const MOST_RESULTS = 60;
+
 export function confirmSheet(ctx, itemId) {
 	const titleId = 'scan-confirm-title';
 	const body = h('div', {class: 'scan-sheet-body'});
@@ -105,6 +109,7 @@ export function confirmSheet(ctx, itemId) {
 	const searchResults = h('ul', {class: 'scan-results', id: 'scan-search-results'});
 	const searchPanel = h('form', {class: 'scan-search', hidden: true, id: 'scan-search-panel', onsubmit: (event) => {
 		event.preventDefault();
+		searchNow();
 		runSearch();
 	}},
 	h('label', {class: 'scan-label', for: 'scan-search'}, 'Search the catalog'),
@@ -114,8 +119,9 @@ export function confirmSheet(ctx, itemId) {
 	let showOthers = false;
 	let moreLanguages = false;
 
+	const header = sheetHeader('Check this card', () => ctx.closeSheet(), titleId);
 	const el = h('div', {'aria-labelledby': titleId, 'aria-modal': 'true', class: 'scan-sheet scan-confirm', id: 'scan-confirm', role: 'dialog'},
-		sheetHeader('Check this card', () => ctx.closeSheet(), titleId),
+		header,
 		// A card from the binder page just read goes back to the page
 		// (pageSheet), where it was opened from.
 		ctx.onPage && ctx.onPage(itemId) ? h('button', {class: 'scan-text-button scan-page-back', id: 'scan-page-back', onclick: () => ctx.openPage(), type: 'button'}, backWords('Back to the page')) : null,
@@ -137,6 +143,20 @@ export function confirmSheet(ctx, itemId) {
 		return ranked.sort((a, b) => b.score - a.score || a.index - b.index);
 	}
 
+	// The search at the top of the sheet while it is used, so its results
+	// show above the keyboard (Eric, 2026-12-24: they came up behind it, and
+	// the search seemed to work only once Search was tapped).
+	function raiseSearch() {
+		el.classList.add('is-searching');
+		el.scrollTop += searchPanel.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
+	}
+
+	function endSearch() {
+		searchPanel.hidden = true;
+		el.classList.remove('is-searching');
+		el.scrollTop = 0;
+	}
+
 	let searchRun = 0;
 
 	async function runSearch() {
@@ -148,7 +168,8 @@ export function confirmSheet(ctx, itemId) {
 		searchStatus.textContent = 'Searching.';
 
 		try {
-			const {results} = await searchCards(text, lang);
+			// A Korean copy of a newer set is kept on its Japanese record.
+			const {results} = await searchCards(text, lang, {fallback: true});
 
 			if (run !== searchRun) {
 				return;
@@ -156,14 +177,18 @@ export function confirmSheet(ctx, itemId) {
 
 			const ordered = byClues(item, results);
 
-			searchStatus.textContent = ordered.length ? `${plural(ordered.length, 'card')} found in ${langName(lang)}.` : `No card found in ${langName(lang)}.`;
-			searchResults.replaceChildren(...ordered.slice(0, 12).map((result) => h('li', null,
+			// What it found may be in another language: the Japanese records,
+			// or English when this language has none.
+			const where = [...new Set(ordered.map((result) => result.lang))].map(langName).join(' and ');
+
+			searchStatus.textContent = ordered.length ? `${plural(ordered.length, 'card')} found in ${where}.` : 'No card found in any language.';
+			searchResults.replaceChildren(...ordered.slice(0, MOST_RESULTS).map((result) => h('li', null,
 				h('button', {class: 'scan-result', 'data-card': result.id, onclick: () => {
 					ctx.chooseCard(itemId, {...result, reasons: ['search'], score: 0});
-					searchPanel.hidden = true;
+					endSearch();
 				}, type: 'button'},
 				cardArt({name: result.name, number: result.localId, setName: result.setName}, cardImage(result.image, 'low')),
-				h('span', {class: 'scan-result-text'}, result.name, h('small', null, `${result.localId}${result.official ? `/${result.official}` : ''} · ${result.setName || result.setId}`))
+				h('span', {class: 'scan-result-text'}, result.shown || result.name, h('small', null, `${result.localId}${result.official ? `/${result.official}` : ''} · ${result.setName || result.setId}`))
 				))));
 		}
 		catch (err) {
@@ -177,15 +202,10 @@ export function confirmSheet(ctx, itemId) {
 	}
 
 	// Candidates as the person types, a moment after the last key.
-	let typing = null;
+	const searchNow = searchAsTyped(searchBox, runSearch);
 
-	searchBox.addEventListener('input', () => {
-		clearTimeout(typing);
-
-		if (searchBox.value.trim().length >= 2) {
-			typing = setTimeout(runSearch, 350);
-		}
-	});
+	searchBox.addEventListener('focus', raiseSearch);
+	searchBox.addEventListener('input', raiseSearch);
 
 	// A card the read could not settle (no card good enough to show as the
 	// answer: session.js isLead) opens with the search showing, filled with
@@ -312,10 +332,12 @@ export function confirmSheet(ctx, itemId) {
 		}
 
 		buttons.push(h('button', {class: 'scan-button', id: 'scan-open-search', onclick: () => {
-			searchPanel.hidden = !searchPanel.hidden;
-
-			if (!searchPanel.hidden) {
+			if (searchPanel.hidden) {
+				searchPanel.hidden = false;
 				searchBox.focus();
+			}
+			else {
+				endSearch();
 			}
 		}, type: 'button'}, 'Search'));
 
@@ -636,7 +658,14 @@ export function confirmSheet(ctx, itemId) {
 
 	refresh();
 
-	return {el, itemId, refresh};
+	// The keyboard opened or closed over the sheet (view.js).
+	const keyboard = () => {
+		if (document.activeElement === searchBox) {
+			raiseSearch();
+		}
+	};
+
+	return {el, itemId, keyboard, refresh};
 }
 
 // ------------------------------------------------------------ the scan report

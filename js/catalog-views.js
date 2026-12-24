@@ -34,6 +34,7 @@ import {cardNames, englishFirst, hasOwnNames} from './names.js';
 import {copyPriceText, priceSection} from './price-view.js';
 import {hasRealId, printedVariant, sizeName} from './prices.js';
 import {readChoice, saveChoice} from './settings.js';
+import {findByText} from './search-match.js';
 import {valueButton} from './value-sheet.js';
 import {cardArt, cardTile, forgetImage, groupFinish, printFinish} from './tile.js';
 import {cardPhotos, imageCardKey, onImagesChange, tileSrc, withMainPhoto} from './photos/index.js';
@@ -565,7 +566,12 @@ export function setsView(root) {
 		}
 
 		const query = search.value.trim().toLowerCase();
-		const matches = (set) => !query || set.name.toLowerCase().includes(query) || set.id.toLowerCase().includes(query) || (set.code && set.code.toLowerCase().includes(query));
+		const typed = (set) => !query || set.name.toLowerCase().includes(query) || set.id.toLowerCase().includes(query) || (set.code && set.code.toLowerCase().includes(query));
+		const every = series.flatMap((serie) => serie.sets);
+		// Words in any order, then the closest spelling, when no set has the
+		// text as typed (js/search-match.js).
+		const left = new Set(every.some(typed) ? every.filter(typed) : findByText(every, query, (set) => `${set.name} ${set.code || ''} ${set.id}`));
+		const matches = (set) => left.has(set);
 		let groups;
 
 		if (sort.value === 'name') {

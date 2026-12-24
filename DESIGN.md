@@ -763,6 +763,25 @@ a name or number online; a number alone searches the international catalog, plus
 language's when it is Asian. The logic is js/card-search.js, with tests/card-search.test.mjs and
 tests/sets-card-search-browser.test.mjs. *(Decided by Eric, 2026-10-22; built 2026-10-30.)*
 
+The search does not ask TCGdex for a card's series. Found 2026-12-24: TCGdex answered that field with
+an error and sent every card as null, so each search fell back to the sets on the phone. TCG Pocket
+cards are told by their set IDs and image paths instead, and an answer of nothing but nulls counts as
+a failure.
+
+**Part of a name, everywhere (Eric, 2026-12-24).** "thund" finds Thundurus in every search box, and so
+does "thunderus". Lists on the phone use `findByText` (`js/search-match.js`): each word in part and in
+any order, then the closest spelling. Searches that ask TCGdex (Sets, the wishlist, binder
+placeholders, trades, the scanner) use `js/name-search.js`: TCGdex matches part of a name itself, but
+only in the catalog's own language and as typed, so an English name in an Asian catalog, or a
+misspelled one, is turned into the Pokémon's names from the species tables, and up to 24 names go in
+one request (`name=A|B`). A Trainer's name is found in part, not misspelled, since there is no list of
+those. One word of several counts only as a whole name, or beside a word such as "mega" (without this,
+655 of 1,436 Trainer names were taken for a Pokémon). The scanner also looks on the Japanese records
+for a Korean copy, and lists the English cards after any Asian card's own. These boxes answer as the
+person types (`js/as-typed.js`). In the scanner the search moves to the top of its sheet, and the
+sheet sits above the keyboard: its results came up behind it, so the search seemed to work only after
+a tap on Search.
+
 ## 4. Data Model
 
 Sketch, not final. Three places hold data.
@@ -1800,8 +1819,10 @@ frame with four clean edges. Decided:
   bottom when a strip of the card beneath moved too, and grown from the picture when only the art
   changed (two cards of one type share their colours below the picture); the outlines `findCard`
   finds over it come first. The picture match chooses among them, as it chose among outlines.
-- **Detection never pauses**: it goes on while a sheet is open; the part of the frame watched stays
-  put however the screen is laid out after; the picture is matched in a worker
+- **Detection pauses only behind an open sheet** (Eric, 2026-12-24: it went on, and took pictures of
+  the background while he checked cards); what lies there as the sheet closes is the picture to
+  compare with. A button over the camera turns it off altogether until turned on again. The part of
+  the frame watched stays put however the screen is laid out after; the picture is matched in a worker
   (`js/scan/see-worker.js`), off the frame loop; the number, when the picture wants it, is read in
   a queue of its own, so a card being read never holds the next card's picture. Every drop adds its
   tile at once. In holder mode each drop is a card, the same card dropped again included (a second
@@ -4219,8 +4240,8 @@ the binder card picker, the tray, and the wishlist can reuse it:
   with a digit (collector numbers such as "025" or "25/102"), and Japanese or Korean text are
   never forgiven. Why a fallback rather than fuzzy extras under the exact matches: a search that
   works never gains surprise tiles, and the sorts (which already order the list) keep their
-  meaning, so results stay predictable. The online TCGdex card search is not forgiving (the
-  server matches the name); its offline pass is. Cost: each distinct name is checked once per
+  meaning, so results stay predictable. The searches that ask TCGdex forgive a Pokémon's name
+  the same way since 2026-12-24 (section 3, "Part of a name, everywhere"). Cost: each distinct name is checked once per
   search, only within two letters of the diagonal; about 20 ms over 30,000 names on a laptop,
   and only when nothing matched as typed.
 - **Filters,** in a bottom sheet with the count of active ones on its button in words ("Filters ·

@@ -26,17 +26,18 @@ import {heldCopies} from './binders.js';
 import {finishChoices} from './catalog-views.js';
 import {isLive, loadDocument, newId, onChange} from './collection.js';
 import {DEFAULT_CONDITION, startLanguage} from './copy-defaults.js';
+import {searchAsTyped} from './as-typed.js';
 import {MAX_ADD, conditionOptions, copyLanguages, finishFields, finishOptions, languageName, sheetDialog, sheetField, sheetSelect, showSheet} from './copy-sheet.js';
 import {BASE, backWords, errorText, go, h, rememberInHistory} from './dom.js';
 import {formatCount, plural} from './format.js';
 import {formatMoney, shortDate} from './prices.js';
 import {CURRENCIES, LOGGED_TEXT, TWICE_MONEY_TEXT, applyMove, cleanInPrices, editMove, liveMoves, monthTotals, moveTitle, ownPrices, parsePrice, pastCandidates, priceForInput, priceText, pricedCards, purchaseSources, sumPrices, takePendingMove, twiceOut, twiceOutText, undoMove} from './moves.js';
-import {searchKey} from './names.js';
 import {additionsNow, afterText, keptStartOver} from './placeholder-fill.js';
 import {additionsLink} from './binder-hand.js';
 import {clearPurchase, clearTrade} from './scan/draft.js';
 import {plainVariantId} from './scan/finish.js';
 import {rememberMode} from './scan/trade.js';
+import {findByText} from './search-match.js';
 import {toast} from './shell.js';
 import {cardArt, entryFinish, tileArt} from './tile.js';
 import {spareEntries} from './trade-view.js';
@@ -1103,7 +1104,7 @@ export function newMoveView(root) {
 			const query = search.value.trim();
 			const list = (tab === 'mine' ? mine : past).filter((item) => !only || (item.entry.card_id === only.card_id && (item.entry.catalog || 'international') === only.catalog));
 
-			return query ? list.filter((item) => item.info.search.includes(searchKey(query))) : list;
+			return findByText(list, query, (item) => item.info.search);
 		}
 
 		function draw() {
@@ -1293,9 +1294,7 @@ export function newMoveView(root) {
 			);
 		}
 
-		form.addEventListener('submit', async (event) => {
-			event.preventDefault();
-
+		async function look() {
 			const query = search.value.trim();
 
 			if (query.length < 2) {
@@ -1324,7 +1323,7 @@ export function newMoveView(root) {
 
 					return h('button', {class: 'pick move-in-result', 'data-card': card.id, onclick: () => choose(card), type: 'button'},
 						h('div', {class: 'art-wrap'}, cardArt(info, cardImage(card.image, 'low'))),
-						h('span', {class: 'tile-name'}, card.name),
+						h('span', {class: 'tile-name'}, card.shown || card.name),
 						h('span', {class: 'tile-meta'}, [card.localId ? `#${card.localId}` : null, card.setName].filter(Boolean).join(' · '))
 					);
 				}));
@@ -1338,6 +1337,14 @@ export function newMoveView(root) {
 					? err.message
 					: navigator.onLine ? `The catalog search did not work. ${errorText(err)}` : 'This search needs a connection the first time.';
 			}
+		}
+
+		const now = searchAsTyped(search, look);
+
+		form.addEventListener('submit', (event) => {
+			event.preventDefault();
+			now();
+			look();
 		});
 
 		const head = () => h('div', {class: 'sheet-head'},

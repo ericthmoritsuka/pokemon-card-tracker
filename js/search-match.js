@@ -198,3 +198,41 @@ export function closest(items, editsOf) {
 
 	return best === Infinity ? [] : scored.filter(([, edits]) => edits === best).map(([item]) => item);
 }
+
+// A text as a search box looks through it: each word folded, and the words
+// that can be forgiven. Kept by text, as lists are searched key after key.
+const looked = new Map();
+
+// A folded word without its marks: "farfetch'd" is "farfetchd".
+export const unmarked = (word) => word.replace(/[^\p{L}\p{N}♀♂]/gu, '');
+
+function lookIn(text) {
+	if (!looked.has(text)) {
+		if (looked.size > 20000) {
+			looked.clear();
+		}
+
+		const words = [...new Set(text.split(/\s+/).map(fold).flatMap((word) => [word, unmarked(word)]))].filter(Boolean);
+
+		looked.set(text, {folded: words.join('\n'), tokens: words.filter((word) => /^[a-z]+$/.test(word))});
+	}
+
+	return looked.get(text);
+}
+
+// The items a search box leaves: every word typed is in the item's text, in
+// any order and in part ("thund"); when none has them all, the closest
+// spellings. textOf(item): the names and numbers it can be found by.
+export function findByText(items, typed, textOf) {
+	const words = splitTerms(typed);
+
+	if (!words.length) {
+		return items;
+	}
+
+	const read = (item) => lookIn(String(textOf(item) || ''));
+	const matcher = makeMatcher(words);
+	const found = items.filter((item) => matcher.exact(read(item).folded));
+
+	return found.length || !matcher.forgiving ? found : closest(items, (item) => matcher.edits(read(item).folded, read(item).tokens));
+}

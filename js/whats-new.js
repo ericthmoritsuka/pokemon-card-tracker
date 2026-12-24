@@ -21,6 +21,17 @@ import {toast} from './shell.js';
 // Newest first. items are short sentences, three or four per release.
 export const RELEASES = [
 	{
+		date: '2026-12-24',
+		items: [
+			'Every search finds a card from part of its name: "thund" shows every Thundurus. A small misspelling works too, such as "thunderus".',
+			'Results come up as you type in the scanner, the wishlist, binder placeholders, and trades, with no tap on Search.',
+			'In the scanner, results show above the keyboard, and an English name finds a card whatever language it is marked in.',
+			'The scanner takes no pictures while a card is open, and a new button over the camera turns it off while you go through the tray.',
+			'Searching for cards in Sets shows the whole catalog again, not only the sets saved on the phone.',
+		],
+		version: 'v166',
+	},
+	{
 		date: '2026-12-23',
 		items: [
 			'Korean and Japanese cards from Storm Emeralda (M6) no longer stay on "Looking it up…" in the scanner: pick Korean or Japanese and the card is found and can be saved.',

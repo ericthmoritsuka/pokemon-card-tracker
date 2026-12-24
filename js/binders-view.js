@@ -45,10 +45,12 @@ import {
 } from './catalog.js';
 import {isLive, loadDocument, newId, onChange, sourceNames} from './collection.js';
 import {customRoute} from './custom-card.js';
+import {searchAsTyped} from './as-typed.js';
 import {alikeKey, copyStepper} from './copy-sheet.js';
 import {BASE, backWords, errorText, fromHistory, go, h, rememberInHistory, showError} from './dom.js';
 import {formatCount, plural} from './format.js';
 import {UNDO_MS, orderSection} from './reorder.js';
+import {findByText} from './search-match.js';
 import {toast} from './shell.js';
 import {closeOnBackdrop, openDialogSheet, openSheet as openModeSheet} from './sheet.js';
 import {whenMemberName} from './family.js';
@@ -74,7 +76,6 @@ import {gapText} from './goals.js';
 import {wishLanguage} from './pokemon-cards.js';
 import {loadedSpeciesNames, namesFor, oneLineName} from './catalog-views.js';
 import {activeFilters, applyFilters, filterBar, searchTextOf, sortItems} from './filter-bar.js';
-import {searchKey} from './names.js';
 import {nowIso} from './collection.js';
 import {copyState} from './held-free.js';
 import {listedOf} from './shop.js';
@@ -3880,19 +3881,11 @@ function binderScreen(root, source, id, pageParam) {
 			bar.setItems(groupPicks(items).map((group) => pickFilterItem(group, index)));
 		}
 
-		function matches(item, query) {
-			if (!query) {
-				return true;
-			}
-
-			return item.info.search.includes(searchKey(query));
-		}
-
 		const found = () => {
-			const query = search.value.trim().toLowerCase();
 			const set = setFilter.value;
+			const inSet = items.filter((item) => !set || setOf(item) === set);
 
-			return filterPicks(groupPicks(items.filter((item) => (!set || setOf(item) === set) && matches(item, query)).sort(byName)), bar.state, index);
+			return filterPicks(groupPicks([...findByText(inSet, search.value, (item) => item.info.search)].sort(byName)), bar.state, index);
 		};
 		const chosenOf = (group) => Math.min(chosen.get(group.key) || 0, group.items.length);
 		const total = () => [...chosen.values()].reduce((sum, n) => sum + n, 0);
@@ -5289,14 +5282,6 @@ function binderScreen(root, source, id, pageParam) {
 
 		live.sort((a, b) => (Boolean(a.where) - Boolean(b.where)) || a.info.name.localeCompare(b.info.name) || String(a.entry.created_at).localeCompare(String(b.entry.created_at)));
 
-		function matches(item, query) {
-			if (!query) {
-				return true;
-			}
-
-			return item.info.search.includes(searchKey(query));
-		}
-
 		function choose(item) {
 			const {entry, where} = item;
 
@@ -5335,9 +5320,7 @@ function binderScreen(root, source, id, pageParam) {
 		const tilesOf = (list) => groupPicks(list, (item) => (item.where ? item.entry.id : pickKey(item.entry)));
 		// The tiles the search and Filters leave.
 		const visible = () => {
-			const query = search.value.trim().toLowerCase();
-
-			const groups = filterPicks(tilesOf(live.filter((item) => (!onlyLoose() || !item.where) && matches(item, query))), bar.state, index);
+			const groups = filterPicks(tilesOf(findByText(live.filter((item) => !onlyLoose() || !item.where), search.value, (item) => item.info.search)), bar.state, index);
 
 			// Copies in no pocket yet stay first.
 			return [...groups.filter((group) => !group.items[0].where), ...groups.filter((group) => group.items[0].where)];
@@ -5473,8 +5456,7 @@ function binderScreen(root, source, id, pageParam) {
 				.catch(() => {});
 		}
 
-		form.addEventListener('submit', async (event) => {
-			event.preventDefault();
+		async function look() {
 			message.textContent = '';
 
 			const query = search.value.trim();
@@ -5507,7 +5489,7 @@ function binderScreen(root, source, id, pageParam) {
 
 					return h('button', {class: 'pick', 'data-card': card.id, onclick: () => choose(card), type: 'button'},
 						h('div', {class: 'art-wrap'}, cardArt(info, cardImage(card.image, 'low'))),
-						h('span', {class: 'tile-name'}, card.name),
+						h('span', {class: 'tile-name'}, card.shown || card.name),
 						h('span', {class: 'tile-meta'}, [card.localId ? `#${card.localId}` : null, card.setName].filter(Boolean).join(' · '))
 					);
 				}));
@@ -5527,6 +5509,14 @@ function binderScreen(root, source, id, pageParam) {
 					status.textContent = `The catalog search did not work. ${errorText(err)}`;
 				}
 			}
+		}
+
+		const now = searchAsTyped(search, look);
+
+		form.addEventListener('submit', (event) => {
+			event.preventDefault();
+			now();
+			look();
 		});
 
 		return [form, status, results];

@@ -52,6 +52,7 @@ import {catalogLanguage, languageLabel} from './languages.js';
 import {mainArt} from './photos/index.js';
 import {formatBrl, listStats, savedRates} from './prices.js';
 import {UNDO_MS, orderSection} from './reorder.js';
+import {findByText} from './search-match.js';
 import {closeOnBackdrop} from './sheet.js';
 import {toast} from './shell.js';
 import {cardArt} from './tile.js';
@@ -165,10 +166,10 @@ function choiceGroup({kind, label, onChange: changed, options, selected}) {
 
 	if (search) {
 		search.addEventListener('input', () => {
-			const needle = search.value.trim().toLowerCase();
+			const found = new Set(findByText(rows, search.value, (item) => item.option.label));
 
 			for (const item of rows) {
-				item.row.hidden = Boolean(needle) && !item.option.label.toLowerCase().includes(needle);
+				item.row.hidden = !found.has(item);
 			}
 		});
 	}
@@ -659,10 +660,11 @@ async function openCardsSheet({actionLabel, bulk = null, empty, id, intro, read,
 	let groups = [];
 
 	function filter() {
-		const needle = search.value.trim().toLowerCase();
+		const rows = [...list.children];
+		const found = new Set(findByText(rows, search.value, (row) => row.dataset.name));
 
-		for (const row of list.children) {
-			row.hidden = Boolean(needle) && !row.dataset.name.toLowerCase().includes(needle);
+		for (const row of rows) {
+			row.hidden = !found.has(row);
 		}
 	}
 

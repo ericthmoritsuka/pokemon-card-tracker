@@ -357,6 +357,13 @@ describe('wishlist', () => {
 		await page.waitForFunction(() => /Test set one/.test(document.querySelector('.wl-result .tile-meta').textContent));
 		await page.screenshot({path: `${SHOTS}/wishlist-search.png`});
 
+		// Typing is enough, with no tap on Search, and an empty box clears
+		// what it found (Eric, 2026-12-24).
+		await page.fill('#wishlist-search', 'bulb');
+		await page.waitForFunction(() => document.querySelectorAll('.wl-result').length === 1);
+		await page.fill('#wishlist-search', '');
+		await page.waitForFunction(() => !document.querySelector('.wl-result'));
+
 		// A number alone asks for more.
 		await search(page, '3');
 		assert.match(await page.locator('#wishlist-search-status').textContent(), /Add the name or the set total/);

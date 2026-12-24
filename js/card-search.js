@@ -10,6 +10,7 @@
 
 import {catalogFor} from './languages.js';
 import {NAME_LANGUAGE, cardNames, cardSearchTerms, searchKey, stripSuffix} from './names.js';
+import {eitherName, findSpecies, restFits} from './name-search.js';
 import {closest, makeMatcher, splitTerms, tokensOf} from './search-match.js';
 
 // The most tiles one search shows; a wider search says to narrow it.
@@ -18,6 +19,15 @@ export const MAX_RESULTS = 60;
 // The TCG Pocket series is digital only and hidden from Sets (DESIGN.md
 // section 3), so its cards are left out of the results too.
 const POCKET_SERIE = 'tcgp';
+
+// The card search does not ask for a card's series: from December 2026
+// TCGdex answers it with an error, and with no card at all (found
+// 2026-12-24: every search in Sets showed only the sets on the phone). The
+// Pocket sets are known by their IDs (A1, B2a, P-A), which no other
+// international set has, and by their image path.
+const POCKET_SET = /^(P-[A-Z]|[A-Z]\d[a-z]?)$/;
+
+const isPocketSet = (catalog, setId, image) => /\/tcgp\//.test(String(image || '')) || (catalog === 'international' && POCKET_SET.test(String(setId || '')));
 
 // Rarities TCGdex gives full-art cards, in English (GraphQL answers rarities
 // in English for every catalog).
@@ -252,32 +262,14 @@ export function searchSaved(query, saved, {tables = null, viewing = 'en'} = {}) 
 
 // ---------------------------------------------------------------- online
 
-const CARD_FIELDS = 'id localId name image rarity variants_detailed { type subtype foil stamp size } set { id name serie { id } cardCount { official } }';
-
-// The species index whose English name is the query's name, or null.
-function speciesOf(name, tables) {
-	const english = tables && tables.en;
-	const wanted = searchKey(name);
-
-	if (!english || !wanted) {
-		return null;
-	}
-
-	for (const [n, value] of Object.entries(english)) {
-		if (value && searchKey(value) === wanted) {
-			return n;
-		}
-	}
-
-	return null;
-}
+const CARD_FIELDS = 'id localId name image rarity variants_detailed { type subtype foil stamp size } set { id name cardCount { official } }';
 
 // The GraphQL requests a query needs, as [{catalog, lang, text}]: English,
-// Portuguese for a name, and each Asian catalog whose species name for an
-// English Pokémon name is known, plus the viewing catalog when it is Asian
+// Portuguese for a name, and each Asian catalog for the Pokémon whose English
+// name holds it ("thund" asks for ボルトロス), plus the viewing catalog when it is Asian
 // and the query has no name. Empty when TCGdex cannot narrow the query
 // (promo or full art alone).
-export function cardRequests(query, {tables = null, viewing = 'en'} = {}) {
+export function cardRequests(query, {species = null, tables = null, viewing = 'en'} = {}) {
 	const filters = {};
 
 	if (query.number !== null) {
@@ -289,7 +281,7 @@ export function cardRequests(query, {tables = null, viewing = 'en'} = {}) {
 	}
 
 	if (query.name) {
-		filters.name = query.name;
+		filters.name = species ? eitherName(species.dex, tables.en) : query.name;
 	}
 	else if (query.number === null) {
 		const kind = query.kinds.find((name) => KINDS[name] && (KINDS[name].suffix || KINDS[name].rarity));
@@ -325,10 +317,13 @@ export function cardRequests(query, {tables = null, viewing = 'en'} = {}) {
 	if (query.name) {
 		requests.push(request('international', 'pt'));
 
-		const n = speciesOf(query.name, tables);
+		const part = species || findSpecies(query.name, tables && tables.en, {typos: false});
+		// A word that is no part of the Pokémon's name ("mega") cannot be
+		// checked on an Asian name, so those catalogs are not asked.
+		const dex = part && !part.rest.length ? part.dex : [];
 
 		for (const [lang, table] of Object.entries(NAME_LANGUAGE)) {
-			const local = n && tables[table] && tables[table][n];
+			const local = eitherName(dex, tables && tables[table]);
 
 			if (local) {
 				requests.push(request(lang, lang, {name: local}));
@@ -345,8 +340,23 @@ export function cardRequests(query, {tables = null, viewing = 'en'} = {}) {
 // The query over TCGdex. graphql: js/tcgdex.js graphql. Rejects only when
 // every request failed, with the first failure. A query TCGdex cannot
 // narrow sends nothing and comes back with `narrow` set.
+//
+// A name no card has is looked for again by its closest spelling among the
+// Pokémon ("thunderus" is Thundurus: js/name-search.js).
 export async function searchOnline(query, {graphql, tables = null, viewing = 'en'}) {
-	const requests = cardRequests(query, {tables, viewing});
+	const found = await askOnline(query, {graphql, tables, viewing});
+
+	if (found.results.length || found.narrow || !query.name || query.setId) {
+		return found;
+	}
+
+	const species = findSpecies(query.name, tables && tables.en);
+
+	return species ? askOnline(query, {graphql, species, tables, viewing}) : found;
+}
+
+async function askOnline(query, {graphql, species = null, tables, viewing}) {
+	const requests = cardRequests(query, {species, tables, viewing});
 
 	if (!requests.length) {
 		return {more: false, narrow: true, results: []};
@@ -355,6 +365,14 @@ export async function searchOnline(query, {graphql, tables = null, viewing = 'en
 
 	if (answers.every((answer) => answer.status === 'rejected')) {
 		throw answers[0].reason;
+	}
+
+	// An answer with no readable card in it is a failure, not "no cards", so
+	// the sets on the phone are searched instead.
+	const sent = answers.flatMap((answer) => (answer.status === 'fulfilled' && answer.value && answer.value.cards) || []);
+
+	if (sent.length && !sent.some(Boolean)) {
+		throw new Error('TCGdex sent no readable card.');
 	}
 
 	const found = [];
@@ -367,9 +385,9 @@ export async function searchOnline(query, {graphql, tables = null, viewing = 'en
 		const {catalog, lang} = requests[i];
 		// A name searched in its own language (Portuguese, or an Asian
 		// species name) is checked by TCGdex; the rest is checked here.
-		const check = {...query, name: lang === 'en' ? query.name : ''};
+		const check = {...query, name: lang === 'en' && !species ? query.name : ''};
 
-		for (const card of (answer.value && answer.value.cards) || []) {
+		for (const card of ((answer.value && answer.value.cards) || []).filter(Boolean)) {
 			const set = card.set || {};
 			const candidate = {
 				catalog,
@@ -380,13 +398,13 @@ export async function searchOnline(query, {graphql, tables = null, viewing = 'en
 				name: card.name,
 				official: set.cardCount && set.cardCount.official,
 				rarity: typeof card.rarity === 'string' && card.rarity !== 'None' ? card.rarity : null,
-				serie: set.serie && set.serie.id,
+				serie: isPocketSet(catalog, set.id, card.image) ? POCKET_SERIE : null,
 				setId: set.id,
 				setName: set.name,
 				variants_detailed: Array.isArray(card.variants_detailed) ? card.variants_detailed : null,
 			};
 
-			if (card.id && cardMatches(candidate, check, tables)) {
+			if (card.id && cardMatches(candidate, check, tables) && (!species || restFits(card.name, species.rest))) {
 				found.push(candidate);
 			}
 		}

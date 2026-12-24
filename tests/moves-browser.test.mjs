@@ -263,8 +263,8 @@ test('a trade with one card out and one card in', async () => {
 	await page.waitForSelector('#move-out-list [data-entry="c-02"]');
 
 	await page.click('#move-add-in');
+	// Typing is enough, with no tap on Search (Eric, 2026-12-24).
 	await page.fill('#move-in-search', 'tsb2-090');
-	await page.click('#move-in-go');
 	await page.waitForSelector('#move-in-results [data-card="tsb2-090"]');
 	await page.click('#move-in-results [data-card="tsb2-090"]');
 	await page.waitForSelector('#move-in-add');

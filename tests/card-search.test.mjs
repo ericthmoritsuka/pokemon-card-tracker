@@ -127,13 +127,13 @@ describe('searchOnline', () => {
 	// from the query text, as TCGdex does (name and id match any part).
 	const CARDS = {
 		en: [
-			{id: 'tsa1-025', localId: '025', name: 'Pikachu', rarity: 'Common', set: {cardCount: {official: 165}, id: 'tsa1', name: 'Test Alpha', serie: {id: 'tst'}}},
-			{id: 'tsa1-201', localId: '201', name: 'Pikachu ex', rarity: 'Special illustration rare', set: {cardCount: {official: 165}, id: 'tsa1', name: 'Test Alpha', serie: {id: 'tst'}}},
-			{id: 'TP1-025', localId: '025', name: 'Pikachu', rarity: 'One Diamond', set: {cardCount: {official: 80}, id: 'TP1', name: 'Test Pocket', serie: {id: 'tcgp'}}},
-			{id: 'tsa1-150', localId: '150', name: 'Test Ball', rarity: 'Uncommon', set: {cardCount: {official: 165}, id: 'tsa1', name: 'Test Alpha', serie: {id: 'tst'}}},
+			{id: 'tsa1-025', localId: '025', name: 'Pikachu', rarity: 'Common', set: {cardCount: {official: 165}, id: 'tsa1', name: 'Test Alpha'}},
+			{id: 'tsa1-201', localId: '201', name: 'Pikachu ex', rarity: 'Special illustration rare', set: {cardCount: {official: 165}, id: 'tsa1', name: 'Test Alpha'}},
+			{id: 'A9-025', localId: '025', name: 'Pikachu', rarity: 'One Diamond', set: {cardCount: {official: 80}, id: 'A9', name: 'Test Pocket'}},
+			{id: 'tsa1-150', localId: '150', name: 'Test Ball', rarity: 'Uncommon', set: {cardCount: {official: 165}, id: 'tsa1', name: 'Test Alpha'}},
 		],
-		ja: [{id: 'TSJ1-025', localId: '025', name: 'ピカチュウ', rarity: 'Common', set: {cardCount: {official: 100}, id: 'TSJ1', name: 'テストパック', serie: {id: 'tsj'}}}],
-		pt: [{id: 'tsa1-150', localId: '150', name: 'Bola de Teste', rarity: 'Uncommon', set: {cardCount: {official: 165}, id: 'tsa1', name: 'Teste Alfa', serie: {id: 'tst'}}}],
+		ja: [{id: 'TSJ1-025', localId: '025', name: 'ピカチュウ', rarity: 'Common', set: {cardCount: {official: 100}, id: 'TSJ1', name: 'テストパック'}}],
+		pt: [{id: 'tsa1-150', localId: '150', name: 'Bola de Teste', rarity: 'Uncommon', set: {cardCount: {official: 165}, id: 'tsa1', name: 'Teste Alfa'}}],
 	};
 
 	function fakeGraphql(log, fail = () => false) {
@@ -184,6 +184,25 @@ describe('searchOnline', () => {
 	test('one failing catalog is left out; all failing rejects, for the offline search', async () => {
 		assert.deepEqual(ids(await searchOnline(parseCardQuery('pikachu'), {graphql: fakeGraphql([], (lang) => lang === 'ja'), tables: TABLES})), ['en:tsa1-025', 'en:tsa1-201']);
 		await assert.rejects(searchOnline(parseCardQuery('pikachu'), {graphql: fakeGraphql([], () => true)}), /503/);
+	});
+
+	test('part of a name, or a misspelled one, finds the card (Eric, 2026-12-24)', async () => {
+		const run = (text, log = []) => searchOnline(parseCardQuery(text), {graphql: fakeGraphql(log), tables: TABLES});
+		const log = [];
+
+		assert.deepEqual(ids(await run('pika', log)), ['en:tsa1-025', 'en:tsa1-201', 'ja:TSJ1-025']);
+		assert.equal(log.length, 6, 'one round when the text is found as typed');
+		assert.deepEqual(ids(await run('pikachoo')), ['en:tsa1-025', 'en:tsa1-201', 'ja:TSJ1-025']);
+		assert.deepEqual(ids(await run('pikachoo ex')), ['en:tsa1-201']);
+		assert.deepEqual(ids(await run('zzzzzz')), []);
+	});
+
+	// TCGdex, 2026-12-24: every card came back null, with an error for each,
+	// because its set's series could not be read.
+	test('the series is not asked for, and an answer of nothing but nulls is a failure', async () => {
+		assert.ok(cardRequests(parseCardQuery('pikachu'), {tables: TABLES}).every((request) => !request.text.includes('serie')));
+		await assert.rejects(searchOnline(parseCardQuery('pikachu'), {graphql: async () => ({cards: [null, null]}), tables: TABLES}), /no readable card/);
+		assert.deepEqual(ids(await searchOnline(parseCardQuery('pikachu'), {graphql: async (text) => ({cards: text.includes('@locale') ? [] : [null, CARDS.en[0]]}), tables: TABLES})), ['en:tsa1-025']);
 	});
 
 	test('promo or full art alone sends nothing and asks to narrow', async () => {

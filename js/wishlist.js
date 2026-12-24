@@ -22,10 +22,13 @@
 // No DOM here, so Node can load the pure parts (tests/wishlist.test.mjs).
 
 import {cardIndex, compareNumbers, importApi, setList} from './catalog.js';
+import {speciesNames} from './checklists.js';
 import {isLive, loadDocument, mergeIntoLocal, newId, nowIso} from './collection.js';
 import {database, timedCache} from './idb.js';
-import {CATALOGS as ALL_CATALOGS, CATALOG_LANGUAGES, catalogFor, catalogLanguage, catalogsOf, isCatalogLanguage} from './languages.js';
+import {CATALOGS as ALL_CATALOGS, CATALOG_LANGUAGES, catalogFor, catalogLanguage, catalogsOf, isCatalogLanguage, languageRow} from './languages.js';
 import {nextStamp, stampEntry} from './merge.js';
+import {eitherName, findSpecies, isLatin, restFits} from './name-search.js';
+import {cardNames, englishFirst} from './names.js';
 import {extractPrices, finishFits, printedVariant, sizeName} from './prices.js';
 import {fetchJson, pool} from './tcgdex.js';
 
@@ -1072,7 +1075,65 @@ async function setsById(lang, waitMs = Infinity) {
 	}
 }
 
-function result(brief, lang, sets) {
+// The species names, or null when they are not here soon enough to wait for.
+const namesSoon = (waitMs = 4000) => Promise.race([speciesNames().catch(() => null), new Promise((resolve) => setTimeout(() => resolve(null), waitMs))]);
+
+// The cards of a catalog language by name, TCG Pocket left out.
+async function briefsNamed(lang, name, number) {
+	const params = new URLSearchParams({name});
+
+	if (number) {
+		params.set('localId', number);
+	}
+
+	const briefs = await fetchSearch(`${lang}/cards?${params}`);
+
+	return (Array.isArray(briefs) ? briefs : []).filter((brief) => brief && brief.id && !isPocket(brief) && (!number || sameNumber(brief.localId, number)));
+}
+
+// The cards a name finds in `lang`'s catalog, as [{briefs, lang}], one per
+// catalog asked (js/name-search.js):
+//   - as typed, whole or in part, which TCGdex matches itself;
+//   - in an Asian catalog, a name in Latin letters is a Pokémon's English
+//     name, whole or in part, so its local names are asked for. fallback:
+//     also the catalog its newer copies are kept on (Korean ones sit on the
+//     Japanese records);
+//   - when that finds nothing, the closest spelling of a Pokémon's name.
+async function byName({name, number}, lang, fallback) {
+	const row = languageRow(lang);
+	const asian = Boolean(row && row.asian);
+
+	if (asian && isLatin(name)) {
+		const tables = await namesSoon();
+		const species = findSpecies(name, tables && tables.en);
+		const codes = species ? [lang, ...(fallback && row.fallback ? [row.fallback] : [])] : [];
+		const asked = codes.map((code) => ({lang: code, name: eitherName(species.dex, tables[languageRow(code).names.table])})).filter((one) => one.name);
+
+		if (asked.length) {
+			const answers = await Promise.allSettled(asked.map((one) => briefsNamed(one.lang, one.name, number)));
+
+			if (answers.every((answer) => answer.status === 'rejected')) {
+				throw answers[0].reason;
+			}
+
+			return answers.map((answer, i) => ({briefs: (answer.value || []).filter((brief) => restFits(brief.name, species.rest)), lang: asked[i].lang, tables}));
+		}
+	}
+
+	const briefs = await briefsNamed(lang, name, number);
+
+	if (briefs.length || asian) {
+		return [{briefs, lang}];
+	}
+
+	const tables = await namesSoon();
+	const species = findSpecies(name, tables && tables.en);
+
+	return [{briefs: species ? (await briefsNamed(lang, eitherName(species.dex, tables.en), number)).filter((brief) => restFits(brief.name, species.rest)) : [], lang}];
+}
+
+// shown: the name for a list, English first for an Asian print.
+function result(brief, lang, sets, tables = null) {
 	const setId = setIdOf(brief.id);
 	const set = sets && setId ? sets.get(setId) : null;
 
@@ -1087,6 +1148,7 @@ function result(brief, lang, sets) {
 		rank: set ? set.rank : null,
 		setId,
 		setName: set ? set.name : null,
+		shown: tables ? englishFirst(cardNames({lang, name: brief.name}, tables)) : brief.name,
 	};
 }
 
@@ -1100,8 +1162,12 @@ export class SearchHint extends Error {
 // Searches the catalog of `lang` by name, number, or both. Returns
 // {results, more}: up to SEARCH_LIMIT cards, newest set first when the set
 // list is on the phone, and how many more matched. Searches are kept on the
-// phone for a day, so one made once works offline.
-export async function searchCards(text, lang) {
+// phone for a day, so one made once works offline. A name may be part of
+// one, or misspelled (byName). fallback, for the scanner: see there, and the
+// English cards come after an Asian card's own, and for any language that has
+// none (Eric, 2026-12-24: "a more universal way"). An English card picked for
+// a Korean copy then finds its own print (js/scan/asian-print.js).
+export async function searchCards(text, lang, {fallback = false} = {}) {
 	const query = parseQuery(text);
 	const catalog = catalogFor(lang);
 
@@ -1126,27 +1192,20 @@ export async function searchCards(text, lang) {
 		throw new SearchHint('Add the name or the set total to a number, for example "Pinsir 3" or "3/131".');
 	}
 
-	let briefs;
-	let sets = null;
+	let results;
 
 	if (query.name) {
-		const params = new URLSearchParams({name: query.name});
+		const row = languageRow(lang);
+		const codes = [lang, ...(fallback && row && row.fallback ? [row.fallback] : [])];
+		const [found, ...lists] = await Promise.all([byName(query, lang, fallback), ...codes.map((code) => setsById(code, 2500))]);
 
-		if (query.number) {
-			params.set('localId', query.number);
-		}
+		results = found.flatMap((one) => one.briefs.map((brief) => result(brief, one.lang, lists[codes.indexOf(one.lang)], one.tables)));
 
-		[briefs, sets] = await Promise.all([fetchSearch(`${lang}/cards?${params}`), setsById(lang, 2500)]);
-		briefs = (Array.isArray(briefs) ? briefs : []).filter((brief) => brief && brief.id && !isPocket(brief));
-
-		if (query.number) {
-			briefs = briefs.filter((brief) => sameNumber(brief.localId, query.number));
-		}
 	}
 	else {
 		// A number and a set total: the sets with that many official cards,
 		// read one by one (cache first), and the card with that number in each.
-		sets = await setsById(lang);
+		const sets = await setsById(lang);
 
 		if (!sets) {
 			throw new SearchHint('Searching by number needs the set list. Open Sets once with a connection, or search by name.');
@@ -1154,7 +1213,7 @@ export async function searchCards(text, lang) {
 
 		const candidates = [...sets.entries()].filter(([, set]) => !set.pocket && set.official === query.total).slice(0, 12);
 
-		briefs = [];
+		const briefs = [];
 
 		for (const [setId] of candidates) {
 			try {
@@ -1170,15 +1229,25 @@ export async function searchCards(text, lang) {
 				// A set not on the phone offline is skipped.
 			}
 		}
-	}
 
-	let results = briefs.map((brief) => result(brief, lang, sets));
+		results = briefs.map((brief) => result(brief, lang, sets));
+	}
 
 	if (query.total) {
 		results = results.filter((card) => card.official === null || card.official === query.total);
 	}
 
 	results.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || compareNumbers(a.localId, b.localId));
+
+	// The scanner: the English cards after a Korean, Japanese, or Chinese
+	// card's own, and for any language that has none.
+	const row = languageRow(lang);
+
+	if (fallback && query.name && lang !== 'en' && (!results.length || (row && row.asian))) {
+		const english = await searchCards(text, 'en').catch(() => ({results: []}));
+
+		results = [...results, ...english.results];
+	}
 
 	return {more: Math.max(0, results.length - SEARCH_LIMIT), results: results.slice(0, SEARCH_LIMIT)};
 }

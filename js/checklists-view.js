@@ -18,6 +18,7 @@ import {isGoal, listGoals} from './goals.js';
 import {languageLabel} from './languages.js';
 import {checklistRoute} from './checklist-print.js';
 import {cardStamp, recordListProgress} from './list-progress.js';
+import {findSpecies} from './name-search.js';
 import {searchKey, speciesSearchTerms} from './names.js';
 import {languagesControl, pokemonRoute} from './pokemon-cards-view.js';
 import {UNDO_MS, orderSection} from './reorder.js';
@@ -246,7 +247,10 @@ function pokemonPicker(names, initial = [], tables = null) {
 			}
 		}
 
-		return found;
+		// Misspelled: the closest names (js/name-search.js).
+		const near = found.length ? null : findSpecies(text, names, {most: 30});
+
+		return near ? near.dex.filter((n) => n <= MAX_DEX) : found;
 	}
 
 	const terms = new Map();

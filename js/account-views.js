@@ -49,6 +49,7 @@ import {photoSettingsCard} from './photos/index.js';
 import {failedUploads, onPhotosChange, removePhotoFromEntry, retryUpload, startPhotoSync} from './photos/store.js';
 import {cardIndex, isLanguage} from './catalog.js';
 import {isLive, loadDocument, resolveEntry} from './collection.js';
+import {findSpecies} from './name-search.js';
 import {cachedFamilyWishlists, tradeIdeas} from './wishlist.js';
 import {versionLine} from './whats-new.js';
 
@@ -1252,7 +1253,9 @@ function favoriteCard() {
 			}
 		}
 
-		return [...starts, ...contains].slice(0, 24);
+		const near = starts.length || contains.length ? null : findSpecies(text, names, {most: 24});
+
+		return near ? near.dex.filter((n) => n <= MAX_DEX) : [...starts, ...contains].slice(0, 24);
 	}
 
 	function drawResults() {

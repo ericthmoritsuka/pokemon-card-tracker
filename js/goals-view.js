@@ -42,6 +42,7 @@ import {imageCardKey, mainArt, onImagesChange} from './photos/index.js';
 import {printKey, wishLanguage} from './pokemon-cards.js';
 import {UNDO_MS, orderSection} from './reorder.js';
 import {readChoice, saveChoice} from './settings.js';
+import {findByText} from './search-match.js';
 import {toast} from './shell.js';
 import {memberDocument} from './sync.js';
 import {cardArt, cardTile} from './tile.js';
@@ -962,8 +963,7 @@ export function newGoalView(root) {
 	}
 
 	function drawSets() {
-		const query = searchKey(setSearch.value);
-		const found = (query ? sets.filter((set) => set.search.includes(query)) : sets).slice(0, 30);
+		const found = findByText(sets, setSearch.value, (set) => set.search).slice(0, 30);
 
 		if (!sets.length) {
 			return;

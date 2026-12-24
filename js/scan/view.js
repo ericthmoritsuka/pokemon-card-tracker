@@ -720,7 +720,10 @@ export function scanView(root) {
 	// rear lens (Eric, 2026-12-03: he had not known Scanner settings could
 	// change it): it opens the lens sheet (sheets.js lensSheet).
 	const lensButton = h('button', {'aria-haspopup': 'dialog', class: 'scan-chip scan-lens-chip', hidden: true, id: 'scan-lens-open', onclick: () => showSheet(lensSheet(ctx)), type: 'button'}, 'Lens');
-	const footLeft = h('div', {class: 'scan-foot-left', id: 'scan-foot-left'}, finishButton, torchButton, brightnessButton, lensButton);
+	// The camera off, to go through the tray with nothing taken (Eric,
+	// 2026-12-24: it kept taking pictures of the background meanwhile).
+	const offButton = iconChip({id: 'scan-camera-turn-off', label: 'Turn the camera off', name: 'cameraOff', onclick: turnCameraOff});
+	const footLeft = h('div', {class: 'scan-foot-left', id: 'scan-foot-left'}, finishButton, offButton, torchButton, brightnessButton, lensButton);
 	const shutter = h('button', {'aria-label': 'Take the picture', class: 'scan-shutter', disabled: true, id: 'scan-shutter', onclick: () => capture('shutter'), type: 'button'}, h('span', {'aria-hidden': 'true'}));
 	// Done; Log N › in Trade or sale and in Buy (js/scan/modes.js logButtonText).
 	const doneButton = h('button', {class: 'scan-control scan-done-button', disabled: true, id: 'scan-done-open', onclick: () => (T.isTrade(session) ? logIt() : buying() ? logPurchase() : openDone()), type: 'button'}, 'Done');
@@ -1738,6 +1741,7 @@ export function scanView(root) {
 		screen.classList.add('has-sheet');
 		detector.pause();
 		holderDetector.pause();
+		dropDetector.pause();
 
 		if (!sheetHandle) {
 			sheetHandle = openSheet(sheetLayer, {
@@ -1776,6 +1780,10 @@ export function scanView(root) {
 		screen.classList.remove('has-sheet');
 		detector.resume();
 		holderDetector.resume();
+		// What lies under the phone now is the picture to compare with: what
+		// changed behind the sheet is not taken for a card.
+		dropDetector.reframe();
+		dropDetector.resume();
 		drawPageBusy();
 	}
 
@@ -4671,10 +4679,43 @@ export function scanView(root) {
 		}
 	}
 
+	// Turned off by hand until turned on again; leaving the scanner forgets
+	// it. Coming back to the app does not open the camera (openCamera).
+	let turnedOff = false;
+
+	function turnCameraOff() {
+		turnedOff = true;
+		stopCamera();
+		showBrightness(false);
+		stage.classList.add('is-turned-off');
+		guide.hidden = true;
+		cameraOff.hidden = false;
+		cameraOff.replaceChildren(
+			h('p', {class: 'scan-card-name', id: 'scan-camera-off-title'}, 'Camera is off'),
+			h('p', {class: 'scan-muted'}, 'Your cards are in the tray below. Nothing is taken until you turn it on.'),
+			h('button', {class: 'scan-button scan-primary', id: 'scan-camera-on', onclick: turnCameraOn, type: 'button'}, 'Turn the camera on'),
+			h('button', {class: 'scan-button', id: 'scan-search-instead', onclick: addBySearch, type: 'button'}, 'Search by name or number')
+		);
+		document.getElementById('scan-camera-on').focus({preventScroll: true});
+		announce('Camera off.');
+	}
+
+	async function turnCameraOn() {
+		turnedOff = false;
+		stage.classList.remove('is-turned-off');
+		cameraOff.hidden = true;
+		await openCamera();
+
+		if (camera) {
+			offButton.focus({preventScroll: true});
+			announce('Camera on.');
+		}
+	}
+
 	async function openCamera() {
 		// Already on, or starting: hiding and showing the page during a
 		// start must not open the camera twice.
-		if (camera || cameraStart || !alive || checkingLenses) {
+		if (camera || cameraStart || !alive || checkingLenses || turnedOff) {
 			return;
 		}
 
@@ -5736,14 +5777,16 @@ export function scanView(root) {
 				return;
 			}
 
+			// Nothing new is taken behind an open sheet (Eric, 2026-12-24), in
+			// holder mode either; a card already seen is still finished.
+			if (sheet && !(holder && (pendingDrop || retry))) {
+				return;
+			}
+
 			if (holder) {
 				holderTick();
 				stanceTick();
 
-				return;
-			}
-
-			if (sheet) {
 				return;
 			}
 
@@ -6268,6 +6311,25 @@ export function scanView(root) {
 	window.addEventListener('offline', onOffline);
 	window.addEventListener('resize', onResize);
 	window.addEventListener('orientationchange', onResize);
+
+	// The part of the sheets the phone's keyboard covers: they sit above it.
+	const seen = window.visualViewport || null;
+	const onKeyboard = () => {
+		const covered = sheetLayer.hidden ? 0 : Math.max(0, Math.round(sheetLayer.getBoundingClientRect().bottom - (seen.offsetTop + seen.height)));
+
+		// Less than a keyboard is the browser's own bar sliding.
+		sheetLayer.classList.toggle('has-keyboard', covered > 120 && seen.scale < 1.05);
+		sheetLayer.style.setProperty('--scan-keyboard', `${covered}px`);
+
+		if (sheet && sheet.keyboard) {
+			sheet.keyboard();
+		}
+	};
+
+	if (seen) {
+		seen.addEventListener('resize', onKeyboard);
+	}
+
 	// The stage changes size without the window doing so too (the tray
 	// growing, the browser's toolbar sliding away), and the camera's frame
 	// changes size when the phone turns.
@@ -6373,6 +6435,10 @@ export function scanView(root) {
 		window.removeEventListener('offline', onOffline);
 		window.removeEventListener('resize', onResize);
 		window.removeEventListener('orientationchange', onResize);
+
+		if (seen) {
+			seen.removeEventListener('resize', onKeyboard);
+		}
 
 		if (stageWatch) {
 			stageWatch.disconnect();

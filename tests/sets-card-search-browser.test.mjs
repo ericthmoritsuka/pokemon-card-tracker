@@ -221,9 +221,9 @@ describe('card search in the Sets tab', () => {
 		assert.equal(await page.locator('h2').first().textContent(), 'Sets');
 		assert.match(await page.locator('#sets-card-results .tile.owned .tile-meta').textContent(), /^#150 · Owned in PT$/);
 		assert.equal(await page.locator('#sets-card-results .tile .badge-lang').count(), 1, 'the Portuguese copy shows its flag');
-		// English and Portuguese only: no species is named "test". The search
-		// runs again once the species names are in, for the Asian prints.
-		assert.deepEqual([...new Set(searches.map((query) => (/@locale\(lang: "([^"]+)"\)/.exec(query) || [null, 'en'])[1]))], ['en', 'pt']);
+		// The search runs again once the species names are in, for the Asian
+		// prints: the made-up species names (fake-pokeapi.mjs) hold "test".
+		assert.deepEqual([...new Set(searches.map((query) => (/@locale\(lang: "([^"]+)"\)/.exec(query) || [null, 'en'])[1]))], ['en', 'pt', 'ja', 'ko', 'zh-cn', 'zh-tw']);
 		await page.screenshot({path: `${SHOTS}/sets-card-search-online.png`});
 
 		// A number with the set size, and a set code with a number.

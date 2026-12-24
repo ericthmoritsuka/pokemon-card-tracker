@@ -336,6 +336,11 @@ html.scan-open body {
 	display: none;
 }
 
+/* Turned off by hand (view.js turnCameraOff): the camera's own controls go. */
+.scan-stage.is-turned-off :is(.scan-foot-left, .scan-holder, .scan-video, #scan-hint) {
+	visibility: hidden;
+}
+
 /* A binder page being read (view.js showPageBusy): over the camera, as the
    camera-off panel sits, until the last pocket is read. */
 .scan-page-busy {
@@ -1436,6 +1441,15 @@ html.scan-open body {
 	display: none;
 }
 
+/* Above the phone's keyboard, and using all the room left (view.js). */
+.scan-sheet-layer.has-keyboard {
+	padding-bottom: var(--scan-keyboard, 0);
+}
+
+.scan-sheet-layer.has-keyboard .scan-sheet {
+	max-height: 98%;
+}
+
 .scan-sheet {
 	animation: scan-rise 250ms ease-out;
 	background: var(--scan-surface);
@@ -1812,6 +1826,14 @@ html.scan-open body {
 
 .scan-search[hidden] {
 	display: none;
+}
+
+/* While the search is used it is the sheet's top, whatever it found: room
+   for it to scroll there (sheets.js raiseSearch). */
+.scan-confirm.is-searching .scan-search {
+	align-content: flex-start;
+	box-sizing: border-box;
+	min-height: 82vh;
 }
 
 .scan-search-row {

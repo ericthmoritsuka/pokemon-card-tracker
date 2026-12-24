@@ -67,6 +67,11 @@ const ICONS = {
 		['circle', {cx: 12, cy: 12, r: 4}],
 		['path', {d: 'M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8'}],
 	],
+	// A camera with a line through it: the camera off.
+	cameraOff: [
+		['path', {d: 'M4 7.5h3L8.5 5h7L17 7.5h3a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z'}],
+		['path', {d: 'M3 3l18 18'}],
+	],
 	// A torch: its head, body, and a ray.
 	torch: [
 		['path', {d: 'M8 3h8l-1.5 5h-5zM9.5 8h5v12a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1z'}],

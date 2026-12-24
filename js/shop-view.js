@@ -49,6 +49,7 @@ import {deliveryNode} from './shop-delivery.js';
 import {kitsSection, listSealed, openKitSheet, orderItemsNode} from './shop-kits.js';
 import {alertsOn, NEW_ORDERS_EVENT, notifyPermission, turnOff, turnOn} from './order-alerts.js';
 import {checkShopOwner, onShopOwner, setAddAndSell, setConsignPick, setShopTab, SHOP_TABS, markSellPublished, sellRequest, shopOwnerKnown, shopTab} from './shop-owner.js';
+import {findByText} from './search-match.js';
 import {closeOnBackdrop, openDialogSheet} from './sheet.js';
 import {announceOrders, cancelOrder, DELIVERED_DAYS, deliveredErrorText, deliveredOrders, forgetAddress, forgetOldBuyers, keepOrderChecks, markDelivered, markPaid, openOrders, ORDER_CHECKS_EVENT, orderChecks, orderErrorText, receiptLink, setOrderCheck, syncOrderChecks, undoPayment, undoPaymentErrorText, unsavedChecks} from './store-orders.js';
 import {PROBLEM_TEXT, keptByChoice, listingProblems} from './listing-invariant.js';
@@ -647,12 +648,9 @@ export function shopView(root) {
 	const recordOf = (group) => saved.get(`${group.catalog}|${group.card_id}`) || null;
 
 	function shown() {
-		const words = fold(query).split(/\s+/).filter(Boolean);
-
-		return priceFilter(groups, show).filter((group) => (!setFilter || group.set_id === setFilter)
+		return findByText(priceFilter(groups, show).filter((group) => (!setFilter || group.set_id === setFilter)
 			&& (!rarityFilter || group.rarity === rarityFilter)
-			&& (!finishFilter || group.finish === finishFilter)
-			&& words.every((word) => group.search.includes(word)));
+			&& (!finishFilter || group.finish === finishFilter)), query, (group) => group.search);
 	}
 
 	function fillSelect(select, label, values, current) {
@@ -1344,8 +1342,7 @@ export function shopView(root) {
 		const MAX_SHOWN = 40;
 
 		function drawChoices() {
-			const words = fold(field.value).split(/\s+/).filter(Boolean);
-			const found = choices.filter((choice) => words.every((word) => choice.search.includes(word)));
+			const found = findByText(choices, field.value, (choice) => choice.search);
 
 			list.replaceChildren(...found.slice(0, MAX_SHOWN).map((choice) => {
 				const loose = choice.entries.filter((entry) => !held.has(entry.id)).length;

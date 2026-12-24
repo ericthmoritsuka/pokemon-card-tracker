@@ -1424,8 +1424,8 @@ describe('binders in the browser', {skip: chromium ? false : 'Playwright is not 
 		// A placeholder for a card not owned, found in the catalog by name.
 		await pocket(page, 3).click();
 		await page.click('label:has-text("Placeholder")');
+		// Typing is enough, with no tap on Search (Eric, 2026-12-24).
 		await page.fill('#want-search', 'pika');
-		await page.click('#want-go');
 		await page.waitForSelector('#want-results .pick');
 		assert.equal(await page.locator('#want-results .pick').count(), 2, 'the TCG Pocket card is left out');
 		assert.equal(counts.search, 1);
