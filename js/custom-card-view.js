@@ -136,7 +136,10 @@ const defaultLanguage = () => startLanguage(CUSTOM, LANGUAGE_CODES[0]);
 //               number on every copy instead of adding
 //   onSaved     (entries) after a save
 //   openPage    true opens the new card's page after adding
-export function openCustomCardSheet({card = null, onSaved = null, openPage = true, prefill = {}} = {}) {
+//   replace     (fields) instead of adding: the card a copy already owned
+//               moves to (js/copy-print-view.js), whose language, finish, and
+//               condition its own sheet keeps
+export function openCustomCardSheet({card = null, onSaved = null, openPage = true, prefill = {}, replace = null} = {}) {
 	const editing = Boolean(card);
 	const sheet = sheetDialog('hand-sheet', editing ? 'Edit card' : 'Add a card by hand');
 	const close = () => sheet.close();
@@ -216,7 +219,7 @@ export function openCustomCardSheet({card = null, onSaved = null, openPage = tru
 	const condition = editing ? null : sheetSelect('hand-condition', conditionOptions(), DEFAULT_CONDITION);
 	const startCount = Math.min(MAX_ADD, Math.max(1, Number.parseInt(values.count, 10) || 1));
 	const count = editing ? null : h('input', {class: 'search copy-count', id: 'hand-count', inputmode: 'numeric', max: MAX_ADD, min: 1, name: 'hand-count', step: 1, type: 'number', value: startCount});
-	const submit = h('button', {class: 'primary', id: 'hand-save', type: 'submit'}, editing ? 'Save' : 'Add card');
+	const submit = h('button', {class: 'primary', id: 'hand-save', type: 'submit'}, editing ? 'Save' : replace ? 'Use this card' : 'Add card');
 
 	// The set field suggests the catalog's sets in the card's language; a set
 	// picked from them fills the set code, which is what a later catalog
@@ -267,10 +270,10 @@ export function openCustomCardSheet({card = null, onSaved = null, openPage = tru
 			sheetField('Set code', 'hand-code', setCode),
 			sheetField('Number', 'hand-number', number)
 		),
-		language ? sheetField('Language', 'hand-language', language) : null,
-		finish ? sheetField('Finish', 'hand-finish', finish) : null,
-		condition ? sheetField('Condition', 'hand-condition', condition) : null,
-		count ? sheetField(`How many (1 to ${MAX_ADD})`, 'hand-count', count) : null,
+		language && !replace ? sheetField('Language', 'hand-language', language) : null,
+		finish && !replace ? sheetField('Finish', 'hand-finish', finish) : null,
+		condition && !replace ? sheetField('Condition', 'hand-condition', condition) : null,
+		count && !replace ? sheetField(`How many (1 to ${MAX_ADD})`, 'hand-count', count) : null,
 		sheetField('Pokémon (for your lists)', 'hand-pokemon', pokemon),
 		species,
 		pokemonNote,
@@ -314,6 +317,15 @@ export function openCustomCardSheet({card = null, onSaved = null, openPage = tru
 				if (onSaved) {
 					onSaved(card.entries);
 				}
+
+				return;
+			}
+
+			if (replace) {
+				const [fields] = customEntries({...typed, language: language.value, printOf: prefill.printOf || undefined});
+
+				close();
+				replace(fields);
 
 				return;
 			}
@@ -371,7 +383,7 @@ export function openCustomCardSheet({card = null, onSaved = null, openPage = tru
 		),
 		h('p', {class: 'muted copy-sub'}, editing
 			? 'Changes the name, set, and number on every copy.'
-			: 'For a card the catalog does not have. You can add a photo on its page after saving.'),
+			: replace ? 'Your copy moves to this card when you close its sheet.' : 'For a card the catalog does not have. You can add a photo on its page after saving.'),
 		form
 	);
 
@@ -535,7 +547,7 @@ export function customCardView(root, {cardId}) {
 						class: 'copy-row',
 						onclick: () => openEditSheet({card: sheetCard(), catalog: CUSTOM, entries: group.entries, finishes: rawFinishes(), places}),
 						type: 'button',
-					}, content(group)),
+					}, h('span', {class: 'copy-edit'}, 'Edit'), ' ', content(group)),
 					copyStepper({entries: group.entries, label: label(group), places}).element
 				))))
 		);

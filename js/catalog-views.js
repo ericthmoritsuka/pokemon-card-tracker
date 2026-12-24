@@ -8,7 +8,6 @@ import {
 	compareNumbers,
 	indexKey,
 	logoImage,
-	printedCode,
 	savedCardRecords,
 	savedCatalog,
 	setCards,
@@ -23,6 +22,7 @@ import {graphql} from './tcgdex.js';
 import {recordOf, recordsOfCard} from './card-info.js';
 import {checklistRoute} from './checklist-print.js';
 import {cardInfoList, isLive, listCards, loadDocument, onChange, ownedBySet, ownedBySetOf, ownedIn, sourceNames, updateCards} from './collection.js';
+import {saleOf} from './edit-copy.js';
 import {alikeKey, closeCopySheet, copyPlaces, copyStepper, languageName, openAddSheet, openEditSheet, placeText, storedLine} from './copy-sheet.js';
 import {cardPosition, cardSwipe, offerCardList, restoreCardList} from './card-swipe.js';
 import {BASE, backWords, errorText, go, h, keepFocus, segmentCounts} from './dom.js';
@@ -45,7 +45,7 @@ import {plainVariantId} from './scan/finish.js';
 import {lensMember, toast} from './shell.js';
 import {memberCards, memberDocumentKept, memberRecords, whenMemberName} from './family.js';
 import {addToWishlist, listWishlist, markedForSale, sparesFor} from './wishlist.js';
-import {listingByCopy, salePrice, shopGroups, shopKey} from './shop.js';
+import {salePrice} from './shop.js';
 import {checkShopOwner, setConsignPick, setShopTab, shopOwnerKnown, wantsConsignPick} from './shop-owner.js';
 import {kitNamesText} from './kits.js';
 import {HELD_TEXT, heldByOrder, kitNamesFor, withdrawListings, withdrawNoticeText} from './store-publish.js';
@@ -2158,22 +2158,7 @@ export function cardView(root, {lang, cardId}) {
 
 		if (!member && shopOwnerKnown() === true) {
 			try {
-				const doc = await loadDocument();
-
-				forSale = listingByCopy(shopGroups(doc.cards || [], {codeOf: printedCode, held: heldCopies(doc)}));
-
-				// Every live copy of each finish (card, language, finish, as
-				// the Shop keys a row), for the sheet's price: one finish
-				// keeps one price, saved on all its copies as the Shop saves it.
-				const byKey = new Map();
-
-				for (const entry of (doc.cards || []).filter(isLive)) {
-					const key = shopKey(entry);
-
-					byKey.set(key, [...(byKey.get(key) || []), entry]);
-				}
-
-				priceCopies = new Map([...byKey.values()].flatMap((copies) => copies.map((entry) => [entry.id, copies])));
+				({forSale, priceCopies} = saleOf(await loadDocument()));
 			}
 			catch {
 				// No switch this time; the copies still show.
@@ -2304,6 +2289,7 @@ export function cardView(root, {lang, cardId}) {
 		const rowName = (group, content) => [
 			content.map((node) => (typeof node === 'string' ? node : (node && node.textContent) || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(', '),
 			...placesOf(group).map(longPlace),
+			'Edit',
 		].join('. ');
 		const editableRow = (group) => {
 			const content = rowContent(group);
@@ -2324,7 +2310,7 @@ export function cardView(root, {lang, cardId}) {
 						places: placed,
 					}),
 					type: 'button',
-				}, content),
+				}, h('span', {'aria-hidden': 'true', class: 'copy-edit'}, 'Edit'), content),
 				copyStepper({entries: group.entries, label: rowLabel(group), places: placed}).element
 			);
 		};

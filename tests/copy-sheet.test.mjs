@@ -25,7 +25,7 @@ catch {
 	// Node 21 and later have a navigator of their own.
 }
 
-const {LOOSE, alikeKey, changes, finishFields, finishOptions, finishValue, photoCount, plainKind, rawFinishes, removalPlan, thisCopyChoices} = await import('../js/copy-sheet.js');
+const {alikeKey, changes, finishFields, finishOptions, finishValue, photoCount, plainKind, rawFinishes, removalPlan, whichCopies} = await import('../js/copy-sheet.js');
 const {entryFinish} = await import('../js/tile.js');
 
 const AT = '2026-10-01T00:00:00.000Z';
@@ -68,36 +68,32 @@ describe('removalPlan', () => {
 	});
 });
 
-describe('thisCopyChoices', () => {
-	const kanto = {binder_id: 'b', binder_name: 'Kanto 151', page: 9, position: 3};
-	const vitrine = {binder_id: 'v', binder_name: 'Vitrine', page: 1, position: 2};
-	const loose = copy('loose', 'en', '2026-03-01');
-	const pocket = copy('pocket', 'en', '2026-01-01');
+describe('whichCopies', () => {
+	const now = new Date(2026, 11, 24, 12);
+	const copy = (id, month, day, year = 2026) => ({card_id: 'x-1', created_at: new Date(year, month - 1, day, 10).toISOString(), id, language: 'pt'});
+	const kanto = {binder_name: 'Kanto 151', page: 9, position: 3};
+	const lines = (list) => list.map(({entries, fixed, label, note}) => [label, note, entries.map((entry) => entry.id).join(' '), fixed]);
 
-	test('a row naming a pocket means the copy in it first, and the copy in none can still be picked (QA, 2026-11-20)', () => {
-		const choices = thisCopyChoices([loose, pocket], new Map([['pocket', kanto]]));
+	test('the pocket the row names first, then the loose ones by day, newest first, then all', () => {
+		const list = [copy('old', 10, 3, 2025), copy('pocket', 11, 2), copy('new', 12, 21)];
 
-		assert.deepEqual(choices.map((choice) => [choice.value, choice.label, choice.entries.map((entry) => entry.id)]), [
-			['pocket', 'Kanto 151, page 9, pocket 3', ['pocket']],
-			[LOOSE, 'Not in a binder', ['loose']],
+		assert.deepEqual(lines(whichCopies(list, new Map([['pocket', kanto]]), now)), [
+			['Kanto 151, page 9, pocket 3', 'Added 2 Nov', 'pocket', true],
+			['Not in a binder', 'Added 21 Dec, the newest', 'new', true],
+			['Not in a binder', 'Added 3 Oct 2025', 'old', true],
+			['All 3 copies', null, 'old pocket new', false],
 		]);
-
-		// The minus still takes the copy in no pocket: only the sheet means
-		// the pocket the row names.
-		assert.deepEqual(ids(removalPlan([loose, pocket], 1, {places: new Map([['pocket', kanto]])})), {ask: null, chosen: ['loose']});
 	});
 
-	test('two pockets in the row\'s order, the copies in none as one choice; none in a pocket, nothing to choose', () => {
-		const other = copy('other', 'en', '2026-02-01');
-		const places = new Map([['other', vitrine], ['pocket', kanto]]);
-
-		assert.deepEqual(thisCopyChoices([other, loose, pocket, copy('loose2', 'en', '2026-04-01')], places).map((choice) => [choice.value, choice.label, choice.entries.length]), [
-			['other', 'Vitrine, page 1, pocket 2', 1],
-			['pocket', 'Kanto 151, page 9, pocket 3', 1],
-			[LOOSE, 'One of 2 not in a binder', 2],
+	test('loose copies added on one day are one line: nothing tells them apart', () => {
+		assert.deepEqual(lines(whichCopies([copy('a', 12, 21), copy('b', 12, 21)], new Map(), now)), [
+			['One of 2 not in a binder', 'Added 21 Dec', 'a b', false],
+			['All 2 copies', null, 'a b', false],
 		]);
-		assert.deepEqual(thisCopyChoices([other, pocket], places).map((choice) => choice.value), ['other', 'pocket']);
-		assert.equal(thisCopyChoices([loose, copy('loose2', 'en', '2026-04-01')], new Map()), null);
+	});
+
+	test('a copy with no date says none', () => {
+		assert.equal(whichCopies([{id: 'a'}, copy('b', 12, 21)], new Map(), now).find((line) => line.value === 'a').note, null);
 	});
 });
 

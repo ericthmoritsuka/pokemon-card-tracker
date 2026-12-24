@@ -74,7 +74,8 @@
 }
 
 /* A row is one button that opens the edit sheet: the whole row is the
-   target, at least 48 px tall, with a chevron saying that it opens. */
+   target, at least 48 px tall, with Edit saying what a tap does (Eric,
+   2026-12-24: he asked for a way to edit a copy, and the chevron was it). */
 button.copy-row {
 	align-items: baseline;
 	background: none;
@@ -88,15 +89,28 @@ button.copy-row {
 	text-align: left;
 }
 
-button.copy-row::after {
-	color: var(--muted);
-	content: "\203A";
-	font-size: 1.5rem;
-	line-height: 1;
-	position: absolute;
-	right: var(--space-2);
-	top: 50%;
-	transform: translateY(-50%);
+/* Floated, so only the title's line gives it room and the finish and
+   condition keep the row's whole width: beside the stepper at 360 px a
+   column for it took a second line from every row. */
+.copy-edit {
+	color: var(--link);
+	float: right;
+	font-size: 0.875rem;
+	font-weight: 600;
+	margin-left: 4px;
+	text-decoration: underline;
+}
+
+button.copy-row:has(.copy-edit) {
+	display: block;
+}
+
+button.copy-row:has(.copy-edit) .copy-title {
+	margin-right: 4px;
+}
+
+button.copy-row:has(.copy-edit) .copy-text:not(:empty) {
+	display: inline-block;
 }
 
 /* The row's title, "Portuguese · Kanto 151 p1 #6", then the finish and
@@ -173,7 +187,7 @@ div.copies-collect-row > :last-child:nth-child(odd) {
 }
 
 /* A row with its stepper: the words open the edit sheet, the stepper sits
-   at the right, and the chevron moves in to give the words room. */
+   at the right. */
 .copy-rows li.copy-line {
 	align-items: center;
 	flex-wrap: nowrap;
@@ -183,11 +197,7 @@ div.copies-collect-row > :last-child:nth-child(odd) {
 .copy-line button.copy-row {
 	flex: 1;
 	min-width: 0;
-	padding: var(--space-2) var(--space-5) var(--space-2) 0;
-}
-
-.copy-line button.copy-row::after {
-	right: var(--space-1);
+	padding: var(--space-2) 0;
 }
 
 /* "-  N  +": 44 px targets, the number typed in place. */
@@ -411,21 +421,177 @@ button.step-more {
 	outline-offset: 2px;
 }
 
-.copy-scope {
-	grid-template-columns: 1fr 1fr;
+.copy-sheet .sheet-head {
+	background: var(--surface);
+	margin: calc(-1 * var(--space-4)) 0 0;
+	padding: var(--space-4) 0 var(--space-2);
+	position: sticky;
+	top: calc(-1 * var(--space-4));
+	z-index: 2;
+}
+
+/* The edit sheet's choices (plans/edit-one-copy.md): Which copy as lines,
+   Condition as one bar, Language as chips, five to a row. The one picked is
+   filled and underlined, so it does not rely on color. */
+.copy-choice-title {
+	font-weight: 600;
+	margin: 0 0 var(--space-1);
+}
+
+.copy-choice-said {
+	color: var(--muted);
+	font-weight: 400;
+}
+
+.copy-conditions {
+	grid-template-columns: repeat(5, 1fr);
 	margin: 0;
 }
 
-/* Change: This copy or All N, named like the fields under it, since it
-   decides what every field changes. */
-.copy-scope-label {
-	display: block;
-	font-weight: 600;
-	margin-bottom: var(--space-1);
+.copy-languages {
+	display: grid;
+	gap: 6px;
+	grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
-.copy-scope-hint {
+.copy-languages label {
+	margin: 0;
+	position: relative;
+}
+
+.copy-languages input {
+	opacity: 0;
+	position: absolute;
+}
+
+.copy-languages span {
+	align-items: center;
+	border: 1px solid var(--field-border);
+	border-radius: var(--radius-control);
+	cursor: pointer;
+	display: flex;
+	flex-wrap: wrap;
+	font-size: 0.875rem;
+	font-weight: 600;
+	gap: 2px 5px;
+	justify-content: center;
+	min-height: 48px;
+}
+
+.copy-languages input:checked + span {
+	background: var(--selected-bg);
+	border-color: var(--selected-bg);
+	box-shadow: inset 0 -4px 0 var(--tab-mark);
+	color: var(--selected-text);
+}
+
+.copy-languages input:focus-visible + span {
+	outline: 3px solid var(--accent-strong);
+	outline-offset: 2px;
+}
+
+.copy-flag {
+	border-radius: 2px;
+	height: 13px;
+	width: auto;
+}
+
+.copy-lines {
+	border: 1px solid var(--field-border);
+	border-radius: var(--radius-control);
+	overflow: hidden;
+}
+
+.copy-lines label.copy-line-option {
+	align-items: center;
+	cursor: pointer;
+	display: flex;
+	font-weight: 400;
+	gap: var(--space-3);
+	margin: 0;
+	min-height: 48px;
+	padding: 6px var(--space-3);
+}
+
+.copy-lines label.copy-line-option[hidden] {
+	display: none;
+}
+
+.copy-line-option + .copy-line-option {
+	border-top: 1px solid var(--border);
+}
+
+.copy-line-option:has(input:checked) {
+	background: var(--surface-2, var(--bg));
+}
+
+.copy-line-option input {
+	accent-color: var(--accent-strong);
+	flex: none;
+	height: 20px;
+	margin: 0;
+	width: 20px;
+}
+
+.copy-line-option :is(b, small) {
+	display: block;
+	overflow-wrap: anywhere;
+}
+
+.copy-line-option b {
+	font-weight: 600;
+}
+
+.copy-line-option small {
+	color: var(--muted);
+	font-size: 0.8125rem;
+}
+
+/* Where the copy goes when its new language is another card. */
+.copy-print {
+	border: 1px solid var(--accent-strong);
+	border-radius: var(--radius-control);
+	margin-top: var(--space-2);
+	padding: var(--space-3);
+}
+
+.copy-print.is-held {
+	border-color: var(--danger);
+}
+
+.copy-print-status {
+	font-weight: 600;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.copy-print-body p {
 	margin: var(--space-1) 0 0;
+}
+
+.copy-print-found {
+	display: flex;
+	gap: var(--space-3);
+}
+
+.copy-print-art {
+	border-radius: 4px;
+	flex: none;
+	height: auto;
+	width: 52px;
+}
+
+.copy-print :is(.copy-print-options, .search) {
+	margin-top: var(--space-2);
+}
+
+button.copy-print-link {
+	justify-content: flex-start;
+	margin-top: var(--space-1);
+	min-height: 44px;
+	padding-left: 0;
+	text-align: left;
+	width: auto;
 }
 
 .copy-danger {

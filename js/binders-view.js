@@ -47,12 +47,13 @@ import {isLive, loadDocument, newId, onChange, sourceNames} from './collection.j
 import {customRoute} from './custom-card.js';
 import {searchAsTyped} from './as-typed.js';
 import {alikeKey, copyStepper} from './copy-sheet.js';
+import {editOneCopy} from './edit-copy.js';
 import {BASE, backWords, errorText, fromHistory, go, h, rememberInHistory, showError} from './dom.js';
 import {formatCount, plural} from './format.js';
 import {UNDO_MS, orderSection} from './reorder.js';
 import {findByText} from './search-match.js';
 import {toast} from './shell.js';
-import {closeOnBackdrop, openDialogSheet, openSheet as openModeSheet} from './sheet.js';
+import {afterSheetsClosed, closeOnBackdrop, openDialogSheet, openSheet as openModeSheet} from './sheet.js';
 import {whenMemberName} from './family.js';
 import {memberDocument} from './sync.js';
 import {imageCardKey, mainArt, mainSlide, onImagesChange} from './photos/index.js';
@@ -2742,6 +2743,10 @@ function binderScreen(root, source, id, pageParam) {
 					actions.push(link(entryInfo(shown.entry, index, viewing).route, {class: 'button', onclick: closeSheet}, 'Open card'));
 				}
 
+				if (shown && !source.readOnly) {
+					parts.push(editCopyButton(shown.entry, message));
+				}
+
 				parts.push(h('div', {class: 'button-row'}, actions));
 			}
 			else if (gen.items) {
@@ -5132,6 +5137,47 @@ function binderScreen(root, source, id, pageParam) {
 	// it is open (a sync, a turn) cannot move what it saves to another page.
 	// move: open on Move to... (the Move to... of a card out of its pocket);
 	// remove: open on Remove from this binder.
+	// Edit this copy (Eric, 2026-12-24; plans/edit-one-copy.md): the card
+	// page's sheet on exactly the copy this pocket shows. It opens in this
+	// sheet's place, and closing it is back in the binder.
+	function editCopyButton(entry, message) {
+		return h('button', {class: 'primary pocket-edit-copy', id: 'pocket-edit-copy', onclick: async (event) => {
+			const button = event.currentTarget;
+			const info = entryInfo(entry, index, viewing);
+
+			if (button.getAttribute('aria-busy') === 'true') {
+				return;
+			}
+
+			button.setAttribute('aria-busy', 'true');
+
+			try {
+				await editOneCopy(entry, {
+					name: info.shown || info.name,
+					number: info.number || null,
+					// The pocket sheet's close, and then its Back, are done
+					// before the next opens, or they would close that one.
+					ready: async () => {
+						const from = button.closest('dialog');
+
+						if (from && from.open) {
+							await new Promise((resolve) => {
+								from.addEventListener('close', () => queueMicrotask(resolve), {once: true});
+								from.close();
+							});
+						}
+
+						await afterSheetsClosed();
+					},
+				});
+			}
+			catch (err) {
+				button.removeAttribute('aria-busy');
+				message.textContent = `Could not open the copy. ${errorText(err)}`;
+			}
+		}, type: 'button'}, 'Edit this copy');
+	}
+
 	function openSheet(page, position, {move = false, remove = false} = {}) {
 		const slot = pageSlots(binder, page, placed).get(position) || null;
 		const content = pocketContent(slot);
@@ -5158,6 +5204,7 @@ function binderScreen(root, source, id, pageParam) {
 			? h('div', {class: 'sheet-current'},
 				h('p', {class: 'big', id: 'sheet-current-label'}, content.label),
 				content.kind === 'card' ? pocketCount(entriesById.get(slot.entry_id), content.label) : null,
+				content.kind === 'card' ? editCopyButton(entriesById.get(slot.entry_id), message) : null,
 				h('div', {class: 'button-row'},
 					content.info && content.info.route && (content.kind === 'card' || content.kind === 'want')
 						? link(content.info.route, {class: 'button', onclick: closeSheet}, 'Open card')

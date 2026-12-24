@@ -185,10 +185,10 @@ describe('hand-made cards', () => {
 		await page.waitForFunction(() => document.querySelector('.copies .step-count').value === '3');
 		await page.click('.copies .copy-row');
 		await page.waitForSelector('#copy-sheet[open]');
-		assert.ok((await page.locator('#copy-language option').allTextContents()).includes('Korean'));
+		assert.ok(await page.locator('input[name="copy-language"][aria-label="Korean"]').count());
 		assert.deepEqual(await page.locator('#copy-finish option').allTextContents(), ['No finish set', '1st Edition', 'Holo', 'Normal', 'Reverse holo', 'Unlimited', 'Unlimited holo']);
 		assert.equal(await page.locator('#copy-finish').inputValue(), 'HOLOFOIL');
-		await page.check('input[name="copy-scope"][value="all"]');
+		await page.check('input[name="copy-which"][value="all"]');
 		await page.fill('#copy-notes', 'From a trade');
 		await page.click('#copy-save');
 		await page.waitForSelector('.copies .copy-note');

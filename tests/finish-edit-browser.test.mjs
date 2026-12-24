@@ -150,7 +150,7 @@ describe('a finish the catalog does not list', () => {
 		await page.waitForSelector('#copy-sheet[open]');
 		assert.deepEqual(await page.locator('#copy-finish option').allTextContents(), ['No finish set', 'Holo, 1st Edition stamp', 'Normal (not in the catalog)', 'Holo (not in the catalog)', 'Reverse holo (not in the catalog)']);
 		assert.equal(await page.locator('#copy-finish').inputValue(), 'v-first');
-		assert.equal(await page.locator('#copy-scope-hint').count(), 0, 'one copy: no scope to choose');
+		assert.equal(await page.locator('#copy-which').count(), 0, 'one copy: nothing to choose');
 		await page.selectOption('#copy-finish', {label: 'Holo (not in the catalog)'});
 		await page.screenshot({path: '/tmp/finish-edit-not-listed.png'});
 
@@ -232,20 +232,18 @@ describe('a finish the catalog does not list', () => {
 		await page.waitForSelector('#copy-sheet[open]');
 		assert.equal(await page.locator('#copy-sheet-title').textContent(), 'Edit copies (2 alike)');
 
-		// The scope comes first, named and explained, on This copy.
-		const scope = page.getByRole('radiogroup', {name: 'Change'});
+		// Which copy comes first. Two added on one day are one line, since
+		// nothing tells them apart, then both.
+		assert.ok(await page.getByRole('radiogroup', {name: 'Which copy'}).isVisible());
+		assert.deepEqual(await page.locator('#copy-which b').allTextContents(), ['One of 2 not in a binder', 'All 2 copies']);
+		assert.ok(await page.locator('input[name="copy-which"]').first().isChecked());
 
-		assert.equal(await scope.getAttribute('aria-describedby'), 'copy-scope-hint');
-		assert.equal(await page.locator('#copy-scope-hint').textContent(), 'Change one copy to give it its own finish. It then shows as its own row.');
-		assert.ok(await page.locator('#copy-scope-hint').isVisible());
-		assert.equal(await page.locator('input[name="copy-scope"]:checked').getAttribute('value'), 'one');
+		const above = await page.evaluate(() => document.querySelector('#copy-which').getBoundingClientRect().bottom <= document.querySelector('#copy-condition').getBoundingClientRect().top);
 
-		const above = await page.evaluate(() => document.querySelector('.copy-scope').getBoundingClientRect().bottom <= document.querySelector('#copy-language').getBoundingClientRect().top);
-
-		assert.ok(above, 'the scope sits above the fields');
+		assert.ok(above, 'which copy sits above the fields');
 		assert.deepEqual(await sheetFits(page), [], 'nothing runs off a 360 px screen');
 
-		// Larger system text: the hint wraps rather than running off.
+		// Larger system text: the choices wrap rather than running off.
 		await page.evaluate(() => document.documentElement.style.setProperty('font-size', '150%'));
 		assert.deepEqual(await sheetFits(page), [], 'nothing runs off with larger text');
 		await page.screenshot({path: '/tmp/finish-edit-scope.png'});

@@ -131,12 +131,68 @@ const DEFAULT_API = {
 	setDetail: importApi.setDetail,
 };
 
+// The briefs of a catalog's cards that share a card's illustrator, category,
+// and HP, for a copy changed by hand (js/copy-print.js): with images or not,
+// since no picture search came before it. An illustrator's cards of one HP
+// can be more than are read, so the same Pokémon's come first; a record with
+// no Pokédex number (Delta Reign's) follows them.
+async function printsOf(catalog, card, api) {
+	const path = printsPath(catalog, card);
+	const [dex] = card.dexId || [];
+	const [all, same] = await Promise.all([api.list(path), dex ? api.list(`${path}&dexId=eq:${dex}`).catch(() => []) : []]);
+	const first = new Set((same || []).map((brief) => brief.id));
+
+	return [...(same || []), ...(all || []).filter((brief) => !first.has(brief.id))];
+}
+
+// Two records that both say which Pokémon they are, and differ.
+const otherPokemon = (a, b) => Boolean(a.dexId && a.dexId.length && b.dexId && b.dexId.length) && !a.dexId.some((dex) => b.dexId.includes(dex));
+
+// The other way round, for a copy saved in the wrong language
+// (js/copy-print.js): the English prints of an Asian record, {candidates},
+// best first, shaped as asianPrint's. Never sure: only the way from English
+// was measured. Throws when TCGdex is out of reach.
+export async function westernPrints(catalog, cardId, {api = DEFAULT_API} = {}) {
+	const asian = await api.cardDetail(catalog, cardId);
+
+	if (!asian || !asian.illustrator) {
+		return {candidates: []};
+	}
+
+	const briefs = await printsOf('en', asian, api);
+	const records = await Promise.all(briefs.slice(0, RECORDS).map((brief) => api.cardDetail('en', brief.id)));
+	const fits = records.filter((record) => record && !otherPokemon(record, asian)).map((record) => ({fit: printFit(record, asian), record})).filter(({fit}) => fit);
+	const dates = new Map();
+
+	await Promise.all([...new Set(fits.map(({record}) => record.set.id))].map(async (id) => dates.set(id, ((await api.setDetail('en', id).catch(() => null)) || {}).releaseDate || '')));
+
+	const home = ((await api.setDetail(catalog, asian.set.id).catch(() => null)) || {}).releaseDate || '';
+	const candidates = fits
+		.map((row) => ({...row, gap: gapDays(home, dates.get(row.record.set.id))}))
+		.filter(({gap}) => inWindow(gap))
+		.map((row) => ({...row, far: row.gap === null ? Infinity : Math.abs(row.gap - USUAL_GAP)}))
+		.sort((a, b) => b.fit.score - a.fit.score || (a.far === b.far ? 0 : a.far - b.far) || a.record.id.localeCompare(b.record.id))
+		.slice(0, 6)
+		.map(({record}) => ({
+			id: record.id,
+			image: record.image || null,
+			lang: 'en',
+			localId: record.localId,
+			name: record.name,
+			official: (record.set.cardCount && record.set.cardCount.official) || null,
+			setId: record.set.id,
+			setName: record.set.name || record.set.id,
+		}));
+
+	return {candidates};
+}
+
 // The prints of an English tray card in the catalog a copy in `language` is
 // kept in: {candidates, card, numbered, sure, why}, best first, shaped as
 // js/scan/match.js candidates. card is null when none fits, or when several
 // fit equally. number: the number read off the card ({number}), which
 // chooses between them. Throws when TCGdex is out of reach.
-export async function asianPrint(card, language, {api = DEFAULT_API, number = null} = {}) {
+export async function asianPrint(card, language, {api = DEFAULT_API, number = null, pictured = false} = {}) {
 	const none = {candidates: [], card: null, sure: false, why: null};
 	const catalog = catalogOf(language);
 	const english = card && card.lang === 'en' ? await api.cardDetail('en', card.id) : null;
@@ -145,12 +201,13 @@ export async function asianPrint(card, language, {api = DEFAULT_API, number = nu
 		return none;
 	}
 
-	const briefs = (await api.list(printsPath(catalog, english))) || [];
+	const briefs = pictured ? await printsOf(catalog, english, api) : (await api.list(printsPath(catalog, english))) || [];
 	// The picture index holds every print with an image, and it did not find
-	// one: the print is one without, when there is any.
-	const bare = briefs.filter((brief) => !brief.image);
+	// one: the print is one without, when there is any. pictured: nothing was
+	// looked up by its picture, so every print counts (js/copy-print.js).
+	const bare = pictured ? [] : briefs.filter((brief) => !brief.image);
 	const records = await Promise.all((bare.length ? bare : briefs).slice(0, RECORDS).map((brief) => api.cardDetail(catalog, brief.id)));
-	const fits = records.filter(Boolean).map((record) => ({fit: printFit(english, record), record})).filter(({fit}) => fit);
+	const fits = records.filter((record) => record && !(pictured && otherPokemon(english, record))).map((record) => ({fit: printFit(english, record), record})).filter(({fit}) => fit);
 
 	if (!fits.length) {
 		return none;

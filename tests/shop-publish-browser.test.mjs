@@ -1283,6 +1283,50 @@ describe('Shop publishing', () => {
 		await context.close();
 	});
 
+	test('a copy in an unpaid order keeps its language; its condition still changes (Eric, 2026-12-24)', async () => {
+		const copies = SPARE_COPIES.filter((one) => one.id !== 'c-06');
+		const {context, errors, page, store} = await ownerPhone({copies});
+		const five = () => page.evaluate(async () => (await (await import('/pokemon-card-tracker/js/collection.js')).loadDocument()).cards.find((card) => card.id === 'c-05')).then((card) => [card.language, card.condition]);
+		const toLanguage = async (value) => {
+			await page.goto(`${server.origin}${BASE}cards/pt/tsa1-004`);
+			await page.click('.copies li[data-language="pt"] .copy-row');
+			await page.waitForSelector('#copy-sheet[open]');
+			await page.check(`input[name="copy-language"][value="${value}"]`);
+		};
+		const close = async () => {
+			await page.click('#copy-sheet-close');
+			await page.waitForSelector('#copy-sheet', {state: 'hidden'});
+		};
+
+		// The owner is known once the Shop has read it.
+		await openShop(page);
+		store.listings.set('c-05', {id: 'c-05', image_path: null, price_brl: 9, status: 'reserved'});
+
+		// Within the record (English) and onto another card (Korean) alike.
+		for (const value of ['ko', 'en']) {
+			await toLanguage(value);
+			await page.locator('#copy-print-status', {hasText: 'In an unpaid HOTARU order'}).waitFor(TIMEOUT);
+			assert.match(await page.locator('#copy-print').innerText(), /Someone asked for the Portuguese card\./);
+			await page.check('input[name="copy-condition"][value="Damaged"]');
+			await close();
+			await page.locator('.toast', {hasText: 'Still Portuguese: it is in an unpaid HOTARU order.'}).waitFor(TIMEOUT);
+			assert.deepEqual(await five(), ['pt', 'Damaged']);
+		}
+
+		await toLanguage('ko');
+		await page.click('#copy-print-order');
+		await page.waitForURL(/\/shop$/);
+
+		// The order over, the language changes.
+		store.listings.delete('c-05');
+		await toLanguage('en');
+		await close();
+		await page.locator('.toast', {hasText: 'Copy saved.'}).waitFor(TIMEOUT);
+		assert.deepEqual(await five(), ['en', 'Damaged']);
+		assert.deepEqual(errors, []);
+		await context.close();
+	});
+
 	test('a signed-in member who is not the shop owner is told so', async () => {
 		const {context, errors, page, store} = await ownerPhone({owner: false});
 

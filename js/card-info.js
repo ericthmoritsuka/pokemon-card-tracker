@@ -524,6 +524,31 @@ export function recordOf(records, item) {
 	return (Array.isArray(records) ? records : []).find((record) => record && record.id === key) || null;
 }
 
+const hasContent = (record) => isLive(record) && (hasLivePhoto(record) || Boolean(String(record.notes || '').trim()) || Boolean(record.main_image));
+
+// What becomes of a card's photos and notes when the copies `ids` move to
+// `to` ({catalog, card_id, language}), another card or another language of
+// the same one (js/collection.js moveCopies):
+//   'goes'   they were its only copies there, so they go with them
+//   'stays'  other copies are left on it, which keep them
+//   'kept'   the other card has photos or notes of its own, which are never
+//            mixed or written over, so these stay where they are
+//   null     there are none
+export function infoMove(cards, records, ids, to) {
+	const wanted = new Set(ids);
+	const from = (cards || []).find((entry) => isLive(entry) && wanted.has(entry.id));
+
+	if (!from || infoKey(from) === infoKey(to) || !hasContent(recordOf(records, from))) {
+		return null;
+	}
+
+	if (cards.some((entry) => isLive(entry) && !wanted.has(entry.id) && infoKey(entry) === infoKey(from))) {
+		return 'stays';
+	}
+
+	return hasContent(recordOf(records, to)) ? 'kept' : 'goes';
+}
+
 // The record holding photo `photoId`, live first, or null.
 export function recordWithPhoto(records, photoId) {
 	let found = null;

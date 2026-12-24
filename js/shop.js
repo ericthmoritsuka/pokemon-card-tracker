@@ -418,6 +418,18 @@ export function smallSize(width, height, side = 360) {
 	return {height: Math.max(1, Math.round(h * scale)), width: Math.max(1, Math.round(w * scale))};
 }
 
+// Whether a listing's stored picture is another card's: a copy moved to
+// another card (js/copy-print.js) keeps its listing's old picture, since
+// store_sync keeps the one it has when none is sent. Only when the group has
+// a picture of its own to put there; another language's picture of the same
+// card is not another card's.
+export function anothersPicture(path, group) {
+	const own = group.pictureBase ? storePicturePath(group.pictureBase) : group.ownPhoto ? ownPicturePath(group.ownPhoto) : null;
+	const card = /^tcgdex\/[^/]+\/[^/]+\/([^/]+)\/([^/]+)\.webp$/.exec(String(path || ''));
+
+	return Boolean(own) && Boolean(card) && path !== own && `${card[1]}-${card[2]}` !== group.card_id;
+}
+
 // The TCGdex picture address (without a size) a stored tcgdex/... path was
 // copied from, storePicturePath's inverse. Null for anything else.
 export function pictureBaseOf(path) {

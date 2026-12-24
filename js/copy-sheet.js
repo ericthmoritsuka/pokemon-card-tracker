@@ -19,11 +19,13 @@ import {listBinders, placements} from './binders.js';
 import {addCopies, afterText, undoAdding} from './placeholder-fill.js';
 import {additionsLink} from './binder-hand.js';
 import {
+	cardInfoList,
 	cardInfoOf,
 	cleanPlace,
 	deleteCards,
 	listCards,
 	listPlaces,
+	moveCopies,
 	placeFold,
 	removePlace,
 	renamePlace,
@@ -31,13 +33,19 @@ import {
 	setCardNotes,
 	setStorage,
 	STORAGE_MAX,
+	undoMoveCopies,
 	undoStorage,
 	updateCard,
 	updateCards,
 } from './collection.js';
-import {errorText, go, h} from './dom.js';
+import {infoMove} from './card-info.js';
+import {carriedFinish, favoriteOn, moveFields, printKeyOf, printLanguage, printNumber} from './copy-print.js';
+import {finishesOf, printPanel} from './copy-print-view.js';
+import {customRoute} from './custom-card.js';
+import {BASE, errorText, go, h} from './dom.js';
+import {flagSrc} from './flags.js';
 import {plural} from './format.js';
-import {catalogFor, copyLanguageCodes, languageLabel} from './languages.js';
+import {catalogFor, copyLanguageCodes, LANGUAGE_CODES, languageChip, languageLabel} from './languages.js';
 import {FINISHES, finishLabel, NO_FINISH} from './monprice.js';
 import {notListed, RAW, rawFields, withGeneric} from './generic-finish.js';
 
@@ -193,27 +201,56 @@ export function removalPlan(entries, n, {keep = null, places = new Map()} = {}) 
 	return {ask: {count: more, from: rest}, chosen: free};
 }
 
-// The copies This copy can mean in a row of alike copies (QA, 2026-11-20:
-// Set finish on a row named "Kanto 151 p9 #3" changed its copy in no
-// pocket): [{value, label, entries}], each copy in a binder pocket by its
-// pocket, in the row's order (the order its title names them), then the
-// copies in none as one choice, value LOOSE, since nothing tells them
-// apart. The first is the one the sheet opens with. Null when no copy is
-// in a pocket, where any one of them is the same.
-export const LOOSE = 'loose';
+// The lines of Which copy, for a row of alike copies (plans/edit-one-copy.md):
+// [{value, label, note, entries, fixed}]. Each copy in a binder pocket by its
+// pocket, in the row's order (the order its title names them); then the
+// copies in none, newest first, told apart by the day they were added, those
+// of one day as one line, since nothing else tells them apart; then all of
+// them. The first is the one the sheet opens with: the pocket the row names
+// (QA, 2026-11-20), else the newest. fixed: the line is one copy.
+export const ALL = 'all';
 
-export function thisCopyChoices(entries, places = new Map()) {
-	const placed = entries.filter((entry) => places.has(entry.id));
+const dayOf = (entry) => {
+	const at = new Date(entry.created_at || NaN);
 
-	if (!placed.length) {
+	return Number.isNaN(at.getTime()) ? null : at;
+};
+
+export function addedText(entry, now = new Date()) {
+	const at = dayOf(entry);
+
+	if (!at) {
 		return null;
 	}
 
-	const loose = entries.filter((entry) => !places.has(entry.id));
+	const year = at.getFullYear() === now.getFullYear() ? {} : {year: 'numeric'};
+
+	return `Added ${at.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', ...year})}`;
+}
+
+export function whichCopies(entries, places = new Map(), now = new Date()) {
+	const placed = entries.filter((entry) => places.has(entry.id));
+	const days = new Map();
+
+	for (const entry of entries.filter((item) => !places.has(item.id)).sort(newestFirst)) {
+		const at = dayOf(entry);
+		const key = at ? at.toDateString() : '';
+
+		days.set(key, [...(days.get(key) || []), entry]);
+	}
+
+	const loose = [...days.values()];
 
 	return [
-		...placed.map((entry) => ({entries: [entry], label: placeText(places.get(entry.id)), value: entry.id})),
-		...(loose.length ? [{entries: loose, label: loose.length === 1 ? 'Not in a binder' : `One of ${loose.length} not in a binder`, value: LOOSE}] : []),
+		...placed.map((entry) => ({entries: [entry], fixed: true, label: placeText(places.get(entry.id)), note: addedText(entry, now), value: entry.id})),
+		...loose.map((list, i) => ({
+			entries: list,
+			fixed: list.length === 1,
+			label: list.length === 1 ? 'Not in a binder' : `One of ${list.length} not in a binder`,
+			note: [addedText(list[0], now), i === 0 && loose.length > 1 ? 'the newest' : null].filter(Boolean).join(', ') || null,
+			value: list[0].id,
+		})),
+		{entries, fixed: false, label: `All ${entries.length} copies`, note: null, value: ALL},
 	];
 }
 
@@ -382,6 +419,38 @@ function select(id, options, value) {
 
 const NOT_SET = '';
 
+// A choice in view, one tap each: Condition and Language in the edit sheet,
+// the two changed most (Eric, 2026-12-24). options: [{value, text, label}],
+// label the full word where text is short. The heading says the one picked in
+// full. value() is null when none is.
+function tapChoice({className, id, onPick, options, title, unset, value}) {
+	const said = h('span', {class: 'copy-choice-said', id: `${id}-said`});
+	const inputs = options.map((option) => h('input', {'aria-label': option.label, checked: option.value === value, name: id, type: 'radio', value: option.value}));
+	const picked = () => inputs.findIndex((input) => input.checked);
+	const say = () => {
+		said.textContent = picked() < 0 ? unset : options[picked()].label;
+	};
+	const element = h('div', {class: 'copy-field'},
+		h('p', {class: 'copy-choice-title', id: `${id}-title`}, `${title}: `, said),
+		h('div', {'aria-labelledby': `${id}-title`, class: className, id, role: 'radiogroup'}, options.map((option, i) => h('label', null, inputs[i], h('span', null, option.text))))
+	);
+
+	element.addEventListener('change', () => {
+		say();
+		onPick();
+	});
+	say();
+
+	return {element, value: () => (picked() < 0 ? null : options[picked()].value)};
+}
+
+const CONDITION_SHORT = {'Damaged': 'DMG', 'Heavily Played': 'HP', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Near Mint': 'NM'};
+
+const languageText = (code) => [flagSrc(code) ? h('img', {alt: '', class: 'copy-flag', src: flagSrc(code)}) : null, languageChip(code)];
+
+// More lines than this in Which copy wait behind Show all.
+const MOST_LINES = 5;
+
 const conditionOptions = () => [{label: 'Not set', value: NOT_SET}, ...CONDITIONS.map((condition) => ({label: condition, value: condition}))];
 
 // The finish select's options.
@@ -472,12 +541,31 @@ export function openEditSheet({card, catalog, entries, finishes, forSale = null,
 	const close = () => sheet.close();
 	const error = h('p', {'aria-live': 'polite', class: 'form-error', id: 'copy-error'});
 
-	const language = select('copy-language', copyLanguages(catalog, first.language).map(({code, label}) => ({label, value: code})), first.language);
+	const known = LANGUAGE_CODES.includes(first.language);
+	const language = tapChoice({
+		className: 'copy-languages',
+		id: 'copy-language',
+		onPick: () => panel.pick(language.value()),
+		options: [...LANGUAGE_CODES, ...(known || !first.language ? [] : [first.language])].map((code) => ({label: languageName(code), text: languageText(code), value: code})),
+		title: 'Language',
+		unset: languageName(first.language),
+		value: first.language,
+	});
 	// The finish the copies have now, so a sheet only opened and closed
 	// never rewrites it (a copy may carry a stale word beside its variant).
 	const startFinish = finishValue(first, catalog);
 	const finish = select('copy-finish', finishOptions(finishes, startFinish, catalog, offline), startFinish);
-	const condition = select('copy-condition', conditionOptions(), CONDITIONS.includes(first.condition) ? first.condition : NOT_SET);
+	// A condition the list does not know, or none, shows as it is and is
+	// kept until one is tapped.
+	const condition = tapChoice({
+		className: 'segmented copy-conditions',
+		id: 'copy-condition',
+		onPick: () => {},
+		options: CONDITIONS.map((name) => ({label: name, text: CONDITION_SHORT[name] || name, value: name})),
+		title: 'Condition',
+		unset: first.condition || 'Not set',
+		value: first.condition,
+	});
 	// Notes belong to the card in the copy's language, shared by every copy
 	// of it (js/card-info.js). Notes joined from several copies may run
 	// past NOTES_MAX; they are never cut unless edited. The box shows the
@@ -490,17 +578,105 @@ export function openEditSheet({card, catalog, entries, finishes, forSale = null,
 	let notesMax = Math.max(NOTES_MAX, cardNotes.length);
 	const notes = h('textarea', {class: 'copy-notes', id: 'copy-notes', maxlength: notesMax, name: 'copy-notes', rows: 2}, cardNotes);
 
-	language.addEventListener('change', () => {
+	let allCards = entries;
+
+	listCards().then((cards) => {
+		allCards = cards;
+		changed();
+	}).catch(() => {});
+
+	// Where the copies being changed are after this sheet: the card and
+	// language picked, or where they are now while that cannot be.
+	function destination() {
+		const wanted = language.value();
+		const print = panel.print();
+
+		if (wanted === first.language || panel.held() || (panel.moves(wanted) && !print)) {
+			return notesOf(first.language);
+		}
+
+		return print ? {card_id: print.id, catalog: print.catalog, language: wanted} : notesOf(wanted);
+	}
+
+	const infoGoes = () => infoMove(allCards, cardInfoList(), targets().map((entry) => entry.id), destination());
+
+	// The box shows the notes the copy will have: its own when they go with
+	// it (infoMove), else the other card's or language's.
+	function drawNotes() {
 		if (notes.value !== cardNotes) {
 			return;
 		}
 
-		noteSource = notesOf(language.value);
+		noteSource = infoGoes() === 'goes' ? notesOf(first.language) : destination();
 		cardNotes = (cardInfoOf(noteSource) || {}).notes || '';
 		notesMax = Math.max(NOTES_MAX, cardNotes.length);
 		notes.maxLength = notesMax;
 		notes.value = cardNotes;
+	}
+
+	// The finish list is the new card's once one is picked, on the finish
+	// like the copy's own (js/copy-print.js carriedFinish).
+	let finishFor = null;
+	let finishLost = false;
+	let ownFinish = startFinish;
+
+	function drawFinish() {
+		const print = panel.held() ? null : panel.print();
+		const read = print && panel.finishes();
+		const key = read ? printKeyOf(print) : null;
+
+		if (key === finishFor) {
+			return;
+		}
+
+		if (!finishFor) {
+			ownFinish = finish.value;
+		}
+
+		finishFor = key;
+
+		const carried = read ? carriedFinish(ownFinish, finishes, read.choices, print.catalog) : {lost: false, value: ownFinish};
+		const options = read ? finishOptions(read.choices, carried.value, print.catalog, read.offline) : finishOptions(finishes, startFinish, catalog, offline);
+
+		finishLost = carried.lost;
+		finish.replaceChildren(...options.map((option) => h('option', {value: option.value}, option.label)));
+		finish.value = carried.value;
+	}
+
+	// What the panel says under the card found.
+	function moveNotes() {
+		const wanted = languageName(language.value());
+		const on = saleStates ? targets().map((entry) => forSale.get(entry.id)).filter((sale) => sale && sale.listed && sale.price !== null) : [];
+		const goes = infoGoes();
+
+		return [
+			on.length ? `On HOTARU at ${formatBrl(on[0].price)}. It comes off when you close this: the price was for the ${languageName(first.language)} card.` : null,
+			finishLost ? 'That card does not list this finish, so none is set.' : null,
+			goes === 'goes' ? 'Its photos and notes go with it.' : null,
+			goes === 'stays' ? `Its photos and notes stay with your other ${languageName(first.language)} copies.` : null,
+			goes === 'kept' ? `The ${wanted} card has its own photos or notes, so these stay on the ${languageName(first.language)} one.` : null,
+		].filter(Boolean);
+	}
+
+	const panel = printPanel({
+		card,
+		entry: {card_id: first.card_id, catalog, ids: entries.map((entry) => entry.id), language: first.language},
+		listed: (ids) => Boolean(forSale) && ids.some((id) => (forSale.get(id) || {}).listed),
+		notes: moveNotes,
+		onChange: () => changed(),
+		owner: shopOwnerKnown() === true,
+		targets: () => targets().map((entry) => entry.id),
 	});
+
+	function changed() {
+		drawFinish();
+		drawNotes();
+
+		if (saleField) {
+			saleField.hidden = Boolean(panel.print()) && !panel.held();
+		}
+	}
+
 	// Alike copies are stored in one place (alikeKey).
 	const storage = placePicker({id: 'copy-storage', value: first.storage});
 
@@ -579,51 +755,43 @@ export function openEditSheet({card, catalog, entries, finishes, forSale = null,
 			saleHint)
 		: null;
 
-	// A row of alike copies changes one of them, or all of them. The choice
-	// sits first, named and explained, because a holo among normal copies
-	// is told apart by changing one copy (Eric, 2026-11-18: "Sometimes I
-	// have a holo and a non holo copy"); that copy then has its own row.
-	// This copy is the one in the pocket the row names, and Which copy under
-	// the choice says so and picks another (thisCopyChoices; QA,
-	// 2026-11-20); in a row with no copy in a pocket, the copy a minus
-	// would take (removalPlan).
-	let scope = 'one';
-	const choices = many ? thisCopyChoices(entries, places) : null;
-	const which = choices ? select('copy-which', choices, choices[0].value) : null;
-	const whichField = which ? field('Which copy', 'copy-which', which) : null;
-	const scopeChoice = many
-		? h('div', {class: 'copy-field copy-scope-field'},
-			h('span', {class: 'copy-scope-label', id: 'copy-scope-label'}, 'Change'),
-			h('div', {'aria-describedby': 'copy-scope-hint', 'aria-labelledby': 'copy-scope-label', class: 'segmented copy-scope', role: 'radiogroup'},
-				[['one', 'This copy'], ['all', `All ${entries.length}`]].map(([value, label]) => h('label', null,
-					h('input', {checked: value === scope, name: 'copy-scope', onchange: () => {
-						scope = value;
-						drawWhich();
-					}, type: 'radio', value}),
-					h('span', null, label)
-				))),
-			h('p', {class: 'muted copy-scope-hint', id: 'copy-scope-hint'}, 'Change one copy to give it its own finish. It then shows as its own row.')
-		)
-		: null;
-	// The copy picked in Which copy: {entries, fixed}, fixed when it names
-	// one copy (one in a pocket), else the copies one is taken from.
-	const picked = () => {
-		const choice = choices && choices.find((item) => item.value === which.value);
-
-		return choice ? {entries: choice.entries, fixed: choice.value !== LOOSE} : {entries, fixed: false};
-	};
-	const one = () => {
-		const {entries: pool, fixed} = picked();
-
-		if (fixed) {
-			return pool;
+	// A row of alike copies changes one of them, or all of them: which one
+	// comes first, since a copy changed then has its own row (whichCopies).
+	const choices = many ? whichCopies(entries, places) : [{entries, fixed: true, value: first.id}];
+	let which = choices[0];
+	const lines = many ? choices.map((choice, i) => h('label', {class: 'copy-line-option', hidden: i >= MOST_LINES && choice.value !== ALL && choices.length > MOST_LINES + 1},
+		h('input', {checked: i === 0, name: 'copy-which', onchange: () => {
+			which = choice;
+			drawRemove();
+			panel.refresh();
+			changed();
+		}, type: 'radio', value: choice.value}),
+		h('span', null, h('b', null, choice.label), choice.note ? h('small', null, choice.note) : null)
+	)) : [];
+	const waiting = lines.filter((line) => line.hidden);
+	const showAll = waiting.length ? h('button', {class: 'link-button', id: 'copy-which-more', onclick: () => {
+		for (const line of waiting) {
+			line.hidden = false;
 		}
 
-		const plan = removalPlan(pool, 1, {places});
+		showAll.remove();
+		waiting[0].querySelector('input').focus();
+	}, type: 'button'}, `Show all ${entries.length}`) : null;
+	const whichField = many
+		? h('div', {class: 'copy-field'},
+			h('p', {class: 'copy-choice-title', id: 'copy-which-title'}, 'Which copy'),
+			h('div', {'aria-labelledby': 'copy-which-title', class: 'copy-lines', id: 'copy-which', role: 'radiogroup'}, lines),
+			showAll)
+		: null;
+	const targets = () => {
+		if (which.fixed || which.value === ALL) {
+			return which.entries;
+		}
 
-		return plan.chosen.length ? plan.chosen : [[...pool].sort(newestFirst)[0]];
+		const plan = removalPlan(which.entries, 1, {places});
+
+		return plan.chosen.length ? plan.chosen : [[...which.entries].sort(newestFirst)[0]];
 	};
-	const targets = () => (scope === 'all' ? entries : one());
 
 	const remove = h('button', {class: 'danger', id: 'copy-remove', type: 'button'});
 	const leaves = h('p', {class: 'muted copy-leaves', id: 'copy-leaves'});
@@ -637,20 +805,7 @@ export function openEditSheet({card, catalog, entries, finishes, forSale = null,
 		leaves.hidden = !text;
 	}
 
-	// Which copy shows only while one copy is changed.
-	function drawWhich() {
-		if (whichField) {
-			whichField.hidden = scope === 'all';
-		}
-
-		drawRemove();
-	}
-
-	if (which) {
-		which.addEventListener('change', drawRemove);
-	}
-
-	drawWhich();
+	drawRemove();
 
 	remove.addEventListener('click', async () => {
 		let chosen = targets();
@@ -658,10 +813,10 @@ export function openEditSheet({card, catalog, entries, finishes, forSale = null,
 		// Removing is not an edit: the sheet closes without saving.
 		settled = true;
 
-		// One copy from copies where every one is in a pocket or has photos,
-		// and none was picked by its pocket: ask which.
-		if (scope === 'one' && !picked().fixed) {
-			const plan = removalPlan(picked().entries, 1, {places});
+		// One of several added on one day, every one with photos of its own:
+		// ask which.
+		if (!which.fixed && which.value !== ALL) {
+			const plan = removalPlan(which.entries, 1, {places});
 
 			if (plan.ask) {
 				close();
@@ -700,11 +855,10 @@ export function openEditSheet({card, catalog, entries, finishes, forSale = null,
 	});
 
 	const form = h('form', {class: 'copy-form', id: 'copy-form'},
-		scopeChoice,
 		whichField,
-		field('Language', 'copy-language', language),
+		condition.element,
+		h('div', {class: 'copy-language-field'}, language.element, panel.element),
 		field('Finish', 'copy-finish', finish),
-		field('Condition', 'copy-condition', condition),
 		field('Stored in', 'copy-storage', storage.element),
 		saleField,
 		field('Notes', 'copy-notes', notes),
@@ -721,19 +875,25 @@ export function openEditSheet({card, catalog, entries, finishes, forSale = null,
 	let settled = false;
 	let open = true;
 
-	// What the fields would change, read as they are now; null when
-	// nothing would.
-	function pending() {
-		const patches = targets().map((entry) => ({id: entry.id, patch: {...changes(entry, catalog, {
-			condition: condition.value || null,
-			language: language.value,
-			storage: storage.value(),
-			...(finish.value === startFinish ? {} : finishFields(finish.value, catalog)),
-		}), ...saleChange()}})).filter((item) => Object.keys(item.patch).length);
+	// What the fields would change on these copies, read as they are now;
+	// null when nothing would. to: the language they get. move: {favorite,
+	// finish, print} when that is on another card.
+	function pending(chosen, to, move = null) {
+		const home = move ? move.print.catalog : catalog;
+		const patches = chosen.map((entry) => ({id: entry.id, patch: {
+			...changes(entry, home, {
+				condition: condition.value() || entry.condition || null,
+				language: to,
+				storage: storage.value(),
+				...(move ? finishFields(move.finish, home) : finish.value === startFinish ? {} : finishFields(finish.value, catalog)),
+			}),
+			...(move ? moveFields(entry, {favorite: move.favorite, fields: move.print.fields, print: move.print}) : saleChange()),
+		}})).filter((item) => Object.keys(item.patch).length);
 
 		// The price goes on every copy of the finish, exactly as the Shop's
-		// price field saves it (js/shop.js pricePatches).
-		for (const {id, patch} of pricePatchList()) {
+		// price field saves it (js/shop.js pricePatches). It is not the
+		// price of the card a copy moves to.
+		for (const {id, patch} of move ? [] : pricePatchList()) {
 			const same = patches.find((item) => item.id === id);
 
 			if (same) {
@@ -755,20 +915,32 @@ export function openEditSheet({card, catalog, entries, finishes, forSale = null,
 		// Undo's patches, taken before the write: saving changes the
 		// entries in place.
 		const back = patches.map(({id, patch}) => {
-			const entry = entries.find((item) => item.id === id) || (finishCopies || []).find((item) => item.id === id);
+			const entry = chosen.find((item) => item.id === id) || (finishCopies || []).find((item) => item.id === id);
 
-			return {id, patch: Object.fromEntries(Object.keys(patch).map((key) => [key, key === 'fallback' ? Boolean(entry.fallback) : entry[key] ?? null]))};
+			return {id, patch: Object.fromEntries(Object.keys(patch).map((key) => [key, key === 'fallback' || key === 'is_favorite' ? Boolean(entry[key]) : entry[key] ?? null]))};
 		});
 
-		return {back, noteChanged, notesBefore, noteSource, patches, typed};
+		return {back, chosen, listed: move ? chosen.filter((entry) => forSale && (forSale.get(entry.id) || {}).listed).map((entry) => entry.id) : [], move, noteChanged, notesBefore, noteSource, patches, relocates: Boolean(move) || to !== first.language, to, typed};
 	}
 
-	async function write({noteChanged, noteSource: source, patches, typed}) {
+	async function write(change) {
+		const {chosen, noteChanged, noteSource: source, patches, relocates, typed} = change;
+
 		if (noteChanged) {
 			await setCardNotes(source, typed);
+			// Written once: a card found after the sheet closed is a second
+			// change.
+			cardNotes = typed;
+			notes.value = typed;
 		}
 
-		if (patches.length === 1) {
+		if (relocates && patches.length) {
+			// The copies first: they say which card's photos and notes go.
+			const ids = new Set(chosen.map((entry) => entry.id));
+
+			change.info = await moveCopies([...patches].sort((a, b) => ids.has(b.id) - ids.has(a.id)), [...ids]);
+		}
+		else if (patches.length === 1) {
 			await updateCard(patches[0].id, patches[0].patch);
 		}
 		else if (patches.length) {
@@ -777,20 +949,120 @@ export function openEditSheet({card, catalog, entries, finishes, forSale = null,
 	}
 
 	// Each changed field back to what the copy had when the sheet opened.
-	async function unwrite({back, noteChanged, notesBefore, noteSource: source}) {
-		if (back.length) {
+	async function unwrite({back, info, listed, noteChanged, notesBefore, noteSource: source}) {
+		if (info) {
+			await undoMoveCopies(info, back);
+		}
+		else if (back.length) {
 			await updateCards(back);
 		}
 
 		if (noteChanged) {
 			await setCardNotes(source, notesBefore);
 		}
+
+		if (listed.length) {
+			toast('Put back. Publish changes in the Shop to list it again.');
+		}
+	}
+
+	const stillText = (why = null) => (why === 'order'
+		? `Still ${languageName(first.language)}: it is in an unpaid HOTARU order.`
+		: why === 'unsure'
+			? `Still ${languageName(first.language)}: HOTARU could not be checked for an unpaid order.`
+			: `Still ${languageName(first.language)}: no ${languageName(language.value())} card was picked.`);
+
+	const moveOf = async (print) => {
+		const read = panel.finishes() || await finishesOf(print, language.value());
+
+		return {
+			favorite: favoriteOn(await listCards(), print),
+			finish: finishFor === printKeyOf(print) ? finish.value : carriedFinish(finish.value, finishes, read.choices, print.catalog).value,
+			print,
+		};
+	};
+
+	// Saves what the sheet says: {change, later, still}. still: why the
+	// language did not change. later: the lookup still going, whose card, if
+	// it is sure, moves the copies once found.
+	async function commit() {
+		const chosen = targets();
+		const wanted = language.value() || first.language;
+		let to = first.language;
+		let move = null;
+		let later = null;
+		let still = null;
+
+		if (wanted !== first.language) {
+			const why = await panel.blocked(chosen.map((entry) => entry.id));
+
+			if (why) {
+				still = stillText(why);
+			}
+			else if (!panel.moves(wanted)) {
+				to = wanted;
+			}
+			else if (panel.print()) {
+				to = wanted;
+				move = await moveOf(panel.print());
+			}
+			else {
+				later = panel.looking();
+				still = later ? null : stillText();
+			}
+		}
+
+		const change = pending(chosen, to, move);
+
+		if (change) {
+			await write(change);
+		}
+
+		return {change, later: later && {chosen, found: later, wanted}, still};
+	}
+
+	// A card found for sure after the sheet closed, unless the copies changed
+	// meanwhile.
+	async function afterLook({chosen, found, wanted}) {
+		const print = await found;
+		const ids = new Set(chosen.map((entry) => entry.id));
+		const now = (await listCards()).filter((entry) => ids.has(entry.id));
+
+		if (now.length !== ids.size || now.some((entry) => entry.card_id !== first.card_id || entry.language !== first.language)) {
+			return;
+		}
+
+		if (!print) {
+			toast(stillText());
+
+			return;
+		}
+
+		const change = pending(now, wanted, await moveOf(print));
+
+		await write(change);
+		await saved(change);
 	}
 
 	// Taken off sale: off HOTARU at once, as the star does, so no order can
 	// come for a copy that is kept (supabase/store-withdraw.sql). Put on
 	// sale: the Shop publishes it the next time it opens.
 	async function afterSale(change) {
+		if (change.move) {
+			if (!change.listed.length) {
+				return '';
+			}
+
+			try {
+				await withdrawListings(change.listed);
+
+				return ' It came off HOTARU.';
+			}
+			catch {
+				return ' It leaves HOTARU the next time you open the Shop online.';
+			}
+		}
+
 		const kept = change.patches.filter(({patch}) => patch.for_sale === false).map(({id}) => id);
 
 		if (!kept.length) {
@@ -809,15 +1081,44 @@ export function openEditSheet({card, catalog, entries, finishes, forSale = null,
 		}
 	}
 
-	async function saved(change) {
+	// "Copy moved to ジーランス 041/080, Korean. Still in Hoenn, page 4,
+	// pocket 2." with a link to the card.
+	function movedText({chosen, move: {print}, to}) {
+		const where = chosen.length === 1 ? places.get(chosen[0].id) : null;
+		const route = print.catalog === 'custom' ? customRoute(print.id, to) : `cards/${encodeURIComponent(printLanguage(print, to))}/${encodeURIComponent(print.id)}`;
+
+		return [
+			`${chosen.length === 1 ? 'Copy' : `${chosen.length} copies`} moved to ${[print.name, printNumber(print)].filter(Boolean).join(' ')}, ${languageName(to)}.${where ? ` Still in ${placeText(where)}.` : ''} `,
+			h('a', {'data-link': route, href: BASE + route}, 'Open card'),
+		];
+	}
+
+	async function saved(change, still = null) {
 		const n = change.patches.length;
 		const sale = await afterSale(change);
+		const more = still ? ` ${still}` : '';
 
-		toast(n ? `${n === 1 ? 'Copy saved.' : `${n} copies saved.`}${sale}` : 'Notes saved.', {
+		toast(change.move
+			? [...movedText(change), sale]
+			: n ? `${n === 1 ? 'Copy saved.' : `${n} copies saved.`}${sale}${more}` : `Notes saved.${more}`, {
 			action: () => unwrite(change).catch((err) => toast(`Could not undo. ${errorText(err)}`)),
 			actionLabel: 'Undo',
 			timeout: UNDO_MS,
 		});
+	}
+
+	// What the save says once it is done.
+	function report({change, later, still}) {
+		if (change) {
+			saved(change, still);
+		}
+		else if (still) {
+			toast(still);
+		}
+
+		if (later) {
+			afterLook(later).catch((err) => toast(`The language was not changed. ${errorText(err)}`));
+		}
 	}
 
 	// The sheet closed, however it closed.
@@ -829,12 +1130,7 @@ export function openEditSheet({card, catalog, entries, finishes, forSale = null,
 		}
 
 		settled = true;
-
-		const change = pending();
-
-		if (change) {
-			write(change).then(() => saved(change), (err) => toast(`Not saved. ${errorText(err)}`));
-		}
+		commit().then(report, (err) => toast(`Not saved. ${errorText(err)}`));
 	}
 
 	form.addEventListener('submit', async (event) => {
@@ -847,12 +1143,10 @@ export function openEditSheet({card, catalog, entries, finishes, forSale = null,
 		error.textContent = '';
 		settled = true;
 
-		const change = pending();
+		let done;
 
 		try {
-			if (change) {
-				await write(change);
-			}
+			done = await commit();
 		}
 		catch (err) {
 			settled = false;
@@ -868,10 +1162,7 @@ export function openEditSheet({card, catalog, entries, finishes, forSale = null,
 		}
 
 		close();
-
-		if (change) {
-			saved(change);
-		}
+		report(done);
 	});
 
 	const placed = entries.map((entry) => places.get(entry.id)).filter(Boolean);
@@ -882,6 +1173,8 @@ export function openEditSheet({card, catalog, entries, finishes, forSale = null,
 		form,
 		h('div', {class: 'copy-danger'}, h('div', {class: 'copy-danger-row'}, move, remove), leaves)
 	);
+
+	sheet.scrollTop = 0;
 
 	return show(sheet, closed);
 }

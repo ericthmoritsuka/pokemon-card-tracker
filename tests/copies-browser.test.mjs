@@ -206,6 +206,11 @@ const entries = (page) => page.evaluate(async () => (await import('/pokemon-card
 
 const variantOf = (record, type, foil = undefined) => record.variants_detailed.find((variant) => variant.type === type && variant.foil === foil).variantId;
 
+// The edit sheet's Condition and Language are one tap each.
+const pick = (page, name, value) => page.check(`input[name="${name}"][value="${value}"]`);
+const picked = (page, name) => page.locator(`input[name="${name}"]:checked`).getAttribute('value');
+const offered = (page, name) => page.locator(`input[name="${name}"]`).evaluateAll((inputs) => inputs.map((input) => input.getAttribute('aria-label')));
+
 const rowTexts = (page) => page.locator('.copies .copy-text').allTextContents();
 
 // Each row's language (its flag's tooltip) and its stepper's count.
@@ -266,8 +271,10 @@ describe('copies on card detail', () => {
 		await page.click('.copies .copy-row');
 		await page.waitForSelector('#copy-sheet[open]');
 		assert.equal(await page.locator('#copy-sheet-title').textContent(), 'Edit copy');
-		assert.equal(await page.locator('#copy-language').inputValue(), 'pt');
-		assert.deepEqual(await page.locator('#copy-language option').allTextContents(), ['Portuguese', 'English', 'French', 'German', 'Italian', 'Spanish']);
+		assert.equal(await picked(page, 'copy-language'), 'pt');
+		// Every language: one of another card's moves the copy there.
+		assert.deepEqual(await offered(page, 'copy-language'), ['Portuguese', 'English', 'Japanese', 'Korean', 'Chinese (Simplified)', 'Chinese (Traditional)', 'French', 'German', 'Italian', 'Spanish']);
+		assert.equal(await page.locator('#copy-condition-title').textContent(), 'Condition: Not set');
 		// Finish names as on English pages: no "Padrão", no Portuguese foils.
 		// The card lists no plain holo, so Holo is offered as not listed
 		// (Eric, 2026-11-18).
@@ -276,9 +283,9 @@ describe('copies on card detail', () => {
 		assert.ok(await page.locator('#copy-leaves').isHidden(), 'no binder to leave');
 		await page.screenshot({path: '/tmp/copies-edit-sheet.png'});
 
-		await page.selectOption('#copy-language', 'en');
+		await pick(page, 'copy-language', 'en');
 		await page.selectOption('#copy-finish', variantOf(pt, 'Reverse', 'Poké Bola'));
-		await page.selectOption('#copy-condition', 'Lightly Played');
+		await pick(page, 'copy-condition', 'Lightly Played');
 		await page.fill('#copy-notes', 'From the league night');
 		await page.click('#copy-save');
 		await page.waitForSelector('#copy-sheet', {state: 'hidden'});
@@ -345,7 +352,7 @@ describe('copies on card detail', () => {
 		// Escape saves too.
 		await page.click('.copies .copy-row');
 		await page.waitForSelector('#copy-sheet[open]');
-		await page.selectOption('#copy-condition', 'Near Mint');
+		await pick(page, 'copy-condition', 'Near Mint');
 		await page.keyboard.press('Escape');
 		await page.waitForSelector('#copy-sheet', {state: 'hidden'});
 		await page.waitForSelector('.copies .copy-text:has-text("Near Mint")');
@@ -382,7 +389,7 @@ describe('copies on card detail', () => {
 		await page.click('.copies .copy-row');
 		await page.waitForSelector('#copy-sheet[open]');
 		assert.equal(await page.locator('#copy-notes').inputValue(), 'Portuguese note');
-		await page.selectOption('#copy-language', 'en');
+		await pick(page, 'copy-language', 'en');
 		assert.equal(await page.locator('#copy-notes').inputValue(), 'English note');
 		await page.click('#copy-save');
 		await page.waitForSelector('#copy-sheet', {state: 'hidden'});
@@ -394,7 +401,7 @@ describe('copies on card detail', () => {
 		await page.click('.copies .copy-row');
 		await page.waitForSelector('#copy-sheet[open]');
 		await page.fill('#copy-notes', 'English note, edited');
-		await page.selectOption('#copy-language', 'pt');
+		await pick(page, 'copy-language', 'pt');
 		assert.equal(await page.locator('#copy-notes').inputValue(), 'English note, edited');
 		await page.click('#copy-save');
 		await page.waitForSelector('#copy-sheet', {state: 'hidden'});
@@ -419,7 +426,7 @@ describe('copies on card detail', () => {
 		// words it shows.
 		assert.equal(await page.locator('.copies .copy-place').textContent(), 'Vitrine p3 #5');
 		assert.match(await page.locator('.copies li:has(.copy-place) .copy-title').textContent(), /^Portuguese · Vitrine p3 #5$/);
-		assert.match(await page.getAttribute('.copies li:has(.copy-place) .copy-row', 'aria-label'), /^Portuguese · Vitrine p3 #5, .*\bVitrine, page 3, pocket 5$/);
+		assert.match(await page.getAttribute('.copies li:has(.copy-place) .copy-row', 'aria-label'), /^Portuguese · Vitrine p3 #5, .*\bVitrine, page 3, pocket 5\. Edit$/);
 
 		await page.click('.copies li:has(.copy-place) .copy-row');
 		await page.waitForSelector('#copy-sheet[open]');
@@ -479,14 +486,14 @@ describe('copies on card detail', () => {
 		assert.deepEqual(await rowCounts(page), ['3']);
 		await page.click('.copies .copy-row');
 		assert.equal(await page.locator('#copy-sheet-title').textContent(), 'Edit copies (3 alike)');
-		await page.selectOption('#copy-condition', 'Near Mint');
+		await pick(page, 'copy-condition', 'Near Mint');
 		await page.click('#copy-save');
 		await page.waitForSelector('.copies .copy-text:has-text("Near Mint")');
 		assert.deepEqual(await rowTexts(page), ['Normal', 'Normal · Near Mint']);
 		assert.deepEqual(await rowCounts(page), ['2', '1']);
 
 		await page.click('.copies li:first-child .copy-row');
-		await page.click('#copy-sheet .copy-scope label:has-text("All 2")');
+		await pick(page, 'copy-which', 'all');
 		assert.equal(await page.locator('#copy-remove').textContent(), 'Remove 2 copies');
 		await page.click('#copy-remove');
 		await page.waitForFunction(() => document.querySelectorAll('.copies .copy-row').length === 1);
@@ -517,20 +524,13 @@ describe('copies on card detail', () => {
 		await page.click('.copies .copy-row');
 		await page.waitForSelector('#copy-sheet[open]');
 		assert.equal(await page.locator('#copy-sheet-title').textContent(), 'Edit copies (2 alike)');
-		assert.equal(await page.locator('input[name="copy-scope"]:checked').getAttribute('value'), 'one');
-		assert.ok(await page.locator('#copy-which').isVisible(), 'the sheet says which copy');
-		assert.equal(await page.textContent('label[for="copy-which"]'), 'Which copy');
-		assert.equal(await page.locator('#copy-which').inputValue(), placed.id, 'the copy in the pocket the row names');
-		assert.deepEqual(await page.locator('#copy-which option').allTextContents(), ['Kanto 151, page 9, pocket 3', 'Not in a binder']);
+		assert.equal(await page.locator('#copy-which').getAttribute('aria-labelledby'), 'copy-which-title');
+		assert.equal(await picked(page, 'copy-which'), placed.id, 'the copy in the pocket the row names');
+		assert.deepEqual(await page.locator('#copy-which b').allTextContents(), ['Kanto 151, page 9, pocket 3', 'Not in a binder', 'All 2 copies']);
+		assert.match(await page.locator('#copy-which small').first().textContent(), /^Added \d+ [A-Z][a-z]+$/);
 		assert.equal(await page.locator('#copy-leaves').textContent(), 'It leaves Kanto 151, page 9 when removed.', 'Remove means the same copy');
 		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'fits at 360 px');
 		await page.screenshot({path: '/tmp/copies-which-copy.png'});
-
-		// All 2 needs no choice.
-		await page.click('#copy-sheet .copy-scope label:has-text("All 2")');
-		assert.ok(await page.locator('#copy-which').isHidden());
-		await page.click('#copy-sheet .copy-scope label:has-text("This copy")');
-		assert.ok(await page.locator('#copy-which').isVisible());
 
 		await page.selectOption('#copy-finish', variantOf(pt, 'Reverse'));
 		await page.click('#copy-save');
@@ -554,9 +554,9 @@ describe('copies on card detail', () => {
 		await page.waitForSelector('.copies li:has(.copy-place) .copy-row');
 		await page.click('.copies li:has(.copy-place) .copy-row');
 		await page.waitForSelector('#copy-sheet[open]');
-		await page.selectOption('#copy-which', 'loose');
+		await page.locator('#copy-which label', {hasText: 'Not in a binder'}).click();
 		assert.equal(await page.locator('#copy-leaves').isHidden(), true, 'a copy in no pocket leaves none');
-		await page.selectOption('#copy-condition', 'Near Mint');
+		await pick(page, 'copy-condition', 'Near Mint');
 		await page.click('#copy-save');
 		await page.waitForSelector('#copy-sheet', {state: 'hidden'});
 		after = await entries(page);
@@ -957,8 +957,8 @@ describe('card detail layout', () => {
 
 		// The edit sheet offers Japanese and Korean on a Japanese record.
 		await page.click('.copies .copy-row');
-		assert.deepEqual(await page.locator('#copy-language option').allTextContents(), ['Japanese', 'Korean']);
-		await page.selectOption('#copy-language', 'ko');
+		assert.deepEqual((await offered(page, 'copy-language')).length, 10);
+		await pick(page, 'copy-language', 'ko');
 		await page.click('#copy-save');
 		await page.waitForSelector('#card-liga-none');
 

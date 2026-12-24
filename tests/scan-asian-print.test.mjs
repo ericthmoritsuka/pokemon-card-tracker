@@ -190,3 +190,29 @@ describe('a Korean pick carries to the next cards with no Latin label', () => {
 		assert.equal(label('ko', none, {page: true}), 'pt');
 	});
 });
+
+// A copy whose language is changed by hand (js/copy-print.js) was not looked
+// up by its picture first, so a print with an image counts as much as one
+// without: skipping it would call the other card certain.
+test('pictured: every print counts, with an image or not, the same Pokémon first and never another', async () => {
+	const base = {attacks: [attack(['Water'], 30)], category: 'Pokemon', hp: 110, illustrator: 'Shin Nagasawa', rarity: 'Common'};
+	const all = {
+		'M2-041': {...base, dexId: [369], id: 'M2-041', localId: '041', name: 'ジーランス', set: M2},
+		'M2-050': {...base, dexId: [128], id: 'M2-050', localId: '050', name: 'ケンタロス', set: M2},
+		'me02-041': {...base, dexId: [369], id: 'me02-041', localId: '041', name: 'Relicanth', set: {cardCount: {official: 94}, id: 'me02', name: 'Phantasmal Flames'}},
+	};
+	const paths = [];
+	const api = {
+		cardDetail: async (lang, id) => all[id] || null,
+		list: async (path) => {
+			paths.push(path);
+
+			return path.includes('dexId') ? [{id: 'M2-041', image: 'x'}] : [{id: 'M2-050'}, {id: 'M2-041', image: 'x'}];
+		},
+		setDetail: async (lang, id) => ({id, releaseDate: id === 'M2' ? '2025-09-26' : '2025-11-14'}),
+	};
+	const found = await asianPrint({id: 'me02-041', lang: 'en'}, 'ko', {api, pictured: true});
+
+	assert.deepEqual([found.sure, found.candidates.map((c) => c.id)], [true, ['M2-041']]);
+	assert.ok(paths.some((path) => path.endsWith('&dexId=eq:369')));
+});

@@ -23,6 +23,17 @@ export const RELEASES = [
 	{
 		date: '2026-12-24',
 		items: [
+			'Each copy on a card\'s page now says Edit: tap it to fix that copy\'s condition or language, one tap each.',
+			'A copy saved in the wrong language moves to the right card, such as Portuguese to Korean, and keeps its binder pocket. Undo puts it back.',
+			'When the app is not sure which card it is, it asks, or you can search or add the card by hand.',
+			'With several copies, pick which one to change. In a binder, tap a card, then Details, then Edit this copy.',
+			'A copy in an unpaid HOTARU order keeps its language until the order ends.',
+		],
+		version: 'v167',
+	},
+	{
+		date: '2026-12-24',
+		items: [
 			'Every search finds a card from part of its name: "thund" shows every Thundurus. A small misspelling works too, such as "thunderus".',
 			'Results come up as you type in the scanner, the wishlist, binder placeholders, and trades, with no tap on Search.',
 			'In the scanner, results show above the keyboard, and an English name finds a card whatever language it is marked in.',

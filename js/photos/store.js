@@ -513,7 +513,7 @@ async function holderOf(recordOrId, photoId) {
 	const records = (await loadDocument()).card_info || [];
 	const id = typeof recordOrId === 'string' ? recordOrId : recordOrId && recordOrId.id;
 	const given = records.find((record) => record && record.id === id);
-	const record = given && (given.photos || []).some((photo) => photo && photo.id === photoId) ? given : recordWithPhoto(records, photoId);
+	const record = given && !given.deleted_at && (given.photos || []).some((photo) => photo && photo.id === photoId) ? given : recordWithPhoto(records, photoId);
 
 	return record && !record.deleted_at ? record : null;
 }

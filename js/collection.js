@@ -9,7 +9,7 @@
 // stays as a tombstone that sticks, so an offline phone cannot bring a
 // deleted card back. Two tabs on one phone merge the same way (see "tabs").
 
-import {CARD_INFO, holdsNote, infoKey, joinNotes, moveToCardInfo, newRecord, recordOf} from './card-info.js';
+import {CARD_INFO, holdsNote, infoKey, infoMove, joinNotes, moveToCardInfo, newRecord, recordOf} from './card-info.js';
 import {cardIndex} from './catalog.js';
 import {withCopyDefaults} from './copy-defaults.js';
 import {database} from './idb.js';
@@ -881,7 +881,9 @@ export async function applyImport(entries) {
 // language}), or null. Synchronous: the document is in memory once any
 // view has loaded it; null before that.
 export function cardInfoOf(item) {
-	return current ? recordOf(current[CARD_INFO], item) : null;
+	const record = current ? recordOf(current[CARD_INFO], item) : null;
+
+	return record && isLive(record) ? record : null;
 }
 
 // The person's records, for the photo views; [] before the first load.
@@ -910,7 +912,10 @@ export async function updateCardInfo(items, change) {
 		seen.add(key);
 
 		let record = recordOf(list, item);
-		const patch = change(record || newRecord(item, nextStamp(null, now)));
+		// A record whose photos and notes moved to another card (moveCopies)
+		// starts empty when the card gets some again.
+		const gone = Boolean(record) && !isLive(record);
+		const patch = change(record && !gone ? record : newRecord(item, nextStamp(null, now)));
 
 		if (!patch) {
 			continue;
@@ -920,6 +925,16 @@ export async function updateCardInfo(items, change) {
 			record = newRecord(item, nextStamp(null, now));
 			list.push(record);
 			Object.assign(record, patch, {updated_at: record.created_at});
+		}
+		else if (gone) {
+			// The photos that moved stay behind as removed: another phone's
+			// older version of this record still holds them, and merging it
+			// would show them on both cards, where removing one deletes the
+			// file under the other.
+			const at = nextStamp(record.updated_at, now);
+			const left = (record.photos || []).map((photo) => (photo && !photo.deleted_at ? {...photo, deleted_at: at} : photo));
+
+			fillRecord(record, {main_image: null, notes: null, notes_source: null, ...patch, photos: [...(patch.photos || []), ...left]}, now);
 		}
 		else {
 			editEntry(record, () => Object.assign(record, patch, {updated_at: nextStamp(record.updated_at, now)}));
@@ -981,6 +996,7 @@ export async function moveCardInfo(pairs, patches = []) {
 			main_image: target.main_image || source.main_image || null,
 			notes: notes || null,
 			photos,
+			...(target.deleted_at ? {deleted_at: null, restored_at: nextStamp(target.updated_at, now)} : {}),
 			updated_at: nextStamp(target.updated_at, now),
 		}));
 		editEntry(source, () => Object.assign(source, {deleted_at: nextStamp(source.updated_at, now), updated_at: nextStamp(source.updated_at, now)}));
@@ -992,6 +1008,80 @@ export async function moveCardInfo(pairs, patches = []) {
 	}
 
 	return moved;
+}
+
+// The copies ids, all from one card in one language, the first patch theirs,
+// moved to another card or language in one save, with the card's photos and
+// notes when they go too (js/card-info.js infoMove). Resolves what
+// undoMoveCopies needs. The record they went to had nothing of its own, so
+// Undo puts both back exactly.
+export async function moveCopies(patches, ids = patches.map(({id}) => id)) {
+	const doc = await loadDocument();
+	const list = Array.isArray(doc[CARD_INFO]) ? doc[CARD_INFO] : [];
+	const now = Date.now();
+	const first = doc.cards.find((card) => patches.length && card.id === patches[0].id && isLive(card));
+
+	if (!first) {
+		throw new Error('This copy is no longer in your cards.');
+	}
+
+	const {patch} = patches[0];
+	const from = {card_id: first.card_id, catalog: first.catalog, language: first.language};
+	const to = {card_id: patch.card_id || first.card_id, catalog: patch.catalog || first.catalog, language: patch.language === undefined ? first.language : patch.language};
+	const goes = infoMove(doc.cards, list, ids, to) === 'goes';
+
+	doc[CARD_INFO] = list;
+	patchCards(doc, patches, now);
+
+	if (goes) {
+		const source = recordOf(list, from);
+		let target = recordOf(list, to);
+
+		if (!target) {
+			target = newRecord(to, nextStamp(null, now));
+			list.push(target);
+		}
+
+		fillRecord(target, {main_image: source.main_image || null, notes: source.notes || null, notes_source: source.notes_source || null, photos: source.photos || []}, now);
+		dropRecord(source, now);
+	}
+
+	await saveDocument(doc);
+
+	return {from: goes ? from : null, to: goes ? to : null};
+}
+
+// Undo: back, updateCards patches with each copy's fields as they were, and
+// the photos and notes on the card they came from, with any added since.
+export async function undoMoveCopies({from, to}, back) {
+	const doc = await loadDocument();
+	const now = Date.now();
+	const source = from && recordOf(doc[CARD_INFO], from);
+	const target = to && recordOf(doc[CARD_INFO], to);
+
+	patchCards(doc, back, now);
+
+	if (source && target && isLive(target)) {
+		fillRecord(source, {main_image: target.main_image || null, notes: target.notes || null, notes_source: target.notes_source || null, photos: mergePhotoLists(target.photos, source.photos)}, now);
+		dropRecord(target, now);
+	}
+
+	await saveDocument(doc);
+}
+
+// A record given these fields, back among the living if it was a tombstone
+// (js/merge.js restoreEntry, in place: js/card-info.js keeps its lookups by
+// the list).
+function fillRecord(record, fields, now) {
+	const at = nextStamp(record.updated_at, now);
+
+	editEntry(record, () => Object.assign(record, fields, record.deleted_at ? {deleted_at: null, restored_at: at} : {}, {updated_at: at}));
+}
+
+function dropRecord(record, now) {
+	const at = nextStamp(record.updated_at, now);
+
+	editEntry(record, () => Object.assign(record, {deleted_at: at, updated_at: at}));
 }
 
 // ------------------------------------------------- the app's own CSV

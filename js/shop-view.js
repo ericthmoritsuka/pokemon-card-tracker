@@ -41,7 +41,7 @@ import {applyMove, parseSalePrice, priceForInput, PRICE_FORM_TEXT, undoMove} fro
 import {suggestionWords} from './price-save.js';
 import {addPhotoButton, mainSlide, slideSrc} from './photos/index.js';
 import {euroRates, exchangeRates, extractPrices, finishFits, finishOf, formatBrl, savedEuroRates, savedRates, shortDate} from './prices.js';
-import {PRICE_FILTERS, forSalePatches, groupCopy, groupMark, hasCards, listedOf, listingRows, openOrderCopyIds, orderCheck, ownPicturePath, priceFilter, pricePatches, receiptWait, receiptWaitedMs, saleFields, shopGroups, shopKey, shopTotals, storePicturePath, suggestion, timeLeft, unchangedRow, undoForSalePatches, undoPricePatches} from './shop.js';
+import {PRICE_FILTERS, anothersPicture, forSalePatches, groupCopy, groupMark, hasCards, listedOf, listingRows, openOrderCopyIds, orderCheck, ownPicturePath, priceFilter, pricePatches, receiptWait, receiptWaitedMs, saleFields, shopGroups, shopKey, shopTotals, storePicturePath, suggestion, timeLeft, unchangedRow, undoForSalePatches, undoPricePatches} from './shop.js';
 import {readLiveListings} from './shop-audit.js';
 import {setPicker} from './set-picker.js';
 import {consignmentSection} from './shop-consignment.js';
@@ -1851,8 +1851,13 @@ export function shopView(root) {
 			// a copy listed after the first keeps none of its own (v111,
 			// Eric 2026-11-25). A sibling copy's picture is reused as is.
 			const sent = (entry) => allowed.has(entry.id);
-			const pictureOf = (entry) => (states[entry.id] && states[entry.id].image_path) || null;
-			const bare = (group) => group.listed.some((entry) => sent(entry) && !pictureOf(entry)) && !group.listed.some(pictureOf);
+			const pictureOf = (group) => (entry) => {
+				const path = (states[entry.id] && states[entry.id].image_path) || null;
+
+				return path && !anothersPicture(path, group) ? path : null;
+			};
+			const unpicturedIn = (group) => group.listed.some((entry) => sent(entry) && !pictureOf(group)(entry));
+			const bare = (group) => unpicturedIn(group) && !group.listed.some(pictureOf(group));
 
 			// A card about to go out (or already live) with no picture, or with
 			// another language's, whose record lacks one in the copies'
@@ -1877,14 +1882,14 @@ export function shopView(root) {
 				stale.forEach(describe);
 			}
 
-			const missing = priced().filter((group) => group.listed.some(sent) && group.listed.some((entry) => sent(entry) && !pictureOf(entry))
-				&& (group.pictureBase || group.ownPhoto || group.listed.some(pictureOf)));
+			const missing = priced().filter((group) => unpicturedIn(group)
+				&& (group.pictureBase || group.ownPhoto || group.listed.some(pictureOf(group))));
 			const stored = new Set(Object.values(states || {}).map((one) => one && one.image_path).filter(Boolean));
 			const copied = new Map();
 			const uploaded = [];
 
 			for (const group of missing) {
-				const sibling = group.listed.map(pictureOf).find(Boolean);
+				const sibling = group.listed.map(pictureOf(group)).find(Boolean);
 
 				if (sibling) {
 					uploaded.push({...group, picturePath: sibling});

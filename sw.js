@@ -8,7 +8,7 @@
 // Catalog JSON is not cached here: the app keeps it in IndexedDB
 // (js/catalog.js), which lets it show a saved copy and refresh it behind.
 
-const VERSION = 'v166';
+const VERSION = 'v167';
 const PREFIX = 'card-tracker-shell-';
 const CACHE = PREFIX + VERSION;
 
@@ -178,9 +178,12 @@ const SHELL = [
 	'js/collection.js',
 	'js/condition-backfill.js',
 	'js/copy-defaults.js',
+	'js/copy-print-view.js',
+	'js/copy-print.js',
 	'js/copy-sheet.js',
 	'js/corners.js',
 	'js/dom.js',
+	'js/edit-copy.js',
 	'js/family.js',
 	'js/favorite-star.js',
 	'js/flags.js',

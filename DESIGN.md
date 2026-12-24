@@ -977,6 +977,20 @@ carries Undo, which writes back the fields the save changed. Remove copy closes 
 saving, since removing is not an edit. The Add sheet is unchanged: closing it adds nothing, as
 before.
 
+**Fixing one copy** (Eric, 2026-12-24: "sometimes it saves as the wrong one, so i should be able to
+edit information about a specific card"; drawn in `plans/edit-one-copy.md`, v167). A row says
+**Edit** where it had a chevron, and a binder pocket's sheet opens the same sheet on exactly its copy
+(**Edit this copy**, `js/edit-copy.js`). Condition and Language are one tap each. A language of
+another card's keeps the entry and its id, so its pocket, place, and collections stay; its Shop
+price, price by hand, and For sale are cleared, being the other card's, and a listed copy comes off
+HOTARU. A plain finish stays; a pattern stays when the new card lists it. The card's photos and notes
+go along when no other copy is left on the old card and language and the new one has none of its own
+(`infoMove`): nothing is mixed or written over. Undo puts all of it back (`moveCopies`,
+`undoMoveCopies`). Only a certain card is taken without asking; otherwise the copy keeps its language
+until one is picked, and the rest still saves. **In an unpaid HOTARU order the language is locked**
+(Eric's yes, 2026-12-24), since the buyer asked for that card; the condition is not. When HOTARU
+cannot be asked, only a copy on sale is held.
+
 **A tap outside a sheet closes it only when it is a genuine tap** (Eric, 2026-11-30, while
 editing a kit: "anything closes the modal, sometimes even when I press and release outside"). Every
 sheet closed on any click whose target was the dialog, which includes a press inside that ends on
@@ -1008,17 +1022,14 @@ another finish's price with its "for Normal; your copy is Holo" note (section 10
 names it as the sheet does ("Holo (not listed)"), keeping "from monprice, finish not matched" for
 a word still as the import gave it, and the copy's own word now decides its tile corner over the
 word its import key keeps, so a 1st Edition import set to Holo loses its "1st". In a row of alike
-copies the This copy / All N choice comes first, labeled Change, with the line "Change one copy
-to give it its own finish. It then shows as its own row." The changed copy moves to a row of its
-own, since a row holds copies alike in finish. **This copy is the one the row names** (QA,
-2026-11-20: on a row reading "English · Kanto 151 p9 #3" for a copy in that pocket and one in
-none, This copy changed the one in none, the copy a minus takes). When a copy of the row is in a
-binder pocket, the choice is followed by **Which copy**, a select of each copy in a pocket by its
-pocket ("Kanto 151, page 9, pocket 3"), in the order the row's title names them, and "Not in a
-binder" ("One of 2 not in a binder") for the copies in none, which nothing tells apart. It opens
-on the first pocket the row names, shows only on This copy, and every action of the sheet means
-the copy it names: the fields, Trade or sale, and Remove copy, whose line then says the pocket it
-leaves. A row with no copy in a pocket has no Which copy and keeps the copy a minus would take
+copies **Which copy** comes first, since the changed copy moves to a row of its own: a line for each
+copy in a binder pocket by its pocket ("Kanto 151, page 9, pocket 3"), in the order the row's title
+names them, then the loose ones newest first by the day they were added ("Not in a binder", "Added
+21 Dec, the newest"; those of one day are one line, "One of 2 not in a binder", as nothing tells
+them apart), then All N copies (Eric, 2026-12-24; it was a This copy / All N choice and a select
+until v167). It opens on the pocket the row names, else the newest (QA, 2026-11-20), and every
+action of the sheet means the copy it names: the fields, Trade or sale, and Remove copy, whose line
+then says the pocket it leaves. Of a one-day line it takes the copy a minus would
 (`removalPlan`). The stepper's minus is unchanged: it still takes a copy in no pocket first.
 
 **While the catalog cannot be reached**, the card page draws what the phone saved and says so, and
@@ -1166,6 +1177,17 @@ Measured over all 141 `me06` cards: 83 Pokémon sure, 20 to check, 6 Stadiums of
 each (M6 prints each in two pictures), 32 with no Japanese print found, and none wrong. That reaches
 108 of M6's 113 cards; the others are three Energy cards with no illustrator, `M6-080`, and
 `M6-095`. A Trainer is always to check, since its text is not in TCGdex's English record.
+
+**From a copy's language to its card (Eric, 2026-12-24).** The edit sheet's Language offers all ten
+languages, and one of another catalog moves the copy to the card it is printed as
+(`js/copy-print.js`; the drawing and its rules are in `plans/edit-one-copy.md`). The same lookup is
+used with `pictured`: here no picture search came first, so a print with an image counts as much as
+one without, the same Pokémon's prints are read first, and two records that both name their Pokémon
+must agree. Measured on 2026-12-24: over all 130 `me02` cards, 98 sure, 21 to pick from (Trainers,
+and two cards printed in two decks), 11 with none; over 125 cards sampled from `me02`, `me06`,
+`sv06`, `swsh7`, `sm9`, and `xy8`, 64 sure, each the same Pokémon, and each offered back by the
+reverse lookup (`westernPrints`). TCGdex holds few Japanese records before Sword and Shield's end,
+so most `xy8` and `swsh7` cards find none and are searched for or added by hand.
 
 **International twins for Asian prints: measured 2026-10-01.** A matcher over TCGdex data finds
 the English print with the same artwork for a Japanese card. Pokémon must agree on `dexId`, `hp`,
