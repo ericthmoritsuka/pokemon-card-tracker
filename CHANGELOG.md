@@ -15,6 +15,24 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-24 (v166)
+
+- **v166:** part of a name finds a card in every search, and the scanner's camera can be turned off. `2c6df26` `023484a`
+  `9872fe2`
+  - Fixed (Eric: "it would be good if i could enter thund and it would show me all pokemon with that in the name"):
+    Sets searched only the sets saved on the phone, because TCGdex began to answer a card's `serie` with an error and
+    no cards. It is no longer asked for.
+  - Changed: every search takes part of a name, and a Pokémon's name with a small misspelling
+    (`js/name-search.js`, `js/as-typed.js`).
+  - Changed (Eric: "if the card is in korean, i can't search"): the scanner's search takes an English name for a card
+    in any language, looks in Japanese too for a Korean one, and lists English cards last. Its results show above the
+    keyboard as you type.
+  - Changed (Eric: "it keeps taking pictures of the background"): nothing is taken while a card is open, in holder
+    mode too, and a button beside the gear turns the camera off until it is turned on again.
+  - Suite: 2,072 pass without a browser, 0 fail. In a browser, 2 of 113 files failed: `scan-review-browser` tested the
+    old holder rule (updated, passes) and `live-sync` counted one extra save. `live-sync` failed 1 of 2 runs on v165
+    too, then passed 3 of 3 on v166; not yet explained.
+
 ### 2026-12-23 (v165)
 
 - **v165:** Korean Storm Emeralda cards in the scanner. `d2a80a5` `6ff9565`
