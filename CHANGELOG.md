@@ -15,6 +15,20 @@ are Recife time. Each line ends with its commit.
 
 ## Live
 
+### 2026-12-24 (v167)
+
+- **v167:** fix one copy: its condition or language in one tap each, from its row or its binder pocket. `818f593`
+  - Added (Eric: "i should also be able to easily switch the languague of a registered copy of a card. (sometimes it
+    saves as the wrong one...)"): a copy's row says Edit, and a pocket's sheet has Edit this copy. With several copies,
+    Which copy comes first. Drawn in `plans/edit-one-copy.md`.
+  - Added: a language of another catalog moves the copy to the card it is printed as, with its pocket, and its photos
+    and notes when it was the only one. A certain card is taken, otherwise the app asks, or the card is searched for or
+    added by hand. Undo puts everything back (`js/copy-print.js`, `moveCopies`).
+  - Added: a copy in an unpaid HOTARU order keeps its language until the order ends.
+  - Fixed: the Shop no longer keeps another card's picture for a copy that moved.
+  - Known: a card whose Japanese record credits its artist differently (Wigglytuff, one Mega Charizard X ex) is found
+    by Search, not by itself.
+
 ### 2026-12-24 (v166)
 
 - **v166:** part of a name finds a card in every search, and the scanner's camera can be turned off. `2c6df26` `023484a`
